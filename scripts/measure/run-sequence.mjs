@@ -4,9 +4,10 @@ import {createHash,randomUUID} from 'node:crypto';
 import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,realpathSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {captureServer} from './capture-server.mjs';
 import {app} from './lib/profile.mjs';
+import {workerPolicy} from './lib/confinement.mjs';
 
 const repo = realpathSync(fileURLToPath(new URL('../../',import.meta.url)));
 const worker = fileURLToPath(new URL('./lib/worker.mjs',import.meta.url));
@@ -56,16 +57,18 @@ export function reconcile(result, posts) {
   return {errors,joined};
 }
 
-function execute(env, root) {
+function execute(env, root, confine) {
   return new Promise((resolve,reject) => {
-    const child = spawn(join(app,'MacOS/DeepSeek Harness'),['--expose-internals',worker],
+    const binary = join(app,'MacOS/DeepSeek Harness'), args = ['--expose-internals',worker];
+    const child = spawn(confine ? '/usr/bin/sandbox-exec' : binary,
+      confine ? ['-p',workerPolicy(repo,dirname(root),app),binary,...args] : args,
       {cwd:root,env,stdio:'inherit',timeout:45*60000});
     child.on('error',reject);
     child.on('exit',(code,signal)=>code === 0 ? resolve() : reject(Error('rc.5 worker: ' + (signal ?? code))));
   });
 }
 
-export async function experiment(action, {reference = false} = {}) {
+export async function experiment(action, {reference = false,confine = false} = {}) {
   mkdirSync(cache,{recursive:true,mode:0o700});
   const sequence = JSON.parse(readFileSync(new URL('./sequence.json',import.meta.url)));
   const output = mkdtempSync(join(cache,'experiment-'));
@@ -96,7 +99,7 @@ export async function experiment(action, {reference = false} = {}) {
         if (off !== undefined) env.CHATPET_MEASURE_OFF = off;
         json(join(home,'measure-run.json'),{run:env.CHATPET_MEASURE_RUN});
         json(join(dir,'input.json'),{id,off,reference,baseURL:capture.baseURL,fake:!proxy});
-        try { await execute(env,root); }
+        try { await execute(env,root,confine); }
         catch (error) {
           if (!proxy) throw error;
           const failure = {id,valid:false,errors:[error.message],evidence:{denials:null},answers:[],ledger:[],streams:[]};
@@ -116,4 +119,10 @@ export async function experiment(action, {reference = false} = {}) {
     }
     return await action({output,run,save:(name,value)=>json(join(output,name),value)});
   } finally { rmSync(work,{recursive:true,force:true}); }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  assert.deepEqual(process.argv.slice(2),['--confined-fake']);
+  const {offline} = await import('./request-diff.mjs');
+  await experiment(offline,{confine:true});
 }
