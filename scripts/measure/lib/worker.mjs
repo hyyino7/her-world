@@ -15,18 +15,36 @@ const {openProfile} = await import('./profile.mjs');
 const {qqDriver} = await import('./qq.mjs');
 const profile = await openProfile({...config,root,dir,repo,state});
 const answers = [], errors = [];
+const {scenario} = await import('./scenario.mjs');
+const sequenceRun = scenario(profile,state,sequence,setTime);
 let qq;
 try {
   qq = await qqDriver(profile,state);
-  for (const [i,step] of sequence.steps.entries()) {
+  for (const step of sequence.steps) {
     state.step = {id:step.id,attempt:1};
-    setTime(Date.parse(sequence.days[0]) + i * sequence.intervalMs);
-    answers.push(await qq.send(step));
+    const start = profile.agent.session.snapshotEvents().length;
+    const firstStream = profile.streams.length, firstRow = profile.ledger().length;
+    sequenceRun.prepare(step);
+    try {
+      if (step.action) await sequenceRun.action(step);
+      else answers.push(await qq.send(step));
+      await sequenceRun.drain();
+      await sequenceRun.after(step,start);
+    } finally {
+      const rows = profile.ledger().slice(firstRow), streams = profile.streams.slice(firstStream);
+      if (rows.length !== streams.length) errors.push('step ledger/streams: '+step.id);
+      for (const [i,stream] of streams.entries()) {
+        if (stream.step === step.id && rows[i]?.session_id === stream.session && rows[i].purpose === stream.purpose)
+          stream.ledgerRow = rows[i].rowid;
+      }
+    }
+    if (sequenceRun.evidence.projections) throw Error('unexpected-slim-projection');
   }
+  errors.push(...sequenceRun.validate(config.off));
 } catch (error) { errors.push(String(error.message ?? 'step-failed')); }
 finally {
   await qq?.close();
   await profile.ctx.fiber.dispose();
   writeFileSync(join(dir,'result.json'),JSON.stringify({answers,errors,streams:profile.streams,
-    ledger:profile.ledger(),switches:profile.switches,blocked:state.blocked,evidence:{model:profile.model}}));
+    ledger:profile.ledger(),switches:profile.switches,blocked:state.blocked,evidence:sequenceRun.evidence}));
 }

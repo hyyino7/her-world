@@ -32,21 +32,22 @@ function pack(root, work, reference) {
 // Each adapter stream owns its own HTTP counter. The synthetic home is serial;
 // match ledger rows by session, purpose and completion order within that step.
 export function reconcile(result, posts) {
-  const errors = [], joined = [], pending = new Map();
+  const errors = [], joined = [], pending = new Map(), usedRows = new Set();
   for (const p of posts) {
     const key = JSON.stringify([p.run,p.step,p.attempt,p.session,p.request]);
     if (!pending.has(key)) pending.set(key,[]);
     pending.get(key).push(p);
   }
-  for (const [i,s] of result.streams.entries()) {
+  for (const s of result.streams) {
     const key = JSON.stringify([s.run,s.step,s.attempt,s.session,s.request]);
-    const http = pending.get(key) ?? [], row = result.ledger[i];
-    if (!s.ended || !row || row.session_id !== s.session || row.purpose !== s.purpose ||
+    const http = pending.get(key) ?? [], row = result.ledger.find(r => r.rowid === s.ledgerRow);
+    if (!s.ended || s.overlap || !row || usedRows.has(row.rowid) || row.session_id !== s.session || row.purpose !== s.purpose ||
         !http.length || s.httpAttempt !== http.length || http.some((p,n)=>p.httpAttempt !== n+1)) errors.push('unaligned '+key);
     const last = http.at(-1);
     if (last?.complete && row && (last.usage.input_tokens !== row.input_miss || last.usage.output_tokens !== row.output ||
         (last.usage.cache_read_input_tokens ?? null) !== row.cache_read || (last.usage.cache_creation_input_tokens ?? null) !== row.cache_write))
       errors.push('usage-mismatch '+key);
+    if (row) usedRows.add(row.rowid);
     joined.push({key,ledgerRow:row?.rowid,attempts:http.length,purpose:s.purpose});
     pending.delete(key);
   }
@@ -66,8 +67,10 @@ function execute(env, root) {
 
 export async function experiment(action, {reference = false} = {}) {
   mkdirSync(cache,{recursive:true,mode:0o700});
+  const sequence = JSON.parse(readFileSync(new URL('./sequence.json',import.meta.url)));
   const output = mkdtempSync(join(cache,'experiment-'));
-  const work = realpathSync(mkdtempSync(join(tmpdir(),'her-world-measure-')));
+  const work = join(realpathSync(tmpdir()),'her-world-cost-baseline-1b');
+  mkdirSync(work,{mode:0o700}); // Exclusive: never reuse or remove another experiment's directory.
   const dir = join(work,'run');
   console.log('测量结果',output);
   try {
@@ -77,7 +80,7 @@ export async function experiment(action, {reference = false} = {}) {
       const id = String(++n).padStart(3,'0') + '-' + (off || 'baseline');
       const dest = join(output,id), root = join(dir,'workspace'), home = join(dir,'dsh');
       mkdirSync(dest);
-      const capture = await captureServer({file:join(dest,'http.jsonl'),proxy,reply:proxy ? undefined : meta=>meta.reply});
+      const capture = await captureServer({file:join(dest,'http.jsonl'),intervalMs:sequence.requestIntervalMs,proxy,reply:proxy ? undefined : meta=>meta.reply});
       try {
         mkdirSync(dir);
         for (const d of [root,home,join(dir,'agents'),join(dir,'home'),join(dir,'tmp')]) mkdirSync(d);
@@ -93,7 +96,13 @@ export async function experiment(action, {reference = false} = {}) {
         if (off !== undefined) env.CHATPET_MEASURE_OFF = off;
         json(join(home,'measure-run.json'),{run:env.CHATPET_MEASURE_RUN});
         json(join(dir,'input.json'),{id,off,reference,baseURL:capture.baseURL,fake:!proxy});
-        await execute(env,root);
+        try { await execute(env,root); }
+        catch (error) {
+          if (!proxy) throw error;
+          const failure = {id,valid:false,errors:[error.message],evidence:{denials:null},answers:[],ledger:[],streams:[]};
+          json(join(dest,'run.json'),failure);
+          return {...failure,posts:capture.posts};
+        }
         const result = JSON.parse(readFileSync(join(dir,'result.json')));
         const {joined,errors} = reconcile(result,capture.posts);
         result.errors.push(...errors);
