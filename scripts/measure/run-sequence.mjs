@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import {spawn,execFileSync} from 'node:child_process';
+import {createHash,randomUUID} from 'node:crypto';
+import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,realpathSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {captureServer} from './capture-server.mjs';
+import {app} from './lib/profile.mjs';
+
+const repo = realpathSync(fileURLToPath(new URL('../../',import.meta.url)));
+const worker = fileURLToPath(new URL('./lib/worker.mjs',import.meta.url));
+const json = (file,value) => writeFileSync(file,JSON.stringify(value,null,2)+'\n',{mode:0o600});
+const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex');
+export const cache = join(repo,'.cache/measure');
+function pack(root, work, reference) {
+  const source = reference ? join(work,'reference') : repo;
+  const env = {PATH:dirname(process.execPath)+':/usr/bin:/bin',HOME:work,TMPDIR:work,
+    npm_config_offline:'true',npm_config_ignore_scripts:'true',XDG_CONFIG_HOME:work,CI:'true'};
+  if (reference) {
+    mkdirSync(source);
+    const tar = join(work,'reference.tar');
+    execFileSync('/usr/bin/git',['archive','-o',tar,'v0.8.0'],{cwd:repo,env});
+    execFileSync('/usr/bin/tar',['xf',tar,'-C',source],{env});
+  }
+  const pnpm = process.env.npm_execpath || execFileSync('mise',['which','pnpm'],{cwd:repo,encoding:'utf8'}).trim();
+  const tgz = join(root,reference ? 'reference.tgz' : 'candidate.tgz');
+  execFileSync(pnpm,['pack','--out',tgz],{cwd:source,env,stdio:'pipe'});
+  return {tgz,sha256:digest(tgz)};
+}
+
+// Each adapter stream owns its own HTTP counter. The synthetic home is serial;
+// match ledger rows by session, purpose and completion order within that step.
+export function reconcile(result, posts) {
+  const errors = [], joined = [], pending = new Map();
+  for (const p of posts) {
+    const key = JSON.stringify([p.run,p.step,p.attempt,p.session,p.request]);
+    if (!pending.has(key)) pending.set(key,[]);
+    pending.get(key).push(p);
+  }
+  for (const [i,s] of result.streams.entries()) {
+    const key = JSON.stringify([s.run,s.step,s.attempt,s.session,s.request]);
+    const http = pending.get(key) ?? [], row = result.ledger[i];
+    if (!s.ended || !row || row.session_id !== s.session || row.purpose !== s.purpose ||
+        !http.length || s.httpAttempt !== http.length || http.some((p,n)=>p.httpAttempt !== n+1)) errors.push('unaligned '+key);
+    const last = http.at(-1);
+    if (last?.complete && row && (last.usage.input_tokens !== row.input_miss || last.usage.output_tokens !== row.output ||
+        (last.usage.cache_read_input_tokens ?? null) !== row.cache_read || (last.usage.cache_creation_input_tokens ?? null) !== row.cache_write))
+      errors.push('usage-mismatch '+key);
+    joined.push({key,ledgerRow:row?.rowid,attempts:http.length,purpose:s.purpose});
+    pending.delete(key);
+  }
+  if (pending.size || result.ledger.length !== result.streams.length || !joined.length) errors.push('unmatched-count');
+  if (result.blocked.length) errors.push('unexpected-endpoint');
+  return {errors,joined};
+}
+
+function execute(env, root) {
+  return new Promise((resolve,reject) => {
+    const child = spawn(join(app,'MacOS/DeepSeek Harness'),['--expose-internals',worker],
+      {cwd:root,env,stdio:'inherit',timeout:45*60000});
+    child.on('error',reject);
+    child.on('exit',(code,signal)=>code === 0 ? resolve() : reject(Error('rc.5 worker: ' + (signal ?? code))));
+  });
+}
+
+export async function experiment(action, {reference = false} = {}) {
+  mkdirSync(cache,{recursive:true,mode:0o700});
+  const output = mkdtempSync(join(cache,'experiment-'));
+  const work = realpathSync(mkdtempSync(join(tmpdir(),'her-world-measure-')));
+  const dir = join(work,'run');
+  console.log('测量结果',output);
+  try {
+    const candidate = pack(output,work,false), original = reference && pack(output,work,true);
+    let n = 0;
+    async function run({off,reference = false,proxy} = {}) {
+      const id = String(++n).padStart(3,'0') + '-' + (off || 'baseline');
+      const dest = join(output,id), root = join(dir,'workspace'), home = join(dir,'dsh');
+      mkdirSync(dest);
+      const capture = await captureServer({file:join(dest,'http.jsonl'),proxy,reply:proxy ? undefined : meta=>meta.reply});
+      try {
+        mkdirSync(dir);
+        for (const d of [root,home,join(dir,'agents'),join(dir,'home'),join(dir,'tmp')]) mkdirSync(d);
+        const selected = reference ? original : candidate;
+        assert.equal(digest(selected.tgz),selected.sha256);
+        const pkg = join(home,'profiles/desktop/node_modules/her-world');
+        mkdirSync(pkg,{recursive:true});
+        execFileSync('/usr/bin/tar',['xzf',selected.tgz,'--strip-components','1','-C',pkg],{env:{PATH:'/usr/bin:/bin'}});
+        const env = {PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8',TZ:'Asia/Ho_Chi_Minh',HOME:join(dir,'home'),
+          TMPDIR:join(dir,'tmp'),PYTHONPATH:dir,PYTHONDONTWRITEBYTECODE:'1',ELECTRON_RUN_AS_NODE:'1',
+          DSH_HOME:home,DSH_AGENTS_HOME:join(dir,'agents'),DSH_TELEMETRY_DISABLED:'1',
+          CHATPET_MEASURE_RUN:randomUUID(),CHATPET_MEASURE_TOKEN:capture.token};
+        if (off !== undefined) env.CHATPET_MEASURE_OFF = off;
+        json(join(home,'measure-run.json'),{run:env.CHATPET_MEASURE_RUN});
+        json(join(dir,'input.json'),{id,off,reference,baseURL:capture.baseURL,fake:!proxy});
+        await execute(env,root);
+        const result = JSON.parse(readFileSync(join(dir,'result.json')));
+        const {joined,errors} = reconcile(result,capture.posts);
+        result.errors.push(...errors);
+        Object.assign(result,{id,joined,packageHash:selected.sha256,valid:!result.errors.length});
+        json(join(dest,'run.json'),result);
+        return {...result,posts:capture.posts};
+      } finally {
+        await capture.close();
+        rmSync(dir,{recursive:true,force:true});
+      }
+    }
+    return await action({output,run,save:(name,value)=>json(join(output,name),value)});
+  } finally { rmSync(work,{recursive:true,force:true}); }
+}

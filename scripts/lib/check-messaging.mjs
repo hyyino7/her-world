@@ -14,6 +14,27 @@ async function until(check, description) {
   for(let i=0;i<240;i++){const result=await check();if(result)return result;await new Promise(resolve=>setTimeout(resolve,35));}
   throw Error('Timed out waiting for '+description);
 }
+export async function oneBotPeer(onAction) {
+  let client;
+  const ws=new WebSocketServer({port:0,host:'127.0.0.1'});
+  await once(ws,'listening');
+  const actions=[];
+  ws.on('connection',socket=>{
+    client=socket;
+    socket.on('message',wire=>{
+      const input=JSON.parse(wire.toString());
+      actions.push(input);
+      onAction?.(input);
+      const data=input.action==='get_forward_msg'?{messages:[{sender:{nickname:'fixture'},message:[{type:'text',data:{text:'forwarded fixture'}}]}]}:input.action==='send_qzone_msg'?{tid:'synthetic-post',time:1}:input.action==='get_msg'?{message:[{type:'record',data:{}}]}:
+        input.action==='fetch_ptt_text'?{text:'QQ speech transcript'}:{message_id:3000+actions.length};
+      socket.send(JSON.stringify({status:'ok',retcode:0,data,echo:input.echo}));
+    });
+  });
+  return {ws, actions, get client(){return client;}, close:async()=>{
+    for(const socket of ws.clients)socket.terminate();
+    await new Promise(resolve=>ws.close(resolve));
+  }};
+}
 export async function checkMessaging({ctx,host,workspace,deviceDirectory,home,mockLife,setProgram}) {
   const dataDirectory=join(workspace.path,'.chatpet/data/channels');
   const originalWarn=ctx.logger.warn;
@@ -23,8 +44,8 @@ export async function checkMessaging({ctx,host,workspace,deviceDirectory,home,mo
     const parts=[];for await(const part of req)parts.push(part);
     deliveries.push(JSON.parse(Buffer.concat(parts).toString('utf8')));res.writeHead(200);res.end('{"ok":true}');
   });
-  const ws=new WebSocketServer({port:0,host:'127.0.0.1'});
-  await once(ws,'listening');
+  const peer=await oneBotPeer();
+  const {ws,actions}=peer;
   http.listen(0,'127.0.0.1');await once(http,'listening');
   const origin=ctx.webServer.getOrigin(), outlet='http://127.0.0.1:'+http.address().port+'/notify';
   const voiceFile=join(deviceDirectory,'speech-fixture.mp3');
@@ -34,25 +55,14 @@ export async function checkMessaging({ctx,host,workspace,deviceDirectory,home,mo
     assert.equal(request.rest,'voice/speak');spoken=JSON.parse(request.body).text;
     return {kind:'file',file:voiceFile,contentType:'audio/mpeg'};
   }}).revoke));
-  let client, msg, iterations=0;
-  const actions=[];
-  ws.on('connection',socket=>{
-    client=socket;
-    socket.on('message',wire=>{
-      const input=JSON.parse(wire.toString());
-      actions.push(input);
-      const data=input.action==='get_forward_msg'?{messages:[{sender:{nickname:'fixture'},message:[{type:'text',data:{text:'forwarded fixture'}}]}]}:input.action==='send_qzone_msg'?{tid:'synthetic-post',time:1}:input.action==='get_msg'?{message:[{type:'record',data:{}}]}:
-        input.action==='fetch_ptt_text'?{text:'QQ speech transcript'}:{message_id:3000+actions.length};
-      socket.send(JSON.stringify({status:'ok',retcode:0,data,echo:input.echo}));
-    });
-  });
+  let msg, iterations=0;
   const start=()=>createMessaging(ctx,host,{deviceDirectory,dataDirectory,path:workspace.path,workspaceId:workspace.id,storageId:host.workspace.storageId(),ownerHome:async()=>home,active:()=>true});
   try {
-    msg=await start();assert.equal(msg.status().wechat.path,null);assert.equal(client,undefined);
+    msg=await start();assert.equal(msg.status().wechat.path,null);assert.equal(peer.client,undefined);
     await msg.configure({qq:{enabled:true,accountId:'100',ownerSpeakerId:'101',allowPrivate:['101','102'],allowGroups:['201'],voiceEnabled:true,
       wsUrl:'ws://127.0.0.1:'+ws.address().port},wechat:{enabled:true,accountId:'wx-fixture',ownerSpeakerId:'owner',allowPrivate:['owner','visitor'],allowGroups:['group@chatroom','other@chatroom']}});
     assert.equal(msg.status().wechat.error,null);
-    await until(()=>client && msg.status().qq.connected,'SDK to connect');
+    await until(()=>peer.client && msg.status().qq.connected,'SDK to connect');
     const toolsOf=options=>(options.tools??[]).map(t=>t.name).sort();
     const textOf=options=>options.messages.flatMap(m=>m.content.filter(b=>b.type==='text').map(b=>b.text)).join('\n');
     const latest=options=>options.messages.filter(m=>m.role==='tool').at(-1);
@@ -63,14 +73,14 @@ export async function checkMessaging({ctx,host,workspace,deviceDirectory,home,mo
     await msg.group('groupSettings',{groupId:'201',expected:groupPrefs.settings,next:{...groupPrefs.settings,roleCard:'QQ_FIXTURE_GROUP_CARD'}});
     const group={time:Math.floor(Date.now()/1000),self_id:100,post_type:'message',message_type:'group',sub_type:'normal',message_id:7001,user_id:102,group_id:201,
       sender:{user_id:102,nickname:'Member',card:'',role:'member'},message:[{type:'at',data:{qq:'100'}},{type:'text',data:{text:'hello'}}]};
-    for(const evt of [group,group,{...group,self_id:199,message_id:7002},{...group,user_id:100,message_id:7003},{...group,group_id:204,message_id:7004}])client.send(JSON.stringify(evt));
+    for(const evt of [group,group,{...group,self_id:199,message_id:7002},{...group,user_id:100,message_id:7003},{...group,group_id:204,message_id:7004}])peer.client.send(JSON.stringify(evt));
     await until(()=>actions.some(a=>a.action==='send_group_msg'),'QQ group reply through the SDK');
     assert.equal(iterations,1);assert.ok(qqText.includes('QQ_FIXTURE_GROUP_CARD'));assert.ok(qqNames.includes('qq_get_forward_msg'));assert.ok(!qqNames.some(t=>t.startsWith('wechat_')));
     assert.equal(actions.filter(a=>a.action==='send_group_msg').length,1);assert.equal(actions.at(-1).params.group_id,201);
     assert.ok(!qqText.includes('PRIVATE_FIXTURE_USER_MARKER'));
-    client.send(JSON.stringify({...group,message_type:'private',sub_type:'friend',message_id:7005,user_id:101,message:[{type:'text',data:{text:'private'}}]}));
+    peer.client.send(JSON.stringify({...group,message_type:'private',sub_type:'friend',message_id:7005,user_id:101,message:[{type:'text',data:{text:'private'}}]}));
     await until(()=>actions.some(a=>a.action==='send_private_msg'),'QQ owner reply through the SDK');assert.ok(qqText.includes('PRIVATE_FIXTURE_USER_MARKER'));
-    client.send(JSON.stringify({...group,message_type:'private',sub_type:'friend',message_id:7006,user_id:102,message:[{type:'record',data:{file:'do-not-open-local-fixture'}}]}));
+    peer.client.send(JSON.stringify({...group,message_type:'private',sub_type:'friend',message_id:7006,user_id:102,message:[{type:'record',data:{file:'do-not-open-local-fixture'}}]}));
     await until(()=>msg.status().qq.voiceVerified===1,'authorized speech synthesized, sent, and confirmed').catch(error=>{throw Error(JSON.stringify({status:msg.status().qq,actions:actions.map(a=>a.action),spoken,iterations}),{cause:error});});
     assert.equal(spoken,'QQ fixture reply');assert.ok(qqText.includes('QQ speech transcript')&&!qqText.includes('do-not-open-local-fixture'));
     assert.equal(actions.find(a=>a.action==='fetch_ptt_text').params.message_id,'7006');
@@ -80,7 +90,7 @@ export async function checkMessaging({ctx,host,workspace,deviceDirectory,home,mo
     const publicDraft='A fixture about clouds.';
     await msg.group('qzoneDraft',{text:publicDraft});
     setProgram(async function*(){yield* say('[[qzone:'+publicDraft+']]');});
-    client.send(JSON.stringify({...group,message_type:'private',sub_type:'friend',message_id:7007,user_id:101,message:[{type:'text',data:{text:'publish the approved draft'}}]}));
+    peer.client.send(JSON.stringify({...group,message_type:'private',sub_type:'friend',message_id:7007,user_id:101,message:[{type:'text',data:{text:'publish the approved draft'}}]}));
     await until(async()=>(await msg.group('qzoneState',{})).drafts[0].status==='sent','approved Qzone draft receipt');
     assert.equal(actions.filter(a=>a.action==='send_qzone_msg').length,1);
     let groupStep=0;
@@ -91,14 +101,14 @@ export async function checkMessaging({ctx,host,workspace,deviceDirectory,home,mo
       if(groupStep===3){yield* call('qq_send_sticker',{id:'short'});return;}
       yield* say('group checked');
     });
-    client.send(JSON.stringify({...group,message_id:7008,message:[...group.message,{type:'forward',data:{id:'good-forward'}},
+    peer.client.send(JSON.stringify({...group,message_id:7008,message:[...group.message,{type:'forward',data:{id:'good-forward'}},
       {type:'mface',data:{emoji_id:'short',summary:'test smile'}}]}));
     await until(()=>actions.filter(a=>a.action==='send_group_msg').length===2,'QQ scoped forward and sticker tools');
     assert.equal(actions.find(a=>a.action==='get_forward_msg').params.id,'good-forward');
     assert.deepEqual(actions.find(a=>a.action==='send_custom_face').params,{group_id:201,emoji_id:'short'});assert.ok(!actions.some(a=>a.action==='fetch_custom_face_detail'));
     let quietV1=false;
     setProgram(async function*(){quietV1=true;yield* say('[SILENT]');});
-    client.send(JSON.stringify({...group,message_id:7011}));
+    peer.client.send(JSON.stringify({...group,message_id:7011}));
     await until(()=>quietV1&&!ctx.agents.list().some(a=>a.status==='running'),'V1 silence marker');
     assert.equal(actions.filter(a=>a.action==='send_group_msg').length,2);
     const prefsV1=(await msg.group('groupState',{groupId:'201'})).settings;
@@ -108,7 +118,7 @@ export async function checkMessaging({ctx,host,workspace,deviceDirectory,home,mo
       if(activeStep++===0){assert.ok(toolsOf(opts).includes('qq_send_message'));yield* call('qq_send_message',{text:'accepted active group reply',replyToMessageId:'7009'});}
       else {assert.ok(!latest(opts)?.isError);yield* say('internal group explanation');}
     });
-    client.send(JSON.stringify({...group,message_id:7009,message:[{type:'text',data:{text:'ordinary group input'}}]}));
+    peer.client.send(JSON.stringify({...group,message_id:7009,message:[{type:'text',data:{text:'ordinary group input'}}]}));
     await until(()=>actions.some(a=>a.action==='send_group_msg'&&JSON.stringify(a.params.message).includes('accepted active group reply')),'V2 reply chosen by native tool');
     const selected=actions.find(a=>a.action==='send_group_msg'&&JSON.stringify(a.params.message).includes('accepted active group reply'));
     assert.deepEqual(selected.params.message[0],{type:'reply',data:{id:'7009'}});
@@ -123,7 +133,7 @@ export async function checkMessaging({ctx,host,workspace,deviceDirectory,home,mo
         default: yield* say('internal silent explanation');
       }
     });
-    client.send(JSON.stringify({...group,message_id:7010,message:[{type:'text',data:{text:'quiet discussion'}}]}));
+    peer.client.send(JSON.stringify({...group,message_id:7010,message:[{type:'text',data:{text:'quiet discussion'}}]}));
     await until(()=>silentStep===5&&!ctx.agents.list().some(a=>a.status==='running'),'v2 silence, read cursor and observation report');
     const observed=await msg.group('groupState',{groupId:'201'});
     assert.equal(observed.social.unread,0);
@@ -255,6 +265,6 @@ export async function checkMessaging({ctx,host,workspace,deviceDirectory,home,mo
     console.log(JSON.stringify({ok:true,qqSdk:'loopback',voiceTranscriptAndReceipt:true,channelUsage:true,ownerReachDedup:true,nativeBridgePush:true,qzoneReceipt:true,groupForwardAndSticker:true,wechatProtocol:4,media:true,groupTools:true,visitorTools:wxNames,blockedTools:denials,plainAndExplicitQueuedOnce:true,restartDedup:true,paidCalls:0}));
   } finally {
     ctx.logger.warn=originalWarn;
-    await msg?.close();for(const socket of ws.clients)socket.terminate();await new Promise(resolve=>ws.close(resolve));http.closeAllConnections();await new Promise(resolve=>http.close(resolve));
+    await msg?.close();await peer.close();http.closeAllConnections();await new Promise(resolve=>http.close(resolve));
   }
 }

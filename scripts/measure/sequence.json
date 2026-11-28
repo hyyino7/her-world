@@ -1,0 +1,7 @@
+{
+  "host":"0.2.2-rc.5", "provider":"deepseek-official", "model":"deepseek-flash", "effort":"default",
+  "zone":"Asia/Ho_Chi_Minh", "days":["2026-11-26T09:00:00+07:00","2026-11-27T09:00:00+07:00"],
+  "intervalMs":2000, "coldStart":true, "retry":{"host":"native","step":1,"run":1},
+  "defaultReply":"SYNTHETIC_我收到了。",
+  "steps":[{"id":"day1-hello","text":"SYNTHETIC_今天一起整理灯塔的笔记。"}]
+}
