@@ -57,7 +57,7 @@ export function createLifeSourceAdapter(ctx:Context,host:PetCoreHost,accepts:(se
     return {
       turnKind:'background',toolSource:kind,usageEntry:kind,
       toolPolicy:{
-        install:agent=>restrictLifeTools(host.native.toolTable,agent.ctx.tools,lifeInheritedToolNames(ctx.tools,agent,review),review),
+        install:agent=>!review && host.native.measureOff?.has('lifeTools') ? () => {} : restrictLifeTools(host.native.toolTable,agent.ctx.tools,lifeInheritedToolNames(ctx.tools,agent,review),review),
         allows:exec=>lifeToolAllowed(host.native.toolTable,exec.name,review),
         denial:review
           ?'自主回顾不能使用 bash、edit 或编程工具；请改用已开放的 read 读取记录目录/素材、write 写入指定日期日记和自述。此次拒绝不表示 read/write 无权限。'

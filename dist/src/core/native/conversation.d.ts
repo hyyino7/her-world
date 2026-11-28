@@ -34,6 +34,7 @@ type ResolvePlaybackEvidence = (sessionId: string, playbackId: string) => {
 /** Scoped services for the existing DSH Agent; only autonomous inputs have extra allowances. */
 export declare class CoreNative {
     readonly runtime: CoreRuntime;
+    readonly measureOff: import("./measure.js").MeasureSwitches;
     readonly usageEvidence: UsageEvidence;
     memory?: NativeMemory;
     private memoryEnabled;

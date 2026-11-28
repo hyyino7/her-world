@@ -146,6 +146,7 @@ export function registerWorldPrompt(
       const pending = restart.get(agent);
       if (decision.kind !== 'enter' || !pending) return decision;
       admitted.set(agent, pending);
+      if (ctx.get('petCore')?.native.measureOff?.has('series')) return decision;
       return { ...decision, startsRequestSeries: true };
     }, {global: true});
     // A cancelled admission may finish before DSH records a request. Keep the

@@ -9,6 +9,7 @@ import { CompanionPorts } from '../tables/companion-ports.js';
 import { VoiceTable } from '../tables/voice.js';
 import { UsageEvidence } from '../usage/evidence.js';
 import { ConsoleTable } from '../tables/console.js';
+import { measureSwitches } from './measure.js';
 export const OWNER_LIFE_TOOL_SOURCES = Object.freeze(COMPANION_TOOL_SOURCES.filter(source => source === 'owner' || source === 'life' || source === 'review'));
 export function matchesNativeScope(current, expected) {
     return !!current && current.workspaceId === expected.workspaceId && current.path === expected.path
@@ -43,6 +44,7 @@ function classifyOwner(message) {
 /** Scoped services for the existing DSH Agent; only autonomous inputs have extra allowances. */
 export class CoreNative {
     runtime;
+    measureOff = measureSwitches();
     usageEvidence = new UsageEvidence();
     memory;
     memoryEnabled = true;

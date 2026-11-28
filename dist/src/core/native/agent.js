@@ -202,13 +202,14 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         }
         const prepared = historyPrepared.get(agent);
         historyPrepared.delete(agent);
-        if (prepared && sameNativeScope(agent.id, prepared.scope)) {
+        if (!host.native.measureOff.has('slim') && prepared && sameNativeScope(agent.id, prepared.scope)) {
             const meter = ctx.get('tokenMeter');
             if (meter)
                 applyLifeHistory(agent, prepared.changes, meter);
         }
-        retireDynamicContext(agent, turn, step);
-        recall.request(agent.session, turn, step, bound && !!host.native.memoryFor(agent.id));
+        if (!host.native.measureOff.has('retire'))
+            retireDynamicContext(agent, turn, step);
+        recall.request(agent.session, turn, step, bound && !!host.native.memoryFor(agent.id), host.native.measureOff.has('recall'));
         return next();
     };
     ctx.on('agent/request', onRequest);
@@ -364,13 +365,14 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
                     }
                     catch (error) {
                         text = '';
+                        checkMemory = undefined;
                         host.native.memory?.clear(payload.agent.id);
                         host.native.memory?.unavailable(error);
                     }
                 // An empty replacement explicitly retires the prior recall after toggle or failure.
                 recall.refresh(payload.agent.session, saved.scope.storageId, true);
-                const message = recall.prepare(payload.agent.session, text);
-                decision = { ...decision, startsRequestSeries: true, messages: message ? [message, ...decision.messages] : decision.messages };
+                const message = recall.prepare(payload.agent.session, text, !!checkMemory);
+                decision = { ...decision, ...(host.native.measureOff.has('series') ? {} : { startsRequestSeries: true }), messages: message ? [message, ...decision.messages] : decision.messages };
             }
             entered = true;
             return decision;

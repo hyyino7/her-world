@@ -17,20 +17,21 @@ export class WorldRecall {
         if (state)
             state.loaded = false;
     }
-    prepare(session, text) {
+    prepare(session, text, available = true) {
         const state = this.sessions.get(session);
         const message = text ? createUserMessage({ source: { kind: 'chatpet-recall', form: 'recall', bank: state.bank }, content: [{ type: 'text', text }] }) : undefined;
-        state.replacement = { id: message?.id };
+        state.replacement = { id: message?.id, available };
         return message;
     }
-    request(session, turn, step, admitted) {
+    request(session, turn, step, admitted, retainHistory = false) {
         const state = this.sessions.get(session);
         if (admitted && !state?.replacement)
             return;
         for (const seq of [...session.surface.nodes]) {
             const event = session.eventAt(seq);
             if (event?.type !== 'user/message' || event.data.source.kind !== 'chatpet-recall'
-                || admitted && event.data.id === state?.replacement?.id)
+                || admitted && (event.data.id === state?.replacement?.id
+                    || retainHistory && state?.replacement?.available && event.data.source.bank === state.bank))
                 continue;
             session.append('system/message', { turn, step, message: createSystemMessage('') }, {
                 surfaceOp: { op: 'replace', startSeq: seq, endSeq: seq }, sourceEventSeqs: [seq],
