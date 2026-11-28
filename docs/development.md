@@ -125,6 +125,24 @@ pnpm run check:context-payload -- /absolute/events.jsonl.zstd --day YYYY-MM-DD -
 
 结果是按请求加权的文本字符数，不是计费 token 或实测缓存节省；重叠估计不能相加。
 
+<a id="measure-cost"></a>
+
+### 成本基线测量
+
+在恢复过依赖的源码目录运行。假模式使用已安装的 rc.5、真实适配器、回环 Mnemosyne 和假 OneBot。每遍独占系统临时目录下的 `her-world-cost-baseline-1b/run`，从空的工作区、HOME、DSH_HOME 和 DSH_AGENTS_HOME 开始。子进程只收到启动器明确传入的变量。候选包来自当前检出的 `pnpm pack`，基准包来自本地标签 `v0.8.0`。
+
+```sh
+pnpm run build
+node scripts/measure/lib/byte-compare.mjs
+pnpm run measure:diff
+```
+
+第一条测量命令分别在开关未设置和空值时对齐两包的全部 POST 字节。第二条运行六组，各遍输出到命令打印的 `.cache/measure/experiment-*/`。查看 `diff.json` 的 `adjacent` 定位相邻请求的首次中段改写，`byStep` 比较各组与基线的对应请求。`run.json` 的 `joined` 关联运行、逻辑步骤、尝试、会话、请求序号和账本行。每次 HTTP 的原始字节用 Base64 存在 `http.jsonl`。这些文件包含完整合成内容，由主人决定保留时间。
+
+付费仅由主人在自己的终端执行。可先单独运行 `node scripts/measure/run-sequence.mjs --confined-fake` 验证付费子进程使用的 macOS 文件和网络限制，该命令全程使用假服务。正式运行前准备官方路由的环境变量 `DEEPSEEK_API_KEY`，运行 `pnpm run measure:paid`，在提示处填账本二期隔离验收的实际花费。代理在同一份候选包跑完六组假模式后才读取 Key，仅把它放进发往固定上游的请求头。隔离宿主拿到每遍的本机令牌。
+
+`paid.json` 同时列出有效样本的均值、极差、与基线的差值，以及含失败遍的已知支出和无法计价的次数。`coherence.md` 只给基线首遍的 10 个回答评分。QQ 首段延迟从发送主人消息计到假 OneBot 收到首段，代理首文本延迟从请求放行计到首个文本块。价格按代理的实际开始时间计算。再次运行沿用同一源码目录的 `paid-budget.json`。若异常退出留下进程锁或未结预留，先按原结果与账单核对，避免重复支出。[授权与试跑口径](decisions.md#cost-baseline-decisions)
+
 ## 运行时与数据边界
 
 DSH 拥有聊天和调度。各模块拥有自己的数据并暴露显式接口，呈现端和读取器不新建助手运行时，不独立写 Memory。当前状态使用原生必需的尾部快照和 surface 替换；原始事件、对话、互动回执和阅读文本仍保留。历史维护在原生空闲时准备，在下一次真实请求中应用，不另调模型。Memory、压缩、回顾和来源撤回保持现有拥有者。设置和存储细节见 [设置](settings.md) 与 [可搬迁存储](portability.md)。

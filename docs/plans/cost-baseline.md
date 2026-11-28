@@ -445,4 +445,17 @@ Codex 只读挑刺一轮，以下都已采纳：
 
 ## 执行结果
 
+- 第 2 批在行为清单登记默认请求契约，`byte-compare.mjs` 按逻辑请求比较原始字节，测试覆盖缺项、重复键及序列化差异。
+- 第 3 批由 `capture-server.mjs` 捕获及转发、`request-diff.mjs` 定位首处变化，`fixtures/requests.json` 和两份同名测试校验捕获与差异。
+- 第 4 批抽出 `check-messaging.mjs` 的假 OneBot；`run-sequence`、`profile`、`clock`、`trace`、`qq`、`worker` 分别负责隔离打包、加载、固定时钟与 ID、流跟踪、QQ 对端和宿主执行。
+- 第 5 批用 `sequence.json` 固定两天输入，`scenario.mjs` 驱动 Life、回顾、撤回和压缩，用账本与原生事件核实有效性；`package.json` 登记离线入口。
+- 第 6 批用 `paid-ab`、`budget`、`statistics`、`confinement` 管理试跑、额度、统计和子进程隔离，登记付费命令，由 `paid-ab.test.mjs` 用回环假上游验证。
+- 第 7 批更新开发命令、架构 5.9.2 和 1b 拍板记录，产品文档只修第 448 行。第 2–7 批按主人要求交付顺序补丁。
+- `pnpm run build` 和 `pnpm run check:arch` 均通过，架构新增 0；本方案「快测」的 `node --test` 命令通过 14、失败 0。
+- `node scripts/measure/lib/byte-compare.mjs` 对照本地 v0.8.0 和候选包，开关未设置与空值各有 37 对 POST 字节完全一致。
+- `pnpm run measure:diff` 六组全部有效，每组 37 个流、37 次 HTTP、37 行账本，回顾、撤回及手动压缩均成功。关召回、关退休、关 Life 换工具分别有 34、12、12 个请求出现结构变化。
+- 基线退休 7 次；关退休组实际退休 0 次，52 次观测到可退旧段仍在 POST。六组瘦身均为 0，关瘦身组与基线逐字一致。关系列组插件两处新增标记均为 0，宿主仍可自行开系列。
+- 补足宿主细节：用到期的一分钟闹钟和浇水回执驱动生活，按产生替换的函数归属统计退休，固定合成记录 ID。Life 两个指定回合的声明从 21 项变为 51 项。
+- 付费前另加相同 OS 限制下的假跑。`node scripts/measure/run-sequence.mjs --confined-fake` 在嵌套沙箱被系统拒绝（worker 71），须由主人在沙箱外确认六组有效。四组十二遍付费、人工评分及合并前全量门禁留待相应检查点。
+
 ## 审查结论
