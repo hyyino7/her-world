@@ -1993,6 +1993,15 @@
       "name": "QQ 主人和访客跨账号合计，旧记录停写，账本不可读时渠道设置仍可保存",
       "l1Stage": "阶段 3",
       "families": []
+    },
+    {
+      "id": "COST-BASELINE-01",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/measure-switches.test.mjs",
+      "name": "未启用测量时，请求保留本轮召回并退休旧召回和旧状态",
+      "l1Stage": "阶段 4",
+      "families": []
     }
   ]
 }
