@@ -10,7 +10,7 @@ export function workerPolicy(repo, dir, app) {
     '/Library/Apple','/Library/Preferences','/private/etc','/private/var/db/timezone','/dev/null','/dev/random','/dev/urandom'];
   const subpath = p => '(subpath ' + JSON.stringify(p) + ')';
   return ['(version 1)','(allow default)','(deny file-read-data file-write*)',
-    '(allow file-read-data '+reads.map(subpath).join(' ')+' (literal '+JSON.stringify(join(repo,'package.json'))+'))',
+    '(allow file-read-data '+reads.map(subpath).join(' ')+' (literal '+JSON.stringify(join(repo,'package.json'))+') (literal "/"))',
     '(allow file-read-data file-write* '+subpath(dir)+')','(allow file-write* (literal "/dev/null"))',
     '(deny network-outbound)','(allow network-outbound (remote ip "localhost:*"))'].join('\n');
 }
