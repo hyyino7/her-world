@@ -9,7 +9,7 @@ export function installMemoryBatch(ctx, host) {
         reviews.add(id); }, id => Boolean(store.get('memory-batch', id)?.turns));
     const matches = (row) => {
         const status = host.workspace.status();
-        return status.state === 'ready' && status.target?.id === row.workspaceId && status.target.path === row.path;
+        return !!host.native.nativeScopeFor(row.sessionId) && status.state === 'ready' && status.target?.id === row.workspaceId && status.target.path === row.path;
     };
     ctx.on('session/event', (session, event) => {
         if (!host.native.memoryFor(session.id) || event.type !== 'turn/end' || event.data.reason.kind !== 'completed')
@@ -71,8 +71,12 @@ export function installMemoryBatch(ctx, host) {
                 await memory.capture(sources, binding);
             // Withhold a checkpoint containing withdrawn material without rejecting
             // the native chat or retrying the same unusable summary indefinitely.
+            if (!matches(row) || signal.aborted)
+                return false;
             const decision = pending ? await memory.connection.validate({ sources: sources.map(id => ({ id, revision: '1' })), memories: [] }, bank) : 'ineligible';
             memory.assertBinding(binding);
+            if (!matches(row) || signal.aborted)
+                return false;
             if (decision === 'unknown')
                 throw Error('Memory summary source status unavailable');
             if (decision === 'ineligible' && pending) {
@@ -82,6 +86,8 @@ export function installMemoryBatch(ctx, host) {
             const saved = pending && sources.length ? await memory.connection.call('summary', { session_id: row.sessionId, summary_seq: pending.seq, content: pending.content,
                 sources: sources.map(id => ({ id, revision: '1' })) }, bank) : undefined;
             memory.assertBinding(binding);
+            if (!matches(row) || signal.aborted)
+                return false;
             if (saved?.id && pending)
                 store.put('native-summary-memory', digest([row.sessionId, pending.seq]), saved.id);
             const latest = store.get('memory-batch', row.sessionId);

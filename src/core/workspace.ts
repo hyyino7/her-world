@@ -1,3 +1,4 @@
+import {companionPresets} from './companion-presets.js';
 import { constants, closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, isAbsolute, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -526,13 +527,19 @@ export class CoreWorkspace {
     const config = { ...docs.config, ...(kind === 'policy' ? { quiet: (value as AttentionPolicy).quiet } : { conversation: (value as CorePreferences).conversation }) };
     this.replace(binding, 'core.json', JSON.stringify(config, null, 2) + '\n');
   }
-  /** One workspace membership check shared by native Core, Memory, Emotion and Desktop. */
-  sessionStatus(session: NativeSessionScope, registry: NativeWorkspaceRegistry | undefined): WorkspaceStatus | null {
-    if (session.header.parentSession || session.header.origin === 'subagent' || session.header.agentPreset === 'chatpet-channel-guest') return null;
+  // 由宿主提供当前投影；离线读取者从同一份日志还原选择后显式传入。
+  currentPreset: (session: NativeSessionScope) => string | null | undefined = session => session.header.agentPreset;
+
+  sessionStatus(session: NativeSessionScope, registry: NativeWorkspaceRegistry | undefined, preset = this.currentPreset(session)): WorkspaceStatus | null {
+    if (session.header.parentSession || session.header.origin === 'subagent') return null;
     const target = preferences(this.runtime).workspace;
     if (!target || (session.header.cwd && session.header.cwd !== target.path)) return null;
     const native = registry?.get(target.id);
     if (native?.path !== target.path || !native.sessionIds.includes(session.id)) return null;
+    if (preset !== companionPresets.face.id) {
+      const scope = this.homeScope();
+      if (!scope || this.readCompanionHome(scope)?.sessionId !== session.id) return null;
+    }
     return this.status();
   }
   companionConfiguration(): CompanionConfiguration {

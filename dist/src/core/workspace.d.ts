@@ -119,8 +119,8 @@ export declare class CoreWorkspace {
     synchronize(operation: string): void;
     private replace;
     write(kind: 'identity' | 'policy' | 'preferences', value: CompanionIdentity | AttentionPolicy | CorePreferences): void;
-    /** One workspace membership check shared by native Core, Memory, Emotion and Desktop. */
-    sessionStatus(session: NativeSessionScope, registry: NativeWorkspaceRegistry | undefined): WorkspaceStatus | null;
+    currentPreset: (session: NativeSessionScope) => string | null | undefined;
+    sessionStatus(session: NativeSessionScope, registry: NativeWorkspaceRegistry | undefined, preset?: string | null | undefined): WorkspaceStatus | null;
     companionConfiguration(): CompanionConfiguration;
     companionSettings(): CompanionSettings;
     /** Inspect actual storage, independently of document/binding readiness. Never

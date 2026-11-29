@@ -107,7 +107,9 @@ export function registerWorldPrompt(
 ): WorldPromptRegistration {
   const entries = new Map<Agent, { text: string; dispose: () => void }>();
   function sync(agent: Agent): boolean {
-    const text = read(agent);
+    const selected = ctx.get('petCore')?.workspace.currentPreset(agent.session);
+    const companion = companionPresetIds.find(id=>id===selected);
+    const text = companion && !presets.includes(companion) ? '' : read(agent);
     if(dynamic) {
       let values=dynamicValues.get(agent);
       if(!values)dynamicValues.set(agent,values=new Map());

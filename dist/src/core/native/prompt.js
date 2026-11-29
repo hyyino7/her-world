@@ -88,7 +88,9 @@ export function retireLegacyPrompt(session, turn, step, bound) {
 export function registerWorldPrompt(ctx, name, order, read, prepare, admit, dynamic = false, presets = companionPresetIds) {
     const entries = new Map();
     function sync(agent) {
-        const text = read(agent);
+        const selected = ctx.get('petCore')?.workspace.currentPreset(agent.session);
+        const companion = companionPresetIds.find(id => id === selected);
+        const text = companion && !presets.includes(companion) ? '' : read(agent);
         if (dynamic) {
             let values = dynamicValues.get(agent);
             if (!values)

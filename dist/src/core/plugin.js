@@ -1,3 +1,4 @@
+import { recordedPreset } from './companion-presets.js';
 import { installNativeTranscripts } from './native/transcripts.js';
 import { createWorldService } from '../world/service.js';
 import { createCore } from './index.js';
@@ -8,6 +9,12 @@ export const inject = ['agents', 'agentLoop', 'sessions', 'sessionPersistence', 
 export async function apply(ctx, config) {
     // No profile/account discovery or implicit installation. Paths and model route are host config.
     const host = createCore(config);
+    host.workspace.currentPreset = session => {
+        const presets = ctx.get('agentPresets');
+        if (presets?.presetForSession)
+            return presets.presetForSession(session);
+        return recordedPreset(session.header, session.snapshotEvents());
+    };
     host.native.setMemoryEnabledForNewSessions(false);
     // Startup only inspects the saved binding. Missing documents are prepared by
     // the owner's explicit initialization action, never restored by a restart.
@@ -32,7 +39,7 @@ export async function apply(ctx, config) {
         registerAlbumTools(ctx, host, agent => {
             const status = host.workspace.status();
             if (status.state !== 'ready' || !status.target ||
-                agent.session.header.agentPreset === 'chatpet-channel-guest' || ports.get('watchingTelevision')?.(agent.id) ||
+                ports.get('watchingTelevision')?.(agent.id) ||
                 world.sessionStatus(agent.session)?.state !== 'ready' || ports.get('lifeOwnsAlbum')?.(agent.id))
                 return;
             return host.records.getLibrary(status.target.id).photoTools;

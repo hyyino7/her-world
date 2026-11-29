@@ -1,3 +1,4 @@
+import { checkCompanionComposition, companionPresetIds, recordedPreset } from '../companion-presets.js';
 import { nativeResult } from './result.js';
 import { registerWorldPrompt, retireLegacyPrompt, retireDynamicContext } from './prompt.js';
 import { WorldRecall } from './recall.js';
@@ -163,7 +164,9 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
                     throw Error('Cannot archive an unflushed native session');
                 const reader = await native.sessionPersistence.open(id, 'read');
                 try {
-                    await memory.archive(id, target.id, target.path, (await reader.read()).events);
+                    const { events } = await reader.read();
+                    if (host.workspace.sessionStatus({ id, header: reader.header }, registry, recordedPreset(reader.header, events))?.state === 'ready')
+                        await memory.archive(id, target.id, target.path, events);
                 }
                 finally {
                     await reader.close();
@@ -251,11 +254,29 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
             }
     });
     const onStep = async (payload, next) => {
+        const preset = host.workspace.currentPreset(payload.agent.session);
+        const companion = companionPresetIds.find(id => id === preset);
+        if (companion)
+            checkCompanionComposition(ctx, payload.agent, companion);
         const scope = nativeScopeFor(payload.agent.id);
         if (!scope) {
             if (turns.has(payload.agent.id))
                 return { kind: 'reject' };
-            return next();
+            // 工作区内的普通主人消息也记入口，只提交本步的用量凭证。
+            const { agent, messages } = payload, bound = host.workspace.homeScope();
+            if (!bound || !messages.length || !messages.every(message => message.source.kind === 'user' && !('identity' in message.source))
+                || agent.session.header.cwd !== bound.path || !native.get('workspaceRegistry')?.get(bound.workspaceId)?.sessionIds.includes(agent.id))
+                return next();
+            const finish = host.native.usageEvidence.beginStep(agent.id, selectStepSources(agent, messages) ?? [], payload.signal);
+            let entered = false;
+            try {
+                const decision = await next();
+                entered = decision.kind === 'enter';
+                return decision;
+            }
+            finally {
+                finish?.(entered);
+            }
         }
         agents.set(payload.agent.id, payload.agent);
         let saved = turns.get(payload.agent.id);

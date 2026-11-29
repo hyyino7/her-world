@@ -6,6 +6,7 @@ import type {} from '@deepseek-ai/dsh-system-prompt';
 import type {} from '@deepseek-ai/dsh-tools';
 import type { LlmCallConfig } from '@deepseek-ai/dsh-llm';
 import type { RegistrationLease } from '../../contracts/tables.js';
+import {checkCompanionComposition,companionPresetIds,recordedPreset} from '../companion-presets.js';
 import { nativeResult } from './result.js';
 import type { PetCoreHost } from '../index.js';
 import { registerWorldPrompt, retireLegacyPrompt, retireDynamicContext } from './prompt.js';
@@ -27,7 +28,7 @@ interface ManagedTurn {
 }
 interface NativeServices {
   get(name: 'workspaceRegistry'): { get(id: string): WorkspaceView | undefined; archivedSessionIds: readonly string[] } | undefined;
-  sessionPersistence: { open(id: SessionId, access: 'read'): Promise<{read(): Promise<{events: readonly SessionEvent[]}>; close(): Promise<void>}> };
+  sessionPersistence: { open(id: SessionId, access: 'read'): Promise<{header:Agent['session']['header'];read(): Promise<{events: readonly SessionEvent[]}>; close(): Promise<void>}> };
   on(name: 'domain/changed', handler: (change: {domain: string; table: string; value?: {archivedSessionIds?: readonly string[]}}) => void): unknown;
 }
 /** DSH owns ordinary turn execution and permissions. Core supplies scoped services. */
@@ -152,7 +153,11 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
         const live=ctx.sessions.get(id as SessionId);
         if(live && !await ctx.sessions.flush(live))throw Error('Cannot archive an unflushed native session');
         const reader=await native.sessionPersistence.open(id as SessionId,'read');
-        try {await memory.archive(id,target.id,target.path,(await reader.read()).events);}finally{await reader.close();}
+        try {
+          const {events} = await reader.read();
+          if (host.workspace.sessionStatus({id,header:reader.header},registry,recordedPreset(reader.header,events))?.state === 'ready')
+            await memory.archive(id,target.id,target.path,events);
+        } finally{await reader.close();}
       }
     });
     archiveTail=run.catch(error=>ctx.logger('chatpet-memory').warn('Native archive pending; will retry',error));
@@ -212,10 +217,21 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     if(saved.background)try{host.native.guardTool(exec.agent.id);}catch{return '自主轮次已结束或超过限额';}
   });
   const onStep=async(payload:{agent:Agent;turn:number;step:number;messages:UserMessage[];signal:AbortSignal},next:()=>Promise<PreStepDecision>):Promise<PreStepDecision>=>{
+    const preset = host.workspace.currentPreset(payload.agent.session);
+    const companion = companionPresetIds.find(id=>id===preset);
+    if (companion) checkCompanionComposition(ctx,payload.agent,companion);
     const scope=nativeScopeFor(payload.agent.id);
     if(!scope) {
       if(turns.has(payload.agent.id))return {kind:'reject'};
-      return next();
+      // 工作区内的普通主人消息也记入口，只提交本步的用量凭证。
+      const {agent,messages}=payload, bound=host.workspace.homeScope();
+      if (!bound || !messages.length || !messages.every(message=>message.source.kind==='user' && !('identity' in message.source))
+        || agent.session.header.cwd!==bound.path || !native.get('workspaceRegistry')?.get(bound.workspaceId)?.sessionIds.includes(agent.id)) return next();
+      const finish=host.native.usageEvidence.beginStep(agent.id,selectStepSources(agent,messages) ?? [],payload.signal);
+      let entered=false;
+      try {const decision=await next();entered=decision.kind==='enter';return decision;}
+      finally {finish?.(entered);}
+
     }
     agents.set(payload.agent.id,payload.agent);
     let saved=turns.get(payload.agent.id);

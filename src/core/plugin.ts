@@ -1,3 +1,5 @@
+import type {Agent} from '@deepseek-ai/dsh-agent';
+import {recordedPreset} from './companion-presets.js';
 import { installNativeTranscripts } from './native/transcripts.js';
 import { createWorldService, type PetWorld } from '../world/service.js';
 import type { Context } from '@deepseek-ai/cordis';
@@ -18,6 +20,13 @@ declare module '@deepseek-ai/cordis' {
 export async function apply(ctx: Context, config: Config): Promise<void> {
   // No profile/account discovery or implicit installation. Paths and model route are host config.
   const host = createCore(config);
+  host.workspace.currentPreset = session => {
+    const presets = (ctx as unknown as {get(name: 'agentPresets'): {
+      presetForSession?(s: typeof session): string | null;
+    } | undefined}).get('agentPresets');
+    if (presets?.presetForSession) return presets.presetForSession(session);
+    return recordedPreset(session.header,(session as Agent['session']).snapshotEvents());
+  };
   host.native.setMemoryEnabledForNewSessions(false);
   // Startup only inspects the saved binding. Missing documents are prepared by
   // the owner's explicit initialization action, never restored by a restart.
@@ -42,7 +51,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     registerAlbumTools(ctx,host,agent => {
       const status = host.workspace.status();
       if (status.state !== 'ready' || !status.target ||
-        agent.session.header.agentPreset === 'chatpet-channel-guest' || ports.get('watchingTelevision')?.(agent.id) ||
+        ports.get('watchingTelevision')?.(agent.id) ||
         world.sessionStatus(agent.session)?.state !== 'ready' || ports.get('lifeOwnsAlbum')?.(agent.id)) return;
       return host.records.getLibrary(status.target.id).photoTools;
     });

@@ -15,7 +15,7 @@ const route = {provider:'deepseek', model:'deepseek-flash'};
 
 test('压缩先注册时，步前压缩按本步输入记录 Life 首步和主人接管', async t => {
   const f = await fixture(t,{configure(services: Map<string,any>) {
-    const ctx = services.get('agents').get('home').ctx;
+    const ctx = services.get('agents').get('owner-b').ctx;
     ctx.on('agent/pre-step',async ({agent,signal}: {agent:{id:string}; signal:AbortSignal}, next:()=>Promise<unknown>) => {
       if (!signal.aborted) {
         const options = {...route,sessionId:agent.id,purpose:'compaction'};
@@ -70,7 +70,7 @@ test('步前拒绝、异常或取消撤销临时入口，重试还能使用发�
 
 test('假适配器逐笔核对共享 home、桌面、房间、生活、渠道、独立调用及辅助用途', async t => {
   const received: unknown[][] = [];
-  let expected = '', preset = 'standard', expectedPreset = preset, f: any;
+  let expected = '', expectedPreset = '', f: any;
   function stream(options: any) {
     return (async function* () {
       yield* await f.middleware('llm/stream',[options],async function* () {
@@ -82,15 +82,13 @@ test('假适配器逐笔核对共享 home、桌面、房间、生活、渠道、
     })();
   }
   f = await fixture(t,{policy:true,desktop:true,room:true,configure(services: Map<string,any>) {
-    services.set('agentPresets',{composedPreset:(scope:unknown) =>
-      services.get('agents').get('guest')?.ctx === scope ? 'chatpet-channel-guest' : preset});
     services.set('agentDefaultModel',{currentSelection:()=>route});
     services.set('llm',{stream});
   }});
   const rows = () => readLedger(f.repo,db=>db.prepare('SELECT entry,preset,purpose,model,session_id FROM calls ORDER BY rowid')
     .all().map(row=>Object.values(row))) ?? [];
   async function call(entry: string, id: string, purpose?: string) {
-    expected = entry; expectedPreset = id === 'guest' ? 'chatpet-channel-guest' : preset;
+    expected = entry; expectedPreset = f.agent(id).session.header.agentPreset;
     for await (const _ of stream({...route,sessionId:id,purpose})) { /* consume every chunk */ }
   }
   async function end(active: any, kind = 'completed') {
@@ -107,12 +105,10 @@ test('假适配器逐笔核对共享 home、桌面、房间、生活、渠道、
   const home = (await f.home()).id;
   await turn('dsh','owner-b',input({kind:'user',rpcId:'room-native-rpc'}));
   await turn('dsh',home);
-  await f.create('empty');
-  preset = 'cordis';
+  await f.service('sessionController').create({workspaceId:'world',sessionId:'empty',agentPreset:'cordis'});
   await turn('dsh','empty');
-  preset = 'standard';
   const chat = f.service('petDesktop').chat;
-  for (const id of ['owner-b',home]) {
+  for (const id of ['owner-b',await f.create('desktop-second')]) {
     const {sessionId,workspaceId} = await chat.run('open',{sessionId:id});
     await chat.run('send',{sessionId,workspaceId,text:'synthetic desktop',requestId:'room-desktop-'+id});
     await turn('desktop',id,f.agent(id).inbox.nextTurn[0]);
@@ -248,7 +244,7 @@ test('同组假调用对账 Life 旧累计与账本，分辨辅助、无价格�
   const store = createLifeStore(dir,timeZone);
   store.update(state => { state.homeSessionId = home.id; });
   // Exercise the supported vendor caller without a ledger hook.
-  const legacy = createLifeRuntime({ctx:home.ctx, config:{worldId:'world',agentPreset:'standard',timeZone},store,
+  const legacy = createLifeRuntime({ctx:home.ctx, config:{worldId:'world',agentPreset:home.session.header.agentPreset,timeZone},store,
     options:{worldDir:dir,roomDir:f.repo,diaryDir:dir,selfFile:join(dir,'self.md'),timeZone,schedule:()=>({wake:'',review:''})},
     notifier:{outlets:[]}, hasCurrentPlan:()=>true, host:{workspace:async()=>f.workspace,resolveAgent:async()=>home,
       isArchived:()=>false,rename:async()=>{},origin:()=>'',createSession:async()=>assert.fail('home exists')}});
