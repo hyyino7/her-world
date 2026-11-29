@@ -86,8 +86,16 @@ export class CompanionCompactionEngine extends BasicCompactionEngine {
         for await (const chunk of this.ctx.llm.stream(options))
             assembler.push(chunk);
         const finish = assembler.finish;
-        if (finish.kind === 'error' || finish.kind === 'aborted')
-            throw new Error(finish.failure.message, { cause: finish.failure });
+        if (finish.kind === 'error' || finish.kind === 'aborted') {
+            const { failure } = finish;
+            throw new LlmError(failure.message, failure.code, {
+                cause: failure,
+                ...(failure.status === undefined ? {} : { status: failure.status }),
+                ...(failure.providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs: failure.providerRetryAfterMs }),
+                ...(failure.requestId === undefined ? {} : { requestId: failure.requestId }),
+                ...(failure.offloadImages === undefined ? {} : { offloadImages: failure.offloadImages }),
+            });
+        }
         if (finish.kind === 'max-tokens')
             throw Object.assign(new Error('summarization truncated at the token cap (incomplete checkpoint)'), { code: 'MAX_TOKENS' });
         const rawOutput = assembler.blocks();

@@ -297,6 +297,7 @@ async function exercise() {
 // The portable gate exercises the release SDK and durable store without a desktop host.
 async function testSummary(t) {
   const {Context} = await import('@deepseek-ai/cordis');
+  const {IMAGE_OFFLOAD_REQUIRED_CODE, LlmError} = await import('@deepseek-ai/dsh-llm');
   const {CompanionCompactionEngine, readCompanionTemplate} = await import('../../dist/src/core/companion-compaction.js');
   const {CoreStore} = await import('../../dist/src/core/storage.js');
   const dir = realpathSync(mkdtempSync(join(tmpdir(),'her-world-c3-summary-')));
@@ -347,11 +348,17 @@ async function testSummary(t) {
   events.push({type:'compaction/end',data:{compactionId:'a'}},{type:'compaction/start',data:{compactionId:'b'}});
   finish={kind:'max-tokens'};
   await assert.rejects(engine.summarize(input,agent,signal),/truncated/);
-  for(const kind of ['aborted','error']) {
-    const failure={code:'FIXTURE',message:'合成模型返回失败'};
-    finish={kind,failure};
+  for (const reason of [
+    {kind:'error', failure:{code:IMAGE_OFFLOAD_REQUIRED_CODE, message:'需卸载一张图片',
+      status:413, providerRetryAfterMs:500, requestId:'fixture-offload', offloadImages:1}},
+    {kind:'aborted', failure:{code:'ABORTED', message:'合成摘要请求已取消'}},
+  ]) {
+    finish = reason;
     await assert.rejects(engine.summarize(input,agent,signal),error=>{
-      assert.deepEqual(error.cause,failure);
+      assert.ok(error instanceof LlmError);
+      assert.equal(error.code, reason.failure.code);
+      assert.equal(error.cause, reason.failure);
+      assert.deepEqual(error.failure, reason.failure);
       return true;
     });
   }
