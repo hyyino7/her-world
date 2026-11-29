@@ -6,8 +6,8 @@ import {open} from './c4-profile.mjs';
 import {read, save} from './c4-packages.mjs';
 import {entries, checkMissing, discover, rawLog, talk} from './c4-sessions.mjs';
 import {diskHome, paused, resumeWrite, seed, dataChecks, storageManifest} from './c4-data.mjs';
-import {runScenarios} from './c4-scenarios.mjs';
-import {reply, verifyFiles} from './c4-fixture.mjs';
+import {runScenario, scenarioStages} from './c4-scenarios.mjs';
+import {FixtureUnavailable, reply, verifyFiles} from './c4-fixture.mjs';
 
 assert.ok(process.versions.electron && process.env.ELECTRON_RUN_AS_NODE === '1');
 const dir = dirname(realpathSync(process.cwd()));
@@ -18,10 +18,17 @@ function record(item, status, reason, evidence) {
   report.checks.push({item, status, reason, evidence});
   save(output, report);
 }
-async function check(name, fn) {
-  try { const evidence = await fn(); record(name, '通过', 'OK', evidence); }
+async function check(name, fn, success = 'OK') {
+  try { const evidence = await fn(); record(name, '通过', success, evidence); }
   catch (error) {
-    record(name, '失败', 'CHECK_FAILED', String(error.message ?? error.code));
+    const detail = String(error.message ?? error.code);
+    if (input.scenario && error instanceof FixtureUnavailable) {
+      report.unavailable = detail;
+      record(name, '未适用', detail);
+      return;
+    }
+    const reason = detail.match(/^(?:timeout: )?([A-Z][A-Z0-9_]+)(?:\n|$)/)?.[1] ?? 'CHECK_FAILED';
+    record(name, '失败', reason, detail);
     throw error;
   }
 }
@@ -42,6 +49,12 @@ async function ordinary(create) {
 }
 async function exercise() {
   const {ctx} = p;
+  if (input.scenario) {
+    const stage = scenarioStages[phase];
+    await check(input.scenario + '.' + stage, () => runScenario(input.scenario, phase, p, state),
+      'VERIFIED_' + input.scenario.toUpperCase().replaceAll('-', '_') + '_' + stage.toUpperCase());
+    return;
+  }
   if (phase === 'hot-uninstall' || phase === 'cold-uninstall') {
     if (phase === 'hot-uninstall') {
       // A fresh host lets us exercise cold resolution of the recorded preset
@@ -113,11 +126,9 @@ async function exercise() {
     if (!state.newSessions.length) pending('new-pointers', 'CANDIDATE_PRESETS_ABSENT');
     await check('candidate-paused', () => paused(p, ids.home, ids.home));
     state.candidateDisk = diskHome(p);
-    await runScenarios('seed', {p, state}, check, pending);
   } else if (phase === 'downgrade') {
     await check('paused-after-open', () => paused(p, state.old.home, state.candidateDisk));
     await dataChecks(p, state, check);
-    await runScenarios('downgrade', {p, state}, check, pending);
     await check('resumed-write', () => resumeWrite(p, ids.home));
   } else {
     assert.equal(phase, 'reupgrade');
@@ -126,7 +137,6 @@ async function exercise() {
       return ids;
     });
     if (!state.newSessions.length) pending('companion-pointer-reuse', 'CANDIDATE_PRESETS_ABSENT');
-    await runScenarios('reupgrade', {p, state}, check, pending);
   }
   report.ids = ids;
 }

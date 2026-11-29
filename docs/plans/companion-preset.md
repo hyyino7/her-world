@@ -210,6 +210,6 @@
 - C2 初测缺中文身份；实装测出停用时间子项仍可发请求，已修。rc.5 两份合成 profile 均通过外部标准 POST 原字节比较、整份工具清单、实际写回、双向选择和卸载冷恢复。行为清单注明 bash 为经拍板改变。
 - `pnpm run build`、`pnpm run check:types`、`pnpm run check:arch`、`node scripts/checks/check-release.mjs` 各通过一次。分组快测 145、55、50、7、12 项，加 rc.5 原生 C2 一项，共 270 通过、0 失败。架构基线新增 0、消失 0。
 - Console 有旧指针时即提示等待交接，跨日持续显示，复用已有记录。架构第 4、10 节、产品现状和 0.10.0 发布说明草稿已更新。
-- 沙箱外跑 `node scripts/measure/companion-requests.mjs --confined`，本次嵌套 sandbox-exec 拒绝、worker 71。合并前跑行为清单、全量门禁和并行 C4 四路往返。主人在升级前做备份恢复，验收旧 ID 可续聊及一周实际体验。
+- 沙箱外跑 `node scripts/measure/companion-requests.mjs --confined`，本次嵌套 sandbox-exec 拒绝、worker 71。C4 已补未响闹钟、已投递未结算、日记已写待完成和 QQ checkpoint 的跨版本凭证检查，既有 rc.5 报告的 24 项待候选版需在沙箱外重跑；合并前仍需行为清单、全量门禁和两宿主两基准的 C4 往返。主人在升级前做备份恢复，验收旧 ID 可续聊及一周实际体验。
 
 ## 审查结论

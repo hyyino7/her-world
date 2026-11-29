@@ -3,6 +3,8 @@ import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {save} from './c4-packages.mjs';
 
+export class FixtureUnavailable extends Error {}
+
 export const samples = {'self.md':'SYNTHETIC_C4_SELF', 'diary/2026-01-01.md':'SYNTHETIC_C4_DIARY',
   'self.history/2026-01-01.md':'SYNTHETIC_C4_HISTORY'};
 export const reply = 'SYNTHETIC_C4_REPLY';

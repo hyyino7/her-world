@@ -5,7 +5,8 @@ import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parse} from 'yaml';
-import {scenarios} from './c4-scenarios.mjs';
+import {qqReply} from './c4-scenario-qq.mjs';
+import {scenarioIds, scenarioStages} from './c4-scenarios.mjs';
 import {captureServer} from '../../measure/capture-server.mjs';
 import {listenLoopback, probePort, workerPolicy} from '../../measure/lib/confinement.mjs';
 import {oneBotPeer} from '../../lib/check-messaging.mjs';
@@ -53,20 +54,70 @@ function environmentReason(error) {
   if (['EACCES','EPERM'].includes(error.code)) return 'ENV_PERMISSION_' + error.syscall;
   return error.code ?? 'ROUNDTRIP_FAILED';
 }
-export async function roundtrip({output, app, baseline, candidate, deps, env, prepare, result}) {
+function verifyOneBot(actions, phase) {
+  const sends = actions.filter(action => action.action.startsWith('send_'));
+  const expected = ['settle','rollback','reupgrade'].includes(phase) ? 1 : 0;
+  assert.equal(sends.length, expected, 'QQ_ONEBOT_SEND_COUNT_CHANGED');
+  if (expected) {
+    const {action, params} = sends[0];
+    assert.equal(action, 'send_private_msg', 'QQ_ONEBOT_WRONG_ROUTE');
+    assert.equal(String(params.user_id), '101', 'QQ_ONEBOT_WRONG_RECIPIENT');
+    const answer = Array.isArray(params.message) ? params.message.map(b => b.data.text).join('') : params.message;
+    assert.equal(answer, qqReply, 'QQ_ONEBOT_WRONG_REPLY');
+  }
+  return sends.length;
+}
+// Keep the three existing gate items per case. Each contains the actual
+// cold-start, probe, phase and peer receipts which determined its outcome.
+function reportScenario(result, scenario, detail) {
+  const groups = {candidate:['prepare','isolation','baseline','candidate'], downgrade:['downgrade'],
+    reupgrade:['settle','rollback','reupgrade']};
+  for (const [phase, stages] of Object.entries(groups)) {
+    const evidence = detail.checks.filter(row => stages.includes(row.phase));
+    const issue = evidence.find(row => row.status === '失败') ?? evidence.find(row => row.status !== '通过');
+    const item = scenario + '.' + scenarioStages[phase];
+    const outcome = issue ?? evidence.find(row => row.item === item);
+    result.checks.push({scenario, phase, item, status:outcome?.status ?? '失败',
+      reason:outcome?.reason ?? 'MISSING_CHECK_RECEIPT', evidence});
+  }
+}
+export async function roundtrip(options) {
+  const {result, prepare} = options;
+  await runProfile(options);
+  const blocked = result.checks.find(row => row.item === 'run' && (row.reason.startsWith('ENV_') || !result.declaredNewPresets));
+  for (const scenario of scenarioIds) {
+    if (!blocked && !prepare && result.declaredNewPresets?.length) {
+      const detail = {id:result.id, checks:[]};
+      await runProfile({...options, result:detail}, scenario);
+      reportScenario(result, scenario, detail);
+      continue;
+    }
+    for (const phase of ['candidate','downgrade','reupgrade']) {
+      const reason = blocked ? 'BLOCKED_BY_' + blocked.reason : prepare ? 'PREPARE_ONLY' : 'CANDIDATE_PRESETS_ABSENT';
+      result.checks.push({scenario, phase, item:scenario + '.' + scenarioStages[phase],
+        status:reason === 'CANDIDATE_PRESETS_ABSENT' ? '待候选版' : '未适用', reason});
+    }
+  }
+}
+
+async function runProfile({output, app, baseline, candidate, deps, env, prepare, result}, scenario) {
+  const stages = scenario ? Object.keys(scenarioStages) : phases;
+  const record = row => result.checks.push(row);
   const stack = new AsyncDisposableStack();
-  let phase = 'prepare', failure;
+  let phase = 'prepare', failure, unavailable;
   try {
     const dir = realpathSync(mkdtempSync(join(tmpdir(),'her-world-c4-')));
     stack.defer(() => rmSync(dir, {recursive:true,force:true}));
     fixture(dir);
     // Exercise actual offline installs before opening even the first loopback socket.
-    const rosters = [baseline,candidate].map(pkg => declaredPresets(install(dir, pkg, deps, env)));
-    result.declaredNewPresets = rosters[1].filter(id => !rosters[0].includes(id));
-    result.checks.push({phase,item:'offline-install-and-fixture',status:'通过',reason:'OK'});
+    if (!scenario) {
+      const rosters = [baseline,candidate].map(pkg => declaredPresets(install(dir, pkg, deps, env)));
+      result.declaredNewPresets = rosters[1].filter(id => !rosters[0].includes(id));
+      record({phase,item:'offline-install-and-fixture',status:'通过',reason:'OK'});
+    }
     if (prepare) return;
     phase = 'isolation';
-    const capture = await captureServer({reply:meta => ({text:meta.reply.text})});
+    const capture = await captureServer({reply:meta => meta.reply});
     stack.defer(capture.close);
     const channel = {};
     const peer = await oneBotPeer(action => {
@@ -80,20 +131,20 @@ export async function roundtrip({output, app, baseline, candidate, deps, env, pr
     assert.equal((await probePort(probe.port)).code, 'connected');
     if (!existsSync(join(app, 'MacOS/DeepSeek Harness'))) throw Object.assign(Error('host not installed'), {code:'ENV_HOST_ABSENT'});
     let selected;
-    for (phase of phases) {
+    for (phase of stages) {
       const plain = phase === 'standard-control' || phase === 'cold-uninstall';
-      const pkg = plain ? null : ['baseline','downgrade','mirror-restart'].includes(phase) ? baseline : candidate;
+      const pkg = plain ? null : ['baseline','downgrade','mirror-restart','rollback'].includes(phase) ? baseline : candidate;
       if (phase === 'cold-uninstall') assert.ok(!existsSync(join(dir, 'dsh/profiles/desktop/node_modules/her-world')));
       else if (pkg !== selected) install(dir, pkg, deps, env);
       selected = pkg;
       const memory = await listenLoopback();
       const ports = {capture:Number(new URL(capture.baseURL).port), oneBot:peer.ws.address().port, memory:memory.port};
       await memory.close();
-      const input = {phase, app, version:pkg?.version, ports, baseURL:capture.baseURL, probe:probe.port};
+      const input = {phase, scenario, app, version:pkg?.version, ports, baseURL:capture.baseURL, probe:probe.port};
       save(join(dir,'input.json'), input);
       const receipt = join(dir,'phase.json');
       rmSync(receipt, {force:true});
-      const path = join(output, result.id + '-' + phase + '.log');
+      const path = join(output, [result.id, scenario, phase].filter(Boolean).join('-') + '.log');
       const log = createWriteStream(path, {flags:'wx',mode:0o600});
       await new Promise((resolve,reject) => log.once('open',resolve).once('error',reject));
       const childEnv = {PATH:'/usr/bin:/bin', HOME:join(dir,'home'), DSH_HOME:join(dir,'dsh'), DSH_AGENTS_HOME:join(dir,'agents'),
@@ -105,39 +156,46 @@ export async function roundtrip({output, app, baseline, candidate, deps, env, pr
       finally { channel.send = undefined; log.close(); }
       const observation = existsSync(receipt) ? read(receipt) : null;
       if (observation?.host) result.host = observation.host;
-      for (const row of observation?.checks ?? []) result.checks.push({phase, ...row});
+      if (scenario === 'qq-checkpoint' && observation?.completed && !observation.unavailable && exit.code === 0) {
+        const stage = observation.checks.find(row => row.item === scenario + '.' + scenarioStages[phase]);
+        if (stage) {
+          try { stage.evidence.oneBotSends = verifyOneBot(peer.actions, phase); }
+          catch (error) {
+            stage.status = '失败';
+            stage.reason = error.message.split('\n')[0];
+            observation.completed = false;
+          }
+        }
+      }
+      for (const row of observation?.checks ?? []) record({phase, ...row});
       if (exit.code !== 0 || !observation?.completed) {
         const detail = readFileSync(path, 'utf8');
-        let code = 'HOST_WORKER_FAILED';
+        let code = observation?.checks.find(row => row.status === '失败')?.reason ?? 'HOST_WORKER_FAILED';
         if (/sandbox-exec:.*(not permitted|denied)/i.test(detail)) code = 'ENV_NESTED_SANDBOX_DENIED';
         else if (exit.signal === 'SIGABRT') code = 'ENV_ELECTRON_SIGABRT';
         else if (/\b(?:EPERM|EACCES)\b.*\b(?:listen|mkdtemp)\b/.test(detail + JSON.stringify(observation))) code = 'ENV_HOST_PERMISSION';
         throw Object.assign(Error('worker ' + (exit.signal ?? exit.code)), {code});
       }
+      if (observation.unavailable) {
+        unavailable = observation.unavailable;
+        break;
+      }
       const posts = capture.posts.slice(first);
       assert.ok(posts.every(post => post.complete && post.status === 200));
-      result.checks.push({phase,item:'worker',status:'通过',reason:'OK',ids:observation.ids, requests:posts.length});
+      record({phase,item:'worker',status:'通过',reason:'OK',ids:observation.ids, requests:posts.length});
     }
   } catch (error) {
     failure = environmentReason(error);
-    result.checks.push({phase,item:'run',status:'失败',reason:failure,detail:error.message});
+    record({phase,item:'run',status:'失败',reason:failure,detail:error.message});
   } finally {
     await stack.disposeAsync();
-    for (const stage of phases) {
-      const reason = failure ? 'BLOCKED_BY_' + failure : 'PREPARE_ONLY';
-      const expected = [...expectations[stage]];
-      const hook = {candidate:'seed',downgrade:'downgrade',reupgrade:'reupgrade'}[stage];
+    for (const stage of stages) {
+      const reason = failure ? 'BLOCKED_BY_' + failure : unavailable ?? 'PREPARE_ONLY';
+      const expected = scenario ? [scenario + '.' + scenarioStages[stage]] : expectations[stage];
       const recorded = item => result.checks.some(row => row.phase === stage && row.item === item);
-      if (hook) for (const scenario of scenarios) {
-        const item = scenario.id + '.' + hook;
-        if (recorded(item)) continue;
-        const missing = result.declaredNewPresets?.length === 0 ? 'CANDIDATE_PRESETS_ABSENT' : 'SCENARIO_NOT_IMPLEMENTED';
-        if (!scenario[hook]) result.checks.push({phase:stage,item,status:'待候选版',reason:missing});
-        else expected.push(item);
-      }
       for (const item of expected.filter(item => !recorded(item))) {
-        result.checks.push({phase:stage,item,status:failure || prepare ? '未适用' : '失败',
-          reason:failure || prepare ? reason : 'MISSING_CHECK_RECEIPT'});
+        record({phase:stage,item,status:failure || unavailable || prepare ? '未适用' : '失败',
+          reason:failure || unavailable || prepare ? reason : 'MISSING_CHECK_RECEIPT'});
       }
     }
   }

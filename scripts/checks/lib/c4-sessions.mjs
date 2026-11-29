@@ -14,6 +14,16 @@ export async function rawLog(p, id) {
     return {events, preset};
   } finally { await reader.close(); }
 }
+export async function matchingInputs(p, matches) {
+  const inputs = [];
+  for (const sessionId of p.sessionIds()) {
+    const {events} = await rawLog(p, sessionId);
+    for (const event of events)
+      if (event.type === 'user/message' && matches(event.data)) inputs.push({sessionId, messageId:event.data.id});
+  }
+  return inputs;
+}
+
 export async function checkMissing(p, newSessions, check) {
   for (const {id, preset, replies} of newSessions) {
     await check('raw-log.' + id, async () => {

@@ -65,7 +65,7 @@ export async function open(input, state, cleanup) {
     assert.ok(ctx.get(name), name);
   const ok = result => { assert.ok(result.ok, result.error?.code); return result.value; };
   const request = label => host.operator.request('SYNTHETIC_C4_' + label);
-  if (input.phase === 'standard-control') state.workspaceId = (await ctx.workspaceRegistry.create(root, 'SYNTHETIC_C4')).id;
+  if (input.phase === 'standard-control' || input.scenario && input.phase === 'baseline') state.workspaceId = (await ctx.workspaceRegistry.create(root, 'SYNTHETIC_C4')).id;
   if (input.phase === 'baseline') {
     const ws = ctx.workspaceRegistry.get(state.workspaceId);
     const prefs = ok(await host.services.preferences.read(request('read'), {}));
@@ -95,5 +95,6 @@ export async function open(input, state, cleanup) {
   }
   return {ctx, root, dir, profile, config, host, workspace, version, sessionIds, streams, trace, unload, load, presets, ports:input.ports,
     preferences: async () => ok(await host.services.preferences.read(request('verify'), {})),
+    fromInstalled: file => import(pathToFileURL(join(pkg, file))),
     fromPackage: file => import(pathToFileURL(join(pkg, 'dist/src', file)))};
 }

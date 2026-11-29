@@ -57,7 +57,8 @@ async function main() {
 try { await main(); }
 catch (error) { report.checks.push({item:'prepare',status:'失败',reason:error.code ?? 'PREPARATION_FAILED',detail:error.message}); }
 const checks = allChecks(), count = status => checks.filter(row => row.status === status).length;
-const incomplete = checks.some(row => row.status === '待候选版' || row.reason === 'OFFICIAL_PACKAGE_UNPROVEN');
+const incomplete = checks.some(row => row.status === '待候选版' || row.reason === 'OFFICIAL_PACKAGE_UNPROVEN' ||
+  row.status === '未适用' && row.reason.startsWith('FIXTURE_'));
 report.exitCode = count('失败') ? 1 : report.mode === 'roundtrip' && incomplete ? 2 : 0;
 save(reportFile, report);
 const failure = checks.find(row => row.status === '失败');
