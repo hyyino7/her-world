@@ -228,6 +228,33 @@ async function review(t,options={}){
   return {f,calls,home};
 }
 
+test('回顾工具说明和回顾页分别把主人原话、伙伴回复归给本人',async t=>{
+  const f=await fixture(t,{policy:true,memory:true,economy:false,intervals:true,now:beforeReview});
+  await f.enable();
+  const home=await f.home();
+  await prepareMemory(f,home.id);
+  const owner='SYNTHETIC_我来抄潮汐表。', reply='SYNTHETIC_我来画灯塔。';
+  const input=createUserMessage({source:{kind:'user'},content:[{type:'text',text:owner}]});
+  await f.end(await f.begin(home.id,input),'completed',reply);
+  const {message}=await nextReview(f,t);
+  await prepareMemory(f,home.id);
+  const active=await f.begin(home.id,message);
+  const schema=active.prompt.tools.find(tool=>tool.name==='read_review_dialogue');
+  assert.ok(schema,'回顾首步声明可读原话的工具');
+  const items=[], offsets=new Set();
+  let offset=0;
+  do {
+    assert.ok(!offsets.has(offset),'分页游标前进');
+    offsets.add(offset);
+    const page=await f.tool(active,schema.name,{day:message.source.reviewDay,offset});
+    items.push(...page.items.filter(line=>line.sessionId===home.id && [owner,reply].includes(line.text)));
+    offset=page.nextOffset;
+  } while (offset!==undefined);
+  assert.deepEqual(items.map(({role,text})=>({role,text})),[{role:'user',text:owner},{role:'assistant',text:reply}]);
+  await f.end(active);
+  assert.match(schema.description,/user 是主人说的原话，assistant 是你当时的回复/);
+});
+
 test('回顾 footer 生效且符合条件的回顾提前压缩恰好一次',async t=>{
   const {f,calls,home}=await review(t,{memory:true,compactAfterReview:true});
   await assertEmotion(f,'Review');

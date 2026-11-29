@@ -141,6 +141,8 @@ pnpm run measure:diff
 
 运行 `node scripts/measure/run-sequence.mjs --confined-fake` 检查隔离。每遍只放行父进程选定的捕获、Mnemosyne 和假 OneBot 三个回环端口。父进程先连通第四个合成监听端口，子进程必须收到系统拒绝。检查结果在各遍 `run.json` 的 `portProbe`。
 
+在人称修复前后分别运行 `node scripts/measure/run-sequence.mjs --confined-perspective`。每次只跑默认组；对照各自实验目录里的 `perspective.json`，用 `httpFile`、从 1 起算的 `line` 和字段路径复核。回顾结论指旧角色说明能否在读到双方原话时复现。压缩结论指英文指令和假模型的中文摘要能否沿同一 home 进入续轮。回顾只在同一笔请求同时带旧说明和双方原话时才算复现。整遍有步骤失败或超时，两条结论都记「本遍无效」，逐笔记录照常保留，命令非零退出。`cleanTree` 为 `false` 时，`diffSha256` 是运行包和测量脚本相对 `sourceHead` 的改动指纹。
+
 付费对照已取消，见源码检出的 `docs/decisions.md`「成本基线 1b 拍板」。
 
 ## 运行时与数据边界

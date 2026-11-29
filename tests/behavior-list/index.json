@@ -522,6 +522,15 @@
       ]
     },
     {
+      "id": "REVIEW-ROLE-01",
+      "categories": [],
+      "level": "L2",
+      "file": "tests/behavior-list/policy-life.test.mjs",
+      "name": "回顾工具说明和回顾页分别把主人原话、伙伴回复归给本人",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
       "id": "M2A-16",
       "categories": [],
       "level": "L2",
@@ -576,6 +585,24 @@
         "5.8.3#2/工具",
         "5.8.3#2/情绪"
       ]
+    },
+    {
+      "id": "EMOTION-IDENTITY-01",
+      "categories": [],
+      "level": "L2",
+      "file": "tests/behavior-list/policy-qq.test.mjs",
+      "name": "普通 home 的情绪说明沿用 Core 配置的伙伴身份",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "GUEST-IDENTITY-01",
+      "categories": [],
+      "level": "L2",
+      "file": "tests/behavior-list/policy-qq.test.mjs",
+      "name": "QQ guest 的公开前缀沿用 Core 配置的伙伴身份",
+      "l1Stage": "阶段 1",
+      "families": []
     },
     {
       "id": "M2A-20",
@@ -1965,6 +1992,15 @@
       "file": "tests/behavior-list/usage-ledger.test.mjs",
       "name": "模型调用途中换绑又返回时，两份账本都不写，漏记可从设置读回",
       "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "LIFE-PARTNER-01",
+      "categories": [],
+      "level": "L2",
+      "file": "tests/behavior-list/usage-ledger.test.mjs",
+      "name": "home 收到的预算提醒把设定额度和来找我的人称作主人",
+      "l1Stage": "阶段 1",
       "families": []
     },
     {

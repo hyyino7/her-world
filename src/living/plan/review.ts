@@ -17,7 +17,7 @@ export function installLifeReview(ctx: Context, host: PetCoreHost, getScope: () 
   // Life owns only the scheduled review and its home-only dialogue reader.
   const tool = defineTool({
     name: 'read_review_dialogue',
-    description: '回顾某个本地日期工作区里当前允许读取的聊天原文。user 是伙伴说的话，assistant 是助手的回复。返回 nextOffset 时可继续读取。partial 表示部分来源无法核实。',
+    description: '回顾某个本地日期工作区里当前允许读取的聊天原文。user 是主人说的原话，assistant 是你当时的回复。返回 nextOffset 时可继续读取。partial 表示部分来源无法核实。',
     parameters: {day: {type: 'string', required: true}, offset: {type: 'integer'}},
     output: {schema: {type: 'string'}, render: (_args, value) => [{type: 'text', text: value}]},
     execute: ({day, offset}, exec) => inFlight.run(async () => {

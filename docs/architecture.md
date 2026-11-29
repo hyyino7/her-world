@@ -851,7 +851,7 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 5. **自述被当成长期记忆在用。** records 段让她「按需阅读和更新」（`src/core/companion-foundation.ts:191-195`）；回顾提示词第 6 行在有长期变化时改自述（`locale/life/review-alarm.md:6`）。注入时截到 5000 字（`vendor/dsh-world/lib/self.js:3-24`），Console 保存上限是 64 KiB（`src/core/records.ts:79-90`）。
 6. **短期记忆靠检索。** 每轮第一步按输入去召回，默认最多 8 条，插在新输入前面（`src/core/native/agent.ts:264-289`）；旧的召回在请求里被替换成空（`src/core/native/recall.ts:26-45`）。
 7. **没有注意力。** 主人身份必须是私聊（`src/channels/sessions.ts:125`）；主人在群里发言走 guest。guest 能召回主人的事实（`tests/behavior-list/policy-qq.test.mjs:64-95`）。
-8. **人称可能有两个来源。** 一个是编程模板摘要；另一个是回顾工具的说明写「user 是伙伴说的话」（`src/living/plan/review.ts:20`），可实际上主人的话被映射成了 `user`（`src/core/review-dialogue.ts:29-39`）。
+8. **回顾原话的归属。** Core 将主人原话映射为 `user`、伙伴回复映射为 `assistant`（`src/core/review-dialogue.ts:29-39`）。活动工具说明与宿主压缩的请求层证据见[人称复现与试用状态](product.md#persona-review-evidence)。
 
 **假设，未验证**（阶段 0 已[缩小](decisions.md#2026-11-29-独立个体安全网缩小为三件事)，不再做只读盘点）：第 3 到第 7 条有共同的根因，就是她「记得什么」分散在好几处，没有一个模块统一负责。
 

@@ -90,7 +90,7 @@ export async function experiment(action, {reference = false,confine = false} = {
   try {
     const candidate = pack(output,work,false), original = reference && pack(output,work,true);
     let n = 0;
-    async function run({off,reference = false} = {}) {
+    async function run({off,reference = false,perspective} = {}) {
       const id = String(++n).padStart(3,'0') + '-' + (off || 'baseline');
       const dest = join(output,id), root = join(dir,'workspace'), home = join(dir,'dsh');
       mkdirSync(dest);
@@ -126,7 +126,7 @@ export async function experiment(action, {reference = false,confine = false} = {
           CHATPET_MEASURE_RUN:randomUUID(),CHATPET_MEASURE_TOKEN:capture.token};
         if (off !== undefined) env.CHATPET_MEASURE_OFF = off;
         json(join(home,'measure-run.json'),{run:env.CHATPET_MEASURE_RUN});
-        json(join(dir,'input.json'),{id,off,reference,baseURL:capture.baseURL,ports,probe:probe?.port});
+        json(join(dir,'input.json'),{id,off,reference,perspective,baseURL:capture.baseURL,ports,probe:probe?.port});
         await memory.close(); // Hand this exact port to the packaged Python service.
         try { await execute(env,root,confine,ports,peer,deliveries); }
         catch (error) {
@@ -142,6 +142,7 @@ export async function experiment(action, {reference = false,confine = false} = {
         const {joined,errors} = reconcile(result,capture.posts);
         result.errors.push(...errors);
         Object.assign(result,{id,joined,packageHash:selected.sha256,valid:!result.errors.length});
+        if (perspective) result.alignmentErrors = errors;
         json(join(dest,'run.json'),result);
         return {...result,posts:capture.posts};
       } finally {
@@ -154,7 +155,8 @@ export async function experiment(action, {reference = false,confine = false} = {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  assert.deepEqual(process.argv.slice(2),['--confined-fake']);
-  const {offline} = await import('./request-diff.mjs');
-  await experiment(offline,{confine:true});
+  const [mode,...extra] = process.argv.slice(2);
+  assert.ok(!extra.length && ['--confined-fake','--confined-perspective'].includes(mode));
+  const {offline,perspective} = await import('./request-diff.mjs');
+  await experiment(mode === '--confined-perspective' ? perspective : offline,{confine:true});
 }

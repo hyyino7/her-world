@@ -61,6 +61,31 @@ test('QQ 主人私聊进 home，同一收件可重查且不能授权另一消息
   assertObservation(f,home.id,message.id,'owner_statement','owner',identity);
 });
 
+test('普通 home 的情绪说明沿用 Core 配置的伙伴身份',async t=>{
+  const f=await fixture(t,{policy:true,emotion:true,economy:false,life:false});
+  const active=await f.begin((await f.home()).id);
+  const section=name=>active.prompt.sections.find(row=>row.name===name).text;
+  assert.match(section('chatpet.profile'),/Fixture\nSynthetic companion/);
+  const guide=section('chatpet.expression-guide').split('\n')[0];
+  await f.end(active);
+  assert.doesNotMatch(guide,/大肥鱼/);
+  assert.match(guide,/桌面和房间里的都是你/);
+});
+
+test('QQ guest 的公开前缀沿用 Core 配置的伙伴身份',async t=>{
+  const {f,send,receive}=await setup(t);
+  send('300','guest-identity','SYNTHETIC_灯塔今天开灯了吗？');
+  const {agent,message}=await receive('guest-identity',()=>f.agents());
+  const active=await f.begin(agent.id,message);
+  const section=name=>active.prompt.sections.find(row=>row.name===name).text;
+  assert.equal(section('chatpet.profile'),'Fixture\nSynthetic companion');
+  assert.deepEqual(active.prompt.tools,[]);
+  const prefix=section('deployment:persona-prefix');
+  await f.end(active);
+  assert.doesNotMatch(prefix,/大肥鱼/);
+  assert.match(prefix,/你正在外部聊天中与对方交流/);
+});
+
 test('guest 预设屏蔽继承和晚登记工具，仅组装公开角色卡、身份、情绪与召回',async t=>{
   const {f,send,receive,transport}=await setup(t,{memory:true});
   await prepareMemory(f);

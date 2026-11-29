@@ -120,6 +120,24 @@ test('跨午夜的调用按结束日入账，按开始时段估价', async t => 
   assert.equal((await report(f,{day:before.day})).summary.calls,0);
 });
 
+test('home 收到的预算提醒把设定额度和来找我的人称作主人',async t=>{
+  const f=await fixture(t,{now});
+  await f.enable();
+  const home=await f.home(), opts={...route,sessionId:home.id};
+  const {preferences}=await f.life.snapshot('world');
+  await f.life.settings('world',preferences,{...preferences,dailyBudget:1});
+  const active=await f.begin(home.id), usage={inputTokens:600000,outputTokens:0};
+  await run(f,opts,usage);
+  const event=home.session.append('assistant/message',{
+    turn:active.turn,message:{role:'assistant',source:opts,content:[]},usage,stream:[]});
+  await f.emit('session/event',home.session,event);
+  await f.end(active);
+  const reminder=()=>[...home.inbox.nextStep,...home.inbox.nextTurn].flatMap(message=>message.content)
+    .find(block=>block.text?.includes('手上的事收个尾'));
+  await until(reminder,'预算提醒进入 home');
+  assert.match(reminder().text,/过了主人给我定的每天 .*元。.*主人找我照常回/s);
+});
+
 test('home 预算按账本跨线每天送达一次，压缩等下一条助手消息，读错保留原状态', async t => {
   const f = await fixture(t,{console:true,now});
   await f.enable();
