@@ -17335,7 +17335,7 @@ registerCompanion({
         entry && h('section', null, h('h4', null, entry.day), h('p', {style:{whiteSpace:'pre-wrap'}}, entry.diary || '当天没有可显示的日记。'),
           ...entry.activity.map((event, i) => h('p', {key:i}, new Date(event.time).toLocaleTimeString() + ' · ' + event.summary))),
         button('打开相册', page(0)),
-        album && h('section', null, album.total ? h('p', null, '已收藏 ' + album.total + ' 张') : h('p', null, '相册还没有照片。可以在普通聊天中请伙伴收藏收到的图片。'),
+        album && h('section', null, album.total ? h('p', null, '已收藏 ' + album.total + ' 张') : h('p', null, '相册还没有照片。可以在「当面」对话中请伙伴收藏收到的图片。'),
           ...album.photos.map(photo => h('div', {key:photo.id}, button(photo.description || new Date(photo.savedAt).toLocaleString(), async call => {
             const result = await call('lifePhoto', {id:photo.id});
             return () => setImage({id:photo.id, title:photo.description, src:'data:' + result.mediaType + ';base64,' + result.data});
@@ -17719,7 +17719,7 @@ registerCompanion({
           h('label',{className:'cp-field'},title+'内容',h('textarea',{className:'cp-foundation',value:value.text,maxLength:64000,
             disabled:busy,onChange:e=>onChange({...value,text:e.target.value})})),
           h('div',{className:'cp-inline-actions'},h('button',{type:'button',className:'cp-save cp-primary',disabled:busy||value.text===value.base.text,onClick:save},busy?'正在保存…':'保存'+title)),
-          h('p',{className:'cp-muted'},self ? '可以留空，也可以在普通聊天中逐渐更新。' : '保存在 .chatpet/COMPANION.md。可以留空，空白时不会加载另一套预设说明。')):
+          h('p',{className:'cp-muted'},self ? '可以留空。伙伴会在「当面」或「生活」对话中逐渐更新自述。' : '保存在 .chatpet/COMPANION.md。可以留空，空白时不会加载另一套预设说明。')):
           h('p',{role:'status'},error?'未能读取'+title+'。':'正在读取'+title+'…'),
         notice&&h('p',{role:'status'},notice),error&&h('p',{role:'alert'},error),error&&!value&&h('button',{type:'button',className:'cp-save',onClick:()=>{setError('');retry(n=>n+1);}},'重试读取'));
     }
@@ -18053,6 +18053,9 @@ registerCompanion({
                 h('p',{className:'cp-muted'},repo?.title||'先为大肥鱼选一个工作区。'),
                 h('div',{className:'cp-inline-actions'},desktopButton(true),jump('编辑角色','role','identity'))),
               h(Card,{title:'对话与记忆',status:snapshot.nativeConversationReady?'已就绪':'待就绪'},
+                h('p',null,'在伙伴工作区新建对话请选「当面」。标准预设下的新对话仅保存在 DSH。'),
+                snapshot.capabilities.some(item=>item.id==='core.conversation' && item.reason==='legacy-home-awaiting-handover') &&
+                  h('p',{role:'status'},'当前仍使用旧生活会话。已投递的生活事务和 QQ 收件会在原会话结清，下次打开家时会再检查。'),
                 facts([['工作区',repo?.title||'尚未选择'],['长期记忆',snapshot.memory?.provider?snapshot.memory.error?'暂时不可用，聊天照常':snapshot.memory.enabled?'已启用':'已关闭':'未连接']]),
                 h('div',{className:'cp-inline-actions'},jump('查找档案','archive','archive'),repo?jump('管理工作区','workspace','binding'):bindLink()))),
             h('div',{style:{height:14}}),
@@ -18075,7 +18078,7 @@ registerCompanion({
         );
         if (active === 'archive') {
           return h(React.Fragment, null,
-            h(Card, { id: `${prefix}-archive`, title: '对话归档', note: '完整的 DSH 会话随绑定工作区保存。下方检索读取已收录且仍可查看的内容。' },
+            h(Card, { id: `${prefix}-archive`, title: '对话归档', note: '伙伴会话的副本随绑定工作区保存。下方检索读取已收录且仍可查看的内容。' },
               world.has('archive') ? worldView('sessions', null, view => facts([
                 ['绑定工作区', repo?.title], ['DSH 已关联会话', view.sessions === null ? '未能读取数量' : view.sessions + ' 个会话'],
               ])) : sourceAbsent(),
@@ -18109,7 +18112,7 @@ registerCompanion({
                 onChange: value => setDraft(old => ({ ...old, profile: value })) }),
               saveButton('profile', profileDirty && ready, () => save('profile', {
                 expectedScope:snapshot.editorScope,expectedRevision: snapshot.profile.revision, text: draft.profile }), '保存用户资料')),
-            h(Card, { id: `${prefix}-prompt`, title: '角色提示预览', note: 'World 的人设提示机制把已保存的角色与用户资料放入当前工作区的对话。' },
+            h(Card, { id: `${prefix}-prompt`, title: '角色提示预览', note: 'World 的人设提示机制把已保存的角色与用户资料放入已获准的伙伴对话。' },
               world.has('persona') ? worldView('profile', snapshot.identity.revision + '/' + snapshot.profile.revision, view =>
                 h(React.Fragment, null, preview('角色设定 · SOUL.md', view.profile.identity), preview('用户资料 · USER.md', view.profile.user),
                   h('p', { className: 'cp-muted' }, '人设与用户资料约 ' + view.profile.estimatedTokens + ' tokens。单轮总用量见 DSH 会话。'))) : sourceAbsent()),

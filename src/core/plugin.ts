@@ -66,9 +66,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const runtime = host.workspace.runtime;
     const isBound = () => host.workspace.status().state === 'ready';
     const statuses = runtime.capabilityStatuses;
-    statuses['core.conversation'] = () => isBound()
-      ? {state:'ready', reason:'Native DSH owns ordinary conversation execution', supportedOperations:['native-chat']}
-      : {state:'unavailable', reason:'Bind a workspace to use the companion', supportedOperations:[]};
+    statuses['core.conversation'] = () => {
+      if (!isBound()) return {state:'unavailable', reason:'Bind a workspace to use the companion', supportedOperations:[]};
+      const scope=host.workspace.homeScope();
+      const legacy=scope && !host.workspace.readCompanionHome(scope,false) && host.workspace.readCompanionHome(scope);
+      return {state:'ready', reason:legacy ? 'legacy-home-awaiting-handover' : 'Native DSH owns ordinary conversation execution',
+        supportedOperations:['native-chat']};
+    };
     const memoryStatus = statuses['memory.lifecycle'];
     if (memoryStatus) statuses['memory.lifecycle'] = () => {
       const status = memoryStatus();
