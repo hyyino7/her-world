@@ -31,7 +31,7 @@ async function fixture(t) {
     revision:(previous?.revision??1)+1,workspace:{id:name,path:paths[name],title:name},conversation:runtime.defaultConversation});};
   move('A');
   const settings={...DEFAULT_COMPANION_SETTINGS,memorySummaryTurns:1,memorySummaryIdleMinutes:0,memorySummaryMinimumMinutes:0};
-  const files={runtime,status:()=>({state:'ready',target:{id:selected,path:paths[selected]}}),storageId:()=>scope().storageId,
+  const files={runtime,currentPreset:session=>session.header.agentPreset,status:()=>({state:'ready',target:{id:selected,path:paths[selected]}}),storageId:()=>scope().storageId,
     companionSettings:()=>settings,companionConfiguration:()=>settings,sessionStatus:()=>({state:'ready',target:{id:selected,path:paths[selected]}})};
   runtime.files=files;
   t.mock.method(MemoryProcessHost.prototype,'start',async function(){
@@ -163,7 +163,7 @@ function agentFixture(f) {
     on(name,handler){const rows=listeners.get(name)??[];rows.push(handler);listeners.set(name,rows);return()=>{};},
     logger:()=>({warn:(...args)=>warnings.push(args)})};
   const events=[],replacements=[];
-  const session={id:'owner',header:{cwd:f.scope().path,agentPreset:'standard'},surface:{nodes:[]},snapshotEvents:()=>events,eventAt:seq=>events[seq],append:(type,data,intent)=>replacements.push({type,data,intent})};
+  const session={id:'owner',header:{cwd:f.scope().path,agentPreset:'chatpet-companion-face'},surface:{nodes:[]},snapshotEvents:()=>events,eventAt:seq=>events[seq],append:(type,data,intent)=>replacements.push({type,data,intent})};
   const agent={id:'owner',session,ctx,status:'running'};agents.set('owner',agent);
   const host={workspace:f.files,native:f.native,records:{}},world={sessionStatus:()=>({state:'ready'})};
   const stop=applyAgent(ctx,host,world),step=listeners.get('agent/pre-step').at(-1);

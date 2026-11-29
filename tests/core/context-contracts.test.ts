@@ -150,8 +150,8 @@ test('重启按目录和前缀恢复 guest 与 Room 且拒绝不匹配的 guest 
   await external.attachSession('unrelated-guest-session');
   await room.reply(f.id,false,{text:'Room before restart'},'room-before',signal,()=>signal.throwIfAborted());
   const roomId=f.bound.sessionIds.find((id:string)=>id.startsWith('chatpet-room-'));
-  assert.match(roomId,/^chatpet-room-[0-9a-f]{24}-1$/);
-  assert.equal(f.saved(roomId).header.agentPreset,'standard');
+  assert.match(roomId,/^chatpet-room-face-[0-9a-f]{24}-1$/);
+  assert.equal(f.saved(roomId).header.agentPreset,'chatpet-companion-face');
   await room.close();
   channel.stop();
   await f.restart();

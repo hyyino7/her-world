@@ -30,14 +30,20 @@ export async function policyHost(repo, effects) {
       output:{schema:{type:'string'},render:(_args,text)=>[{type:'text',text}]},execute:body,
     }));
   }
-  register('bash');
-  register('read', async args => readFileSync(resolve(repo,args.file_path),'utf8'), standard.ctx);
+  register('bash',undefined,standard.ctx);
+  function fileTools(scope){
+  register('edit',undefined,scope);
+  register('read', async args => readFileSync(resolve(repo,args.file_path),'utf8'), scope);
   register('write', async args => {
     writeFileSync(resolve(repo,args.file_path),args.content);
     return 'Written';
-  },standard.ctx);
+  },scope);
+  }
+  fileTools(standard.ctx);
 
-  return {ctx,register,makeScope(agent,parent=preset) {
+  return {ctx,register,fileTools,presetScope(key){
+    const scope=createScope(ctx,key);effects.push(()=>scope.dispose());return scope.ctx;
+  },makeScope(agent,parent=preset) {
     const scope = createScope(ctx,agent,{parent});
     effects.push(() => scope.dispose());
     return scope.ctx;

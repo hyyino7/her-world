@@ -23,7 +23,7 @@ async function fixture() {
   const registry={get:(id:string)=>id==='repo'?workspace:undefined,archivedSessionIds:[] as string[]};
   const services=new Map<string,unknown>([['workspaceRegistry',registry]]);
   const ctx={get:(name:string)=>services.get(name)} as unknown as Context;
-  const session={id:'owner-chat',header:{cwd:repo,agentPreset:'standard'}};
+  const session={id:'owner-chat',header:{cwd:repo,agentPreset:'chatpet-companion-face'}};
   const agent={id:session.id,session} as unknown as Agent;
   return {root,repo,host,workspace,registry,services,ctx,agent,close:async()=>{host.native.memory=undefined;await host.close();rmSync(root,{recursive:true,force:true});}};
 }
@@ -88,7 +88,7 @@ test('foreground owner home reuses one native session without Life or autonomous
   try {
     let created=0, renamed=0;
     const agents=new Map<string,Agent>();
-    Object.assign(f.ctx,{logger:()=>({error:()=>{}}),sessionController:{
+    Object.assign(f.ctx,{sessions:{get:(id:string)=>agents.get(id)?.session},logger:()=>({error:()=>{}}),sessionController:{
       create:async({agentPreset}:{agentPreset:string})=>{
         const id='foreground-home-'+(++created);f.workspace.sessionIds.push(id);
         agents.set(id,{id,session:{id,header:{cwd:f.repo,agentPreset}}} as unknown as Agent);
@@ -104,7 +104,7 @@ test('foreground owner home reuses one native session without Life or autonomous
     const message=createUserMessage({source:{kind:'dsh-world-life'},content:[]});
     assert.equal(f.host.native.sourceTable.admit({sessionId:first.id,message}).kind,'unclaimed','Opening a foreground home grants no autonomous admission');
     assert.equal(created,1);
-    assert.deepEqual(f.host.workspace.runtime.store.get('companion-home',f.host.workspace.storageId()),
+    assert.deepEqual(f.host.workspace.runtime.store.get('companion-life-home',f.host.workspace.storageId()),
       {sessionId:first.id,arrivalPending:true});
     assert.equal(existsSync(join(f.repo,'.chatpet/data/life/life.json')),false);
   } finally {await f.close();}

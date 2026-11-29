@@ -75,7 +75,8 @@ test('Room 电视和私聊共用原生日志，电视只准当前画面且所有
   assert.equal(native.acceptsInput('owner-b',tv.message),false);
   assert.equal(native.isAutonomous(tv.agent.id),true);
   const visible=tv.active.prompt.tools.map(tool=>tool.name);
-  assert.ok(visible.includes('bash'));
+  assert.ok(!visible.includes('bash'));
+  assert.ok(visible.includes('write'));
   assert.ok(visible.includes('pet_emotion_update'));
   assert.ok(!visible.some(name=>name.startsWith('room_')));
   for(const name of visible)await assert.rejects(f.tool(tv.active,name,{}),/电视画面只能用于观后感/);
@@ -196,4 +197,31 @@ test('Room 在途回复重新校验绑定并拒绝旧工作区',async t=>{
   await f.end(chat.active);
   await failure;
   await assert.rejects(request(f,'roomHistory',{}),/房间工作区已切换/);
+});
+
+test('C1 Room 电视等待画面时切回标准预设会拒绝投递，下次私聊另开当面',async t=>{
+  const entered=Promise.withResolvers(), release=Promise.withResolvers();
+  const f=await setup(t,{configure(services){
+    services.set('attachments',{async admitPromptContent(content){
+      entered.resolve();
+      await release.promise;
+      return content;
+    }});
+  }});
+  const tv=request(f,'roomTelevision',{image});
+  await entered.promise;
+  const id=f.workspace.sessionIds.find(id=>id.startsWith('chatpet-room-face-'));
+  const old=f.agent(id);
+  old.session.append('agent-preset/selected',{agentPreset:'standard'});
+  release.resolve();
+  const outcome=await Promise.race([
+    tv.then(()=> 'completed',error=>error.message),
+    until(()=>old.inbox.nextTurn.length,'电视请求投递').then(()=> 'delivered'),
+  ]);
+  assert.match(outcome,/房间会话已切换/);
+  assert.equal(old.inbox.nextTurn.length,0);
+  const next=await privateChat(f,'After switching Room preset','after-switch');
+  assert.notEqual(next.agent.id,id);
+  await f.end(next.active);
+  await next.pending;
 });

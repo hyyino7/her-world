@@ -9,6 +9,8 @@ import {Context} from '@deepseek-ai/cordis';
 import {corePlugin,consolePlugin,behaviorPlugin,economyPlugin,lifePlugin,voicePlugin,channelsPlugin,memoryPlugin,roomPlugin,desktopPlugin,platformPlugin,emotionPlugin,guestPreset,resolveCompanionHome} from '../../dist/tests/behavior-list/entries.js';
 import {policyHost} from './policy-host.mjs';
 import {say} from '../../scripts/checks/lib/native-conversation-scenarios.mjs';
+import {companionPresets,recordedPreset} from '../../dist/src/core/companion-presets.js';
+const {face,life:lifePreset}=companionPresets;
 export const value = result => {assert.equal(result.ok,true,JSON.stringify(result));return result.value;};
 export const signal = () => new AbortController().signal;
 export async function until(check, label='边界操作完成', attempts=300) {
@@ -18,7 +20,7 @@ export async function until(check, label='边界操作完成', attempts=300) {
 
 // 假的仅为 DSH 服务、文件工具、模型响应；所有插件从 apply 入口安装。
 // 原生日志写入临时目录；重新启动插件时只恢复这些磁盘日志。
-export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=true,recognizer,memory=false,channels=false,search,policy=false,room=false,desktop=false,platform=false,emotion=false,console=false,intervals=false,limits,configure,seedGarden}={}) {
+export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=true,recognizer,memory=false,channels=false,search,policy=false,room=false,desktop=false,platform=false,emotion=false,console=false,intervals=false,limits,configure,seedGarden,openHome=true}={}) {
   t.mock.timers.enable({apis:intervals?['Date','setInterval']:['Date'],now:Date.parse(now)});
   const root=realpathSync(mkdtempSync(join(tmpdir(),'behavior-list-'))),repo=join(root,'workspace');mkdirSync(repo);
   const config={dataDir:join(root,'core'),companionId:'fish',scopeId:'owner',ownerActorId:'owner',displayName:'Fixture',character:'Synthetic companion'};
@@ -26,8 +28,9 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
   let services,handlers,effects,agents,ctx,sections,contexts,tools,guards,dsh,guest,routes,flushAllowed=true,sequence=0;
   const warnings=[],sent=[],flushes=[],flushAttempts=[],cancellations=[],archives=[];
   const logFile=id=>join(root,`native-${id}.json`);
-  const workspace={id:'world',path:repo,sessionIds:['home','owner-b','guest'],async attachSession(id){if(!this.sessionIds.includes(id))this.sessionIds.push(id);}};
-  const external=new Map();
+  const workspace={id:'world',path:repo,sessionIds:['owner-b','guest'],async attachSession(id){if(!this.sessionIds.includes(id))this.sessionIds.push(id);}};
+  const external=new Map(), headers=new Map();
+  let presetScopes;
   const registry={
     get:id=>id==='world'?workspace:external.get(id),archivedSessionIds:[],
     async archiveSession(id){archives.push({id,flushed:flushes.at(-1)});this.archivedSessionIds.push(id);},
@@ -41,12 +44,15 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
   async function emit(name,...args){for(const fn of [...(handlers.get(name)??[])])await fn(...args);}
   async function middleware(name,args,end=async()=>undefined){
     const agent=(name==='system-prompt/assemble'?args[1]:args[0])?.agent;
-    const isGuest=agent?.session.header.agentPreset===guestPreset.GUEST_PRESET;
+    const preset=agent && recordedPreset(agent.session.header,agent.session.snapshotEvents());
+    const isGuest=preset===guestPreset.GUEST_PRESET;
     const selected=dsh&&isGuest&&guest.handlers.has(name)?guest.handlers:handlers;
-    const rows=[...(selected.get(name)??[])];let i=0;
+    const scoped=presetScopes?.get(preset);
+    const rows=[...(scoped?.handlers.get(name)??[]),...(selected.get(name)??[])];let i=0;
     const next=()=>{const fn=rows[i++];return fn?fn(...args,next):end();};return next();
   }
-  function makeAgent(id,cwd=repo,preset=id==='guest'?'chatpet-channel-guest':'standard'){
+  function makeAgent(id,cwd=repo,preset=headers.get(id)??(id==='guest'?guestPreset.GUEST_PRESET:id==='owner-b'?face.id:'standard')){
+    headers.set(id,preset);
     const events=existsSync(logFile(id))?JSON.parse(readFileSync(logFile(id),'utf8')):[];
     const localTools=new Map(),restrictions=new Set();
     const toolService={
@@ -70,7 +76,7 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
 
       steer(message){sent.push(message);agent.inbox.nextStep.push(message);void emit('agent/inbox/inserted',{agent,message});},
       followup(message){sent.push(message);agent.inbox.nextTurn.push(message);void emit('agent/inbox/inserted',{agent,message});}};
-    if(dsh)agent.ctx=dsh.makeScope(agent,preset===guestPreset.GUEST_PRESET?guest.key:undefined);
+    if(dsh)agent.ctx=dsh.makeScope(agent,preset===guestPreset.GUEST_PRESET?guest.key:presetScopes.get(recordedPreset(session.header,events))?.key);
     agents.set(id,agent);
     return {agent,localTools,restrictions,restore(log){
       events.splice(0,events.length,...log);
@@ -102,6 +108,7 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
     ctx.systemPrompt.assemble=context=>middleware('system-prompt/assemble',[{},context],async()=>[...sections,...contexts].map(row=>row.text(context)).filter(Boolean).join('\n'));
     if(dsh){
       ctx.tools=dsh.ctx.tools;ctx.systemPrompt=dsh.ctx.systemPrompt;
+      presetScopes=new Map();
       guest={key:{id:guestPreset.GUEST_PRESET},handlers:new Map()};
       guest.scope=dsh.makeScope(guest.key);
       guest.ctx={...ctx,tools:guest.scope.tools,systemPrompt:guest.scope.systemPrompt,
@@ -111,13 +118,27 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
           options?.prepend?rows.unshift(fn):rows.push(fn);guest.handlers.set(name,rows);
           return()=>{const i=rows.indexOf(fn);if(i>=0)rows.splice(i,1);};},
       };
-      services.set('agentPresets',{composedPreset:scope=>
-        [...agents.values()].find(agent=>agent.ctx===scope)?.session.header.agentPreset??'standard'});
+      for(const {id} of Object.values(companionPresets)) {
+        const key={id}, handlers=new Map(), scope=dsh.presetScope(key);
+        const carrier={...ctx,tools:scope.tools,systemPrompt:scope.systemPrompt,
+          inject(names,apply){if(names.every(name=>services.has(name)))apply({...carrier,...Object.fromEntries(names.map(n=>[n,services.get(n)]))});},
+          on(name,fn){const rows=handlers.get(name)??[];rows.push(fn);handlers.set(name,rows);return ()=>rows.splice(rows.indexOf(fn),1);}};
+        dsh.fileTools(scope);
+        presetScopes.set(id,{key,carrier,handlers});
+      }
     }
+    services.set('agentPresets',{
+      presetForSession:session=>recordedPreset(session.header,session.snapshotEvents()),
+      composedPreset:scope=>{
+        const agent=[...agents.values()].find(a=>a.ctx===scope);
+        return agent && recordedPreset(agent.session.header,agent.session.snapshotEvents());
+      },
+    });
     services.set('agents',ctx.agents);services.set('sessions',ctx.sessions);
     services.set('workspaceRegistry',registry);
     services.set('sessionController',{
-      async create({workspaceId,sessionId='home',agentPreset}={}) {
+      async create({workspaceId,sessionId,agentPreset='standard'}={}) {
+        sessionId ??= agents.has('home')?'home-'+(++sequence):'home';
         const selected=registry.get(workspaceId)??workspace;
         await selected.attachSession(sessionId);
         if(!agents.has(sessionId))agentInfo.set(sessionId,makeAgent(sessionId,selected.path,agentPreset));
@@ -186,7 +207,11 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
     if(platform)platformPlugin.apply(ctx);
     if(room){ctx.workspaceRegistry=registry;roomPlugin.apply(ctx);}
     if(emotion)emotionPlugin.apply(ctx);
-    if(dsh)guestPreset.apply(guest.ctx);
+    if(dsh){
+      guestPreset.apply(guest.ctx);
+      for(const [id,{carrier}] of presetScopes)await corePlugin.apply(carrier,{companionPreset:id});
+    }
+    if(openHome && !agents.has('home'))await resolveCompanionHome(ctx,host);
     if(channels)channelsPlugin.apply(ctx,{deviceDirectory:join(root,'channels')});
     voicePlugin.apply(ctx,{deviceDirectory:join(root,'voice')});
   }
@@ -297,7 +322,7 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
   return {root,repo,config,workspace,warnings,sent,flushes,flushAttempts,cancellations,archives,registry,bind,begin,step,end,tool,prepareTool,emit,middleware,
     settings,
     home:()=>resolveCompanionHome(ctx,service('petCore')),
-    create:async sessionId=>(await service('sessionController').create({workspaceId:'world',sessionId})).sessionId,
+    create:async sessionId=>(await service('sessionController').create({workspaceId:'world',sessionId,agentPreset:face.id})).sessionId,
     schemas:({agent,toolSet})=>ctx.tools.schemas(agent,toolSet).map(schema=>schema.name),
     toolSchema:({agent,toolSet},name)=>ctx.tools.schemas(agent,toolSet).find(schema=>schema.name===name),
     registerTool:(...args)=>dsh.register(...args),
