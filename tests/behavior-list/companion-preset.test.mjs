@@ -271,3 +271,27 @@ test('C1 运行中的 home 切到当面后撤销生活段、唤醒、主人收�
     },{lifePrompt:false,lifeInput:'rejected',ownerRoute:false,alarmDefinitions:1});
   } finally {routes.stop();}
 });
+
+test('C1 当面文件工具保护已合上的日记，今天和待补写日期按原规则开放', async t => {
+  const {writeFileSync,readFileSync}=await import('node:fs');
+  const {join}=await import('node:path');
+  const {createLifeStore}=await import('#dsh-world/life/lifeStore');
+  const f=await fixture(t,{policy:true,economy:false});
+  await f.enable();
+  const turn=await f.begin(await f.create('diary-face'));
+  const path=day=>'.chatpet/diary/'+day+'.md';
+  const closed=path('2026-11-10'), missing=path('2026-11-11');
+  writeFileSync(join(f.repo,closed),'合成原页');
+  const raw=createLifeStore(join(f.repo,'.chatpet/data/life'),'UTC');
+  raw.update(state=>{state.pendingReviews=[{day:'2026-11-11',at:new Date().toISOString(),attempts:0}];});
+  for (const name of ['write','edit']) {
+    await assert.rejects(f.tool(turn,name,{file_path:closed,content:'合成改写'}),/日记已经合上/);
+    assert.equal(readFileSync(join(f.repo,closed),'utf8'),'合成原页');
+  }
+  for (const file_path of [path('2026-11-15'),missing]) {
+    await f.tool(turn,'write',{file_path,content:'合成新页'});
+    assert.equal(readFileSync(join(f.repo,file_path),'utf8'),'合成新页');
+  }
+  await assert.rejects(f.tool(turn,'write',{file_path:missing,content:'重复补写'}),/日记已经合上/);
+  await f.end(turn);
+});

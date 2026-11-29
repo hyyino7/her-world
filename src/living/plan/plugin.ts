@@ -1,6 +1,7 @@
 import {createRequire} from 'node:module';
 import type {ToolDefinition} from '@deepseek-ai/dsh-tools';
 import {companionPresets} from '../../core/companion-presets.js';
+import {closedDiaryRefusal} from '#dsh-world/life/diary';
 import {formatLocalTime} from '#dsh-world/timeContext';
 import {homeSpend} from '../../core/usage/totals.js';
 import { fail, object, requiredText, type ConsoleOperation } from '../../core/tables/console.js';
@@ -91,6 +92,16 @@ export class CompanionLife {
         || this.native().get('workspaceRegistry')?.archivedSessionIds.includes(agent.id)) return;
       return this.runtime;
     };
+    ctx.effect(() => ctx.tools.guard(({name, arguments:args, agent}) => {
+      if ((name !== 'write' && name !== 'edit') || !alarmHost(agent) || !this.binding) return;
+      const bound = this.binding, state = bound.home.readRaw();
+      const today = formatLocalTime(new Date(),this.timeZone).slice(0,10);
+      const open = new Set([today]);
+      if (state.review && state.review.day < today) open.add(state.review.day);
+      if (state.reviewWake) open.add(state.reviewWake.day);
+      return closedDiaryRefusal(name,args,bound.library.paths.diaryDir,agent?.session.header.cwd ?? bound.path,
+        open,today,new Set(state.pendingReviews?.map(item=>item.day)));
+    }));
     const alarmTools = (runtime?:Runtime, current?:()=>void) => lifeTools({
       notifier:{outlets:[]},
       planNext:(input,note,validate)=>runtime!.planNext(input,note,()=>{current!();validate?.();}),

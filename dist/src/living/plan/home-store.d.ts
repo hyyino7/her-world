@@ -3,6 +3,7 @@ import type { LifeState } from '#dsh-world/life/types';
 import type { CoreWorkspace, HomeBinding } from '../../core/workspace.js';
 export declare function createHomeStore(raw: LifeStore, directory: string, workspace: CoreWorkspace, scope: HomeBinding, changed: () => void): {
     applyArrival: (sessionId: string) => boolean;
+    readRaw: () => LifeState;
     refresh: () => void;
     sessionId: () => string | undefined;
     store: {

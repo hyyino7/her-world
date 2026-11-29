@@ -2214,6 +2214,15 @@
       "families": []
     },
     {
+      "id": "C1-PRESET-17",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 当面文件工具保护已合上的日记，今天和待补写日期按原规则开放",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
       "id": "C2-PRESET-1",
       "categories": [],
       "level": "L1",
