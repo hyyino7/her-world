@@ -155,6 +155,8 @@ export function perspectiveReport(run,posts,sequence) {
   const first = later[0], question = later.find(s=>s.step==='q01');
   const byKey = new Map(home.map(s=>[requestKey(s),s]));
   const joins = new Map(run.joined.map(j=>[j.key,j]));
+  // run.errors 也包含对账错误；这里取出 worker 自身的失败原因。
+  const stepErrors = run.errors.filter(error=>!run.alignmentErrors.includes(error));
   const rows = [], issues = [...run.alignmentErrors];
   for (const [i,post] of posts.entries()) {
     const key = requestKey(post), stream = byKey.get(key);
@@ -202,13 +204,19 @@ export function perspectiveReport(run,posts,sequence) {
     const groupRows = rows.filter(r=>r.group===group);
     if (!groupRows.length || groupRows.some(r=>!r.manualCheckpoint)) compressionIssues.push(group+' 未核实手动检查点');
   }
-  const result = (errors,found) => ({status:errors.length ? '本遍无效' : found ? '已复现' : '未命中',errors});
+  const result = (pathIssues,found) => {
+    const errors = [...stepErrors,...pathIssues];
+    return {status:errors.length ? '本遍无效' : found ? '已复现' : '未命中',errors};
+  };
   const checkpointKinds = ['preamble','tagPair','checkpointSummary','recallSummary'];
   const summary = {review:counts('review',['coding','harness','oldRole','newRole','owner','assistant']),
     compaction:counts('compaction',['englishInstruction']),firstAfter:counts('firstAfter',checkpointKinds),
     ownerQuestion:counts('ownerQuestion',checkpointKinds)};
-  if (reviewIssues.length) summary.review = null;
-  if (compressionIssues.length) summary.compaction = summary.firstAfter = summary.ownerQuestion = null;
+  // 中途失败仍可核对已取得的 POST；缺少后续步骤不抹去前面各组的计数。
+  if (!stepErrors.length) {
+    if (reviewIssues.length) summary.review = null;
+    if (compressionIssues.length) summary.compaction = summary.firstAfter = summary.ownerQuestion = null;
+  }
   const checkpoint = group=>rows.some(r=>r.group===group && checkpointKinds.slice(0,3).every(k=>r.hits.some(h=>h.kind===k)));
   return {review:result(reviewIssues,roles.some(h=>h.kind==='oldRole')),
     compaction:result(compressionIssues,rows.some(r=>r.trigger==='manual' && r.hits.some(h=>h.kind==='englishInstruction'))
