@@ -4,6 +4,7 @@
   "intervalMs":2000, "requestIntervalMs":250, "coldStart":true, "retry":{"host":"native","step":1,"run":1},
   "defaultReply":"SYNTHETIC_我收到了。",
   "summary":"SYNTHETIC_我们整理了灯塔笔记，约好保留蓝色封面和潮汐表。",
+  "withdrawnPhrase":"青杏七号",
   "fact":"SYNTHETIC_临时风铃的编号是青杏七号。",
   "steps":[
     {"id":"arrival","text":"SYNTHETIC_今天一起整理灯塔的笔记。"},

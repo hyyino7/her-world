@@ -15,6 +15,9 @@ const worker = fileURLToPath(new URL('./lib/worker.mjs',import.meta.url));
 const json = (file,value) => writeFileSync(file,JSON.stringify(value,null,2)+'\n',{mode:0o600});
 const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex');
 export const cache = join(repo,'.cache/measure');
+const sequence = JSON.parse(readFileSync(new URL('./sequence.json',import.meta.url)));
+const actionEntries = {enable:'life',wake:'life',water:'life',review:'review',compact:'maintenance'};
+const entries = new Map(sequence.steps.map(s=>[s.id,s.action ? actionEntries[s.action] : 'qq-owner']));
 function pack(root, work, reference) {
   const source = reference ? join(work,'reference') : repo;
   const env = {PATH:dirname(process.execPath)+':/usr/bin:/bin',HOME:work,TMPDIR:work,
@@ -43,6 +46,8 @@ export function reconcile(result, posts) {
   for (const s of result.streams) {
     const key = JSON.stringify([s.run,s.step,s.attempt,s.session,s.request]);
     const http = pending.get(key) ?? [], row = result.ledger.find(r => r.rowid === s.ledgerRow);
+    const entry = s.purpose==='compaction' ? 'maintenance' : entries.get(s.step);
+    if (!entry || row?.entry!==entry) errors.push('entry-mismatch '+key);
     if (!s.ended || s.overlap || !row || usedRows.has(row.rowid) || row.session_id !== s.session || row.purpose !== s.purpose ||
         !http.length || s.httpAttempt !== http.length || http.some((p,n)=>p.httpAttempt !== n+1)) errors.push('unaligned '+key);
     const last = http.at(-1);
@@ -77,7 +82,6 @@ function execute(env, root, confine, ports, peer, deliveries) {
 
 export async function experiment(action, {reference = false,confine = false} = {}) {
   mkdirSync(cache,{recursive:true,mode:0o700});
-  const sequence = JSON.parse(readFileSync(new URL('./sequence.json',import.meta.url)));
   const output = mkdtempSync(join(cache,'experiment-'));
   const work = join(realpathSync(tmpdir()),'her-world-cost-baseline-1b');
   mkdirSync(work,{mode:0o700}); // Exclusive: never reuse or remove another experiment's directory.

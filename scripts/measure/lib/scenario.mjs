@@ -32,8 +32,18 @@ export function scenario(profile,state,seq,setTime) {
   };
   let fact, step, date = 0, clock = Date.parse(seq.days[0]);
   const batch = () => host.workspace.runtime.store.get('memory-batch',agent.id);
-  const recall = () => host.native.memory.connection.call('recall',{query:seq.fact,limit:50});
-  const selected = record => record.memory.content.includes(seq.fact.slice(10)) && !record.memory.metadata?.pet_context;
+  const bank = host.native.memory.connection;
+  async function absentFromBank() {
+    try {
+      await bank.call('read',{memory_id:fact.id});
+      return false;
+    } catch (error) {
+      if (error.status!==409 || error.data?.detail!=='memory detail unavailable') throw error;
+    }
+    const {records} = await bank.call('recall',{query:seq.withdrawnPhrase,limit:50});
+    return !records.some(({memory})=>memory.id===fact.id ||
+      (!memory.metadata?.pet_context && memory.content.includes(seq.withdrawnPhrase)));
+  }
   function prepare(s) {
     step = s;
     if (s.day) date = s.day - 1;
@@ -147,7 +157,7 @@ export function scenario(profile,state,seq,setTime) {
       const due = reason === 'review' || (settings.memorySummaryTurns != null && saved.turns >= settings.memorySummaryTurns)
         || (settings.memorySummaryIdleMinutes != null && clock - saved.lastActivity >= settings.memorySummaryIdleMinutes*60000);
       if (due && (!saved.lastAttempt || clock - saved.lastAttempt >= Math.max(1000,(settings.memorySummaryMinimumMinutes ?? 0)*60000))) {
-        await until(()=>!batch()?.turns || batch()?.failures,'Memory maintenance');
+        await until(()=>!batch()?.turns || batch()?.failures,'Memory maintenance',300000);
         assert.ok(!batch()?.failures,'Memory maintenance failed');
       }
     }
@@ -155,18 +165,28 @@ export function scenario(profile,state,seq,setTime) {
     await ctx.sessions.flush(agent.session);
   }
   async function after(s, start) {
-    if (s.id === 'remember') fact = (await recall()).records.find(selected)?.memory;
     const events = eventsOf(agent).slice(start);
-    if (s.id === 'forget') {
-      const calls = events.filter(e=>e.type==='tool/call' && e.data.name==='pet_memory_forget');
-      const ok = calls.some(({data}) => {
-        const args = JSON.parse(data.arguments);
+    function receipts(name) {
+      const calls = events.filter(e=>e.type==='tool/call' && e.data.name===name);
+      return calls.flatMap(({data})=>{
         const msg = events.find(e=>e.type==='tool/result' && e.data.message.toolCallId===data.callId)?.data.message;
-        if (!fact || args.memory_id !== fact.id || args.expected_version !== fact.version || !msg || msg.isError) return false;
-        const result = JSON.parse(textOf(msg));
-        return result.state === 'settled' && result.withdrawalId === 'withdraw:'+fact.id+':0';
+        if (!msg || msg.isError) return [];
+        return [{args:JSON.parse(data.arguments),result:JSON.parse(textOf(msg))}];
       });
-      evidence.withdrawn = ok && !(await recall()).records.some(r=>r.memory.id===fact.id || selected(r));
+    }
+    if (s.id === 'remember') {
+      const targets = [];
+      for (const {result} of receipts('pet_memory_remember')) {
+        if (typeof result.memoryId==='string' && result.memoryId && Number.isSafeInteger(result.revision) && result.revision>=1)
+          targets.push({id:result.memoryId,version:result.revision});
+      }
+      evidence.rememberReceipts = targets.length;
+      fact = targets.length===1 ? targets[0] : undefined;
+    }
+    if (s.id === 'forget') {
+      const ok = receipts('pet_memory_forget').some(({args,result})=>fact && args.memory_id===fact.id &&
+        args.expected_version===fact.version && result.state==='settled' && result.withdrawalId==='withdraw:'+fact.id+':0');
+      evidence.withdrawn = ok && await absentFromBank();
     }
     for (const event of events) {
       if (event.type === 'request/header') evidence.headers.push({step:s.id,reason:event.data.reason,startsSeries:event.data.startsSeries ?? false});

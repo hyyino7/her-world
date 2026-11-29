@@ -66,7 +66,7 @@ export function traceSeries(EventsService, packageRoot, state) {
   EventsService.prototype.on = function(name, listener, options) {
     if (name !== 'agent/pre-step') return original.call(this,name,listener,options);
     const stack = new Error().stack;
-    const owner = ['agent','prompt'].find(n=>stack.includes(prefix+n+'.js:'));
+    const owner = stack.split('\n').map(frame=>['agent','prompt'].find(n=>frame.includes(prefix+n+'.js:'))).find(Boolean);
     if (!owner) return original.call(this,name,listener,options);
     return original.call(this,name,async function(payload,next) {
       let downstream;
