@@ -254,7 +254,7 @@
 
 ### 复查（2026-11-29）
 
-必须修 1–6 逐条核对了改动和新测试，都已修好。在沙箱外复跑：build、check:types、check:arch（新增 0）、check-release 通过；全量测试 1691/1691 通过，Memory 进程用例也在内。没有复跑：rc.5 原生 C2、含拍照的 `test:native-room`、C4 往返、行为清单脚本，这些留给合并前的门禁。
+必须修 1–6 逐条核对了改动和新测试，都已修好。在沙箱外复跑：build、check:types、check:arch（新增 0）、check-release 通过；全量测试 1691/1691 通过，Memory 进程用例也在内。沙箱外的门禁结果：`node scripts/checks/check-native-room.mjs --photo` 通过（拍照、跨会话相册都过，付费调用 0）；`pnpm run build && pnpm run test:behavior-list` 202 条全部通过，C2 两项在内；`pnpm run verify` 第一次在打包检查失败，原因是 `docs/development.md` 链到了不进发行包的 C4 脚本，`ea817a2` 修正后整套通过（测试 1691/1691，模型调用 0）。还没跑：带正式 0.6.0 原包的 C4 往返；rc.1 宿主。
 
 复查时新记下一条限制，交主人知悉：主人在 DSH 里停用 `60-Channels` 或 `40-Life` 时，对应的端口不会登记，home 会一直留在旧会话（按「判断不了就不换」）；Console 会显示交接状态。另外，0.9.0 留下的、没有归属的微信 `started` 记录也会让交接一直等着。
 
