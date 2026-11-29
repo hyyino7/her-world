@@ -1977,6 +1977,15 @@
       "families": []
     },
     {
+      "id": "LIFE-PARTNER-01",
+      "categories": [],
+      "level": "L2",
+      "file": "tests/behavior-list/usage-ledger.test.mjs",
+      "name": "home 收到的预算提醒把设定额度和来找我的人称作主人",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
       "id": "LEDGER-BUDGET-01",
       "categories": [],
       "level": "L1",

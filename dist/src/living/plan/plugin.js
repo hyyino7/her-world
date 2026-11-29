@@ -280,7 +280,7 @@ export class CompanionLife {
                     store.appendWake(wake); },
             },
             config: { worldId: this.host.workspace.storageId(), agentPreset: this.preset, timeZone: this.timeZone, companionName: this.host.workspace.runtime.identity().displayName },
-            names: { get companion() { return host.workspace.runtime.identity().displayName; }, partner: '伙伴' },
+            names: { get companion() { return host.workspace.runtime.identity().displayName; }, partner: '主人' },
             options: { worldDir: bound.directory, roomDir: bound.path, diaryDir: bound.library.paths.diaryDir, selfFile: bound.library.paths.selfFile, timeZone: this.timeZone,
                 schedule: () => this.preferences, alarmFile: REVIEW_ALARM_FILE },
             dailyBudget: () => this.preferences.dailyBudget ?? undefined,
