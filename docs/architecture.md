@@ -257,13 +257,13 @@ Room 直接使用 DSH 的工具与 `webServer`，窗口默认使用 DSH 自带�
 | Core 数据库：身份、设置、请求去重、原生消息映射、记忆待处理/确认 | 第一层 | Core、NativeMemory、Memory batch | 不变 |
 | Core 数据库：`channel-received / channel-reach / life-outlet-delivery` | **第三层·Channels** | Channels 直接写 | **原位例外**，沿用 CoreStore 记录协议及[离线恢复](#72-回退)对当前渠道记录的保护 |
 | Core 数据库的 `channel-usage`、`channel-usage-event` | 第三层·Channels 的旧记录 | 现版停写 | 保留旧行及盘点用的 kind，留待后续存储版本清理。换包和恢复见[账本回退](#llm-rollback-plan) |
-| Core 数据库：`desktop-session` | **第三层·Desktop** | Desktop 直接写 | **原位例外**，会话映射随选中的 Core 备份恢复 |
+| Core 数据库：`desktop-face-session`（旧 `desktop-session` 停写） | **第三层·Desktop** | Desktop 直接写 | **原位例外**，会话映射随选中的 Core 备份恢复 |
 | 钱包导入独立证明 `data/console-wallet-import.json` | 第一层·绑定 | Core 初始化 | 全新安装写入无旧来源的证明。已迁移绑定由完成日志中的凭证准入 |
 | 钱包「已采用」证据：`economy.sqlite` 的 `meta.economy.initialized` 和独立文件 `data/living/economy-adoption.json`（都是 `{storageId, companionId}`） | 第二层·钱包区 | Economy | 首次建库时先验旧菜园，在钱包租约下先落独立证据，再在同一个事务里建表、导入旧菜园、写库内标记，提交后补 `storage.json`（`living/economy/store.ts:75-125`）。运行时认五种采用证据：独立证据、库内标记、`storage.json`、身体检查点的 `economyGardenAuthority`，以及同一 `storageId` 的迁移日志里含 `0003` 且记了 `economyAdopted:true` 的段（`living/economy/adoption.ts:31-73,85-106`）。任一成立而库缺失，就拒绝钱包，不建空库、不导入旧菜园，免费照料照常；钱包目录和 `data/living/` 同时丢失时，迁移日志这一条仍然挡住重建。日志缺失或损坏按没有这条证据处理，不影响工作区；所以钱包目录、`data/living/` 和迁移日志三处同时丢失或损坏时，运行时认不出曾经采用过，这是已知边界。证据文件内容坏了只拒绝钱包，工作区清单只看文件在不在。独立证据已落盘、库还没提交时拒绝自动补建，钱包能力状态行 `life.economy` 给出证据路径和处理办法 |
 | Core 数据库：`native-memory-view / native-memory-action` | 第一层（只保留） | 无：旧版本写入，当前 `src/` 不读不写 | 原样保留，是否清理另议；登记后盘点不再报未知 kind |
 | Mnemosyne 记忆库 `data/memory/data/memory.db` 等 | 第一层·记忆 | Mnemosyne 服务、Pet 接口 | 不变 |
 | 情绪 `data/emotion/state.json`；近期账本 `.chatpet/data/memory/recent-interactions.sqlite`（`src/emotion/recent.ts:11-17,47-56`） | 第一层·情绪 | Emotion | Core 显式初始化当前情绪文件，Emotion 登记并写近期账本；近期账本在 Memory 目录，业务拥有者仍是 Emotion |
-| 共享 home 会话身份记录：`core.sqlite` 的 `companion-home` 记录（`{sessionId, arrivalPending?}`，按 `storageId` 一条） | 第一层·身份与绑定 | Core | 共享 home 身份和待交接标记归第一层，Core 按绑定写 `companion-home`（`core/workspace.ts:156-169`）。前台和计划区建 home 都走同一个串行入口 `ensureCompanionHomeSession`（`core/companion-foundation.ts:88-108`），先写 Core 再返回 |
+| 共享 home 会话身份 | 第一层·Core | Core | 每个 `storageId` 对应一条 `companion-life-home`，保存 `{sessionId, arrivalPending?}`。升级时读取旧 `companion-home`，等原凭证结清，再由 `ensureCompanionHomeSession` 比较并写入新指针。旧指针留给降级后的版本。 |
 | 身体检查点 | 第二层·身体区 | Body | 已有 `data/life/home.json` 的绑定继续使用该目录，其余绑定使用 `data/behavior/`。钱包首次采用使用同一检查点目录中的菜园文件（`src/living/body/plugin.ts:180–196`、`src/living/economy/adoption.ts`） |
 | 未采用 Economy 的菜园 `garden.json` | 第二层·生活世界 | Body | 首次采用时由 Economy 在建库事务里接收当前菜园。已采用的存档从钱包读写 |
 | 钱包背包 `data/economy/*` | 第二层·钱包区 | Economy | 不变；只用 `mode=rw` 打开已存在的库，库存在就必须有同绑定的库内标记，空壳库拒绝。`console_wallet_requests` 保存 Console 原请求号和规范指纹，待办保留重试所需输入，结清后清除输入。余额、配置和库存仍由原交易、库存回执和 Body 检查点证明。查证读原号，显式重试续做，存在待办时拒绝新的 Console 钱包写入 |

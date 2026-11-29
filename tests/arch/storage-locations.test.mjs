@@ -57,7 +57,7 @@ test('R5 仅放行仍登记在 Core 原位的记录及获批模块',t=>{
   const storage=JSON.parse(readFileSync(join(repository,'arch/storage.json'),'utf8'));
   const fixtures={
     'src/channels/receipts.ts':['channel-reach','channel-received','channel-usage','channel-usage-event','life-outlet-delivery','memory-batch'],
-    'src/desktop/receipts.ts':['desktop-session','channel-reach'],
+    'src/desktop/receipts.ts':['desktop-face-session','desktop-session','channel-reach'],
   };
   const work=workspace(t,Object.fromEntries(Object.entries(fixtures).map(([file,kinds])=>[file,
     kinds.map(kind=>`store.get('${kind}', 'fixture'); store.put('${kind}', 'fixture', {});`).join('\n'),
@@ -66,9 +66,10 @@ test('R5 仅放行仍登记在 Core 原位的记录及获批模块',t=>{
   const unapproved=[['channels','channel-usage','读'],['channels','channel-usage','写'],
     ['channels','channel-usage-event','读'],['channels','channel-usage-event','写'],
     ['channels','memory-batch','读'],['channels','memory-batch','写'],
+    ['desktop','desktop-session','读'],['desktop','desktop-session','写'],
     ['desktop','channel-reach','读'],['desktop','channel-reach','写']];
   const rows=work.scan().writers;
-  assert.equal(rows.length,16);
+  assert.equal(rows.length,18);
   assert.deepEqual(violations(rows),unapproved);
 
   const entry=storage.entries.find(row=>row.selector?.kind==='channel-reach');

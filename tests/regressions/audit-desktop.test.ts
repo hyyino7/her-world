@@ -42,7 +42,7 @@ function nativeFixture(binding:()=>Binding) {
     get:id=>({path:id==='a'?binding().path.replace(/\/b$/,'/a'):binding().path.replace(/\/a$/,'/b'),sessionIds:[...sessions.values()].filter(s=>s.header.cwd.endsWith('/'+id)).map(s=>s.id)}),
     archivedSessionIds:[],archiveSession:async()=>{}},sessions:{flush:async()=>{}},agents:{get:()=>undefined},
     sessionController:{create:async({workspaceId,sessionId})=>{const path=binding().path;created.resolve();await release.promise;
-      assert.equal(workspaceId,'a');sessions.set(sessionId,{id:sessionId,header:{cwd:path},snapshotEvents:()=>[]});return {sessionId};},
+      assert.equal(workspaceId,'a');sessions.set(sessionId,{id:sessionId,header:{cwd:path,agentPreset:'chatpet-companion-face'},snapshotEvents:()=>[]});return {sessionId};},
       resolveAgent:async id=>({agent:{status:'idle',session:sessions.get(id)!,followup(){calls++;}}}),cancel:()=>{cancels++;return {accepted:true};}}};
   return {native,created,release,stats:()=>({calls,cancels})};
 }

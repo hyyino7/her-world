@@ -1,3 +1,4 @@
+import { companionPresets, recordedPreset } from '../core/companion-presets.js';
 import { randomUUID } from 'node:crypto';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 export function sameBinding(a, b) {
@@ -144,6 +145,19 @@ export class Conversation {
             id = input.sessionId;
             associate = true;
         }
+        const face = (session) => n.isFace ? n.isFace(session)
+            : recordedPreset(session.header, session.snapshotEvents()) === companionPresets.face.id;
+        if (id) {
+            const { agent, error } = await n.sessionController.resolveAgent(id);
+            this.current(binding, revision, id);
+            if (error || !agent)
+                throw error ?? Error('桌宠会话无法打开');
+            if (!face(agent.session)) {
+                if (action !== 'open' || input.sessionId)
+                    throw Error('桌宠只能打开当面会话');
+                id = undefined;
+            }
+        }
         if (action !== 'open' && (!id || id !== input.sessionId))
             throw Error('会话已改变，请重新打开小窗');
         if (action === 'new' && id) {
@@ -153,6 +167,8 @@ export class Conversation {
             if (session) {
                 const saved = await n.sessions.flush(session);
                 this.current(binding, revision, id);
+                if (!face(session))
+                    throw Error('桌宠只能打开当面会话');
                 if (saved === false)
                     throw Error('会话记录暂未保存，请稍后再新建会话');
             }
@@ -161,7 +177,7 @@ export class Conversation {
             id = undefined;
         }
         if (!id) {
-            id = (await n.sessionController.create({ workspaceId: binding.id, sessionId: 'chatpet-' + randomUUID() })).sessionId;
+            id = (await n.sessionController.create({ workspaceId: binding.id, sessionId: 'chatpet-' + randomUUID(), agentPreset: companionPresets.face.id })).sessionId;
             this.current(binding, revision, id);
             associate = true;
         }
@@ -171,6 +187,8 @@ export class Conversation {
             throw error;
         if (!agent || agent.session.id !== id || agent.session.header.cwd !== binding.path)
             throw Error('当前会话不属于绑定工作区');
+        if (!face(agent.session))
+            throw Error('桌宠只能打开当面会话');
         if (associate)
             this.save(key, id);
         if (this.active?.id !== id) {
@@ -193,6 +211,8 @@ export class Conversation {
                     if (input.image && !content)
                         throw Error('原生图片附件服务暂不可用');
                     this.current(binding, revision, id);
+                    if (!face(agent.session))
+                        throw Error('桌宠只能打开当面会话');
                     const message = createUserMessage({ content: [...(text ? [{ type: 'text', text }] : []), ...(content ?? [])], source: { kind: 'user', rpcId: input.requestId } });
                     this.claimUsage?.(id, message.id);
                     agent.followup(message);

@@ -1,3 +1,4 @@
+import {checkCompanionComposition,companionPresets} from '../core/companion-presets.js';
 import { DesktopFeatures } from './features.js';
 import { randomUUID } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -6,6 +7,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
+import type {SessionId} from '@deepseek-ai/dsh-session';
 import type { Context } from '@deepseek-ai/cordis';
 import type { PetCoreHost } from '../core/index.js';
 import { isDesktopSwitch } from '../core/companion-settings.js';
@@ -43,8 +45,8 @@ export class Desktop {
   features?: DesktopFeatures;
   constructor(private native: HostServices, private host: PetCoreHost) {
     const store = host.workspace.runtime.store;
-    this.chat = new Conversation(native, () => this.target(), key => store.get<string>('desktop-session', key),
-      (key, id) => store.put('desktop-session', key, id), () => this.changed(),
+    this.chat = new Conversation(native, () => this.target(), key => store.get<string>('desktop-face-session', key),
+      (key, id) => store.put('desktop-face-session', key, id), () => this.changed(),
       (sessionId, messageId) => host.native.usageEvidence.claim(sessionId, messageId, 'desktop'));
   }
 
@@ -280,6 +282,13 @@ export function registerDesktop(ctx: Context, host: PetCoreHost): void {
     get sessionController() { return service(ctx.get('sessionController'), 'sessionController'); },
     get agents() { return service(ctx.get('agents') as NativeDesktopHost['agents'] | undefined, 'agents'); },
     get sessions() { return service(ctx.get('sessions') as NativeDesktopHost['sessions'] | undefined, 'sessions'); },
+    isFace: session => {
+      if (host.workspace.currentPreset(session) !== companionPresets.face.id || host.workspace.sessionStatus(session,native.workspaceRegistry)?.state !== 'ready') return false;
+      const agent = ctx.get('agents')?.get(session.id as SessionId);
+      if (!agent) return false;
+      checkCompanionComposition(ctx,agent,companionPresets.face.id);
+      return true;
+    },
     prepareWorkspace: async () => {await desk.features?.restoreImages();await ctx.get('petTranscripts')?.restore();},
     admitImage: image => {
       if (!desk.features) throw Error('桌宠图片入口尚未就绪');

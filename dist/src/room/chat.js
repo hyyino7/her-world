@@ -1,4 +1,5 @@
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
+import { checkCompanionComposition, companionPresets } from '../core/companion-presets.js';
 import { nativeResult } from '../core/native/result.js';
 import { finalReply } from '../core/upstream/messages.js';
 import { digest } from '../core/storage.js';
@@ -47,7 +48,7 @@ export class RoomChat {
             throw Error('房间工作区已切换');
         return workspace;
     }
-    prefix() { return 'chatpet-room-' + digest(this.ctx.petCore.workspace.storageId()).split(':')[1].slice(0, 24) + '-'; }
+    prefix() { return 'chatpet-room-face-' + digest(this.ctx.petCore.workspace.storageId()).split(':')[1].slice(0, 24) + '-'; }
     existing(workspaceId) {
         const workspace = this.binding(workspaceId), archived = this.native.workspaceRegistry.archivedSessionIds;
         const prefix = this.prefix();
@@ -90,7 +91,7 @@ export class RoomChat {
                     emotionUpdate: { footer: false, tool: false },
                     policyRow: {
                         row: 8, branch: '私聊与电视', trustedActor: '私聊沿用第 1 行；电视仅准当前画面，归于伙伴',
-                        selectionKey: '当前绑定的最新未归档 Room 会话', historyScope: '私聊与电视共享会话', preset: 'DSH 默认预设',
+                        selectionKey: '当前绑定的最新未归档 Room 会话', historyScope: '私聊与电视共享会话', preset: companionPresets.face.name,
                         lifecycle: '私聊前台，电视后台；串行、可取消，关闭等待在途轮次', bindingCheck: '已绑定工作区、路径与当前会话',
                         tools: { description: '私聊沿用第 1 行并开放 Room 工具；电视拒绝工具', behaviorIds: ['M2A-01', 'M2A-02', 'M2A-03'] },
                         memoryObservation: { description: '私聊沿用第 1 行；电视观察画面和完成的回复', behaviorIds: ['M2A-06'] },
@@ -118,11 +119,20 @@ export class RoomChat {
         await this.images.restore(validate);
         validate();
         let id = this.existing(workspaceId);
+        const face = companionPresets.face.id;
+        if (id) {
+            const { agent, error } = await this.native.sessionController.resolveAgent(id);
+            validate();
+            if (error || !agent)
+                throw Error(error?.message ?? '房间会话无法打开');
+            if (this.ctx.petCore.workspace.currentPreset(agent.session) !== face)
+                id = undefined;
+        }
         if (!id && create) {
             const prefix = this.prefix(), workspace = this.binding(workspaceId);
             const used = [...workspace.sessionIds, ...this.native.workspaceRegistry.archivedSessionIds].filter(id => id.startsWith(prefix));
             const next = Math.max(0, ...used.map(id => Number(id.slice(prefix.length))).filter(Number.isSafeInteger)) + 1;
-            id = (await this.native.sessionController.create({ workspaceId, sessionId: prefix + next })).sessionId;
+            id = (await this.native.sessionController.create({ workspaceId, sessionId: prefix + next, agentPreset: face })).sessionId;
             validate();
             if (this.existing(workspaceId) !== id)
                 throw Error('房间会话归属已变化');
@@ -137,8 +147,9 @@ export class RoomChat {
         }
         const { agent, error } = await this.native.sessionController.resolveAgent(id);
         validate();
-        if (error || !agent || this.existing(workspaceId) !== id || this.ctx.petWorld.sessionStatus(agent.session)?.state !== 'ready')
+        if (error || !agent || this.ctx.petCore.workspace.currentPreset(agent.session) !== face || this.existing(workspaceId) !== id || this.ctx.petWorld.sessionStatus(agent.session)?.state !== 'ready')
             throw Error(error?.message ?? '房间会话不属于当前工作区');
+        checkCompanionComposition(this.ctx, agent, face);
         return agent;
     }
     async history(workspaceId, validate) {
@@ -163,22 +174,26 @@ export class RoomChat {
             validate();
             if (!agent)
                 throw Error('房间聊天服务未就绪');
+            const validateSession = () => {
+                validate();
+                if (this.existing(workspaceId) !== agent.id || this.ctx.petCore.workspace.currentPreset(agent.session) !== companionPresets.face.id ||
+                    this.ctx.petWorld.sessionStatus(agent.session)?.state !== 'ready')
+                    throw Error('房间会话已切换');
+            };
             const events = agent.session.snapshotEvents();
             const rpcId = 'room-' + digest([television, requestId]);
             const prior = events.flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : event.type === 'user/message' ? [event.data] : [])
                 .find(message => (message.source.kind === 'chatpet-room-tv' || message.source.kind === 'user') &&
                 'rpcId' in message.source && message.source.rpcId === rpcId);
-            const content = [{ type: 'text', text }, ...(frame ? await this.images.admit(frame, validate) : [])];
-            validate();
-            if (this.existing(workspaceId) !== agent.id)
-                throw Error('房间会话已切换');
+            const content = [{ type: 'text', text }, ...(frame ? await this.images.admit(frame, validateSession) : [])];
+            validateSession();
             if (prior && digest(prior.content) !== digest(content))
                 throw Error('同一房间请求的内容已变化');
             const message = prior ?? createUserMessage({ content, source: television ? { kind: 'chatpet-room-tv', rpcId } : { kind: 'user', rpcId } });
             if (!prior) {
                 if (agent.status !== 'idle')
                     throw Error('房间原生会话正在忙，请稍后再试');
-                this.active = { agent, sessionId: agent.id, messageId: message.id, validate, abort: reason => binding.abort(reason) };
+                this.active = { agent, sessionId: agent.id, messageId: message.id, validate: validateSession, abort: reason => binding.abort(reason) };
                 if (television)
                     this.admission.set(agent.id, message.id);
                 else
@@ -186,14 +201,14 @@ export class RoomChat {
                 const cancel = () => agent.cancel({ kind: 'user' });
                 signal.addEventListener('abort', cancel, { once: true });
                 try {
-                    validate();
+                    validateSession();
                     agent.followup(message);
                     await this.ctx.sessions.flush(agent.session);
-                    validate();
+                    validateSession();
                     await agent.whenIdle();
-                    validate();
+                    validateSession();
                     const saved = await this.ctx.sessions.flush(agent.session);
-                    validate();
+                    validateSession();
                     if (!saved)
                         throw Error('房间会话暂未保存');
                 }
@@ -205,9 +220,7 @@ export class RoomChat {
                     signal.removeEventListener('abort', cancel);
                 }
             }
-            validate();
-            if (this.existing(workspaceId) !== agent.id)
-                throw Error('房间会话已切换');
+            validateSession();
             const result = nativeResult(agent.session.snapshotEvents(), message.id);
             if (result.state !== 'completed' || !result.text.trim())
                 throw Error(result.reason ?? '这次房间回复尚未完成');

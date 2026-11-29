@@ -5,7 +5,7 @@ import { Conversation, type NativeEvent, type NativeDesktopHost } from '../../sr
 function fixture() {
   let binding = { id: 'bound', path: '/workspace' }, cancellations = 0, followups = 0;
   const events: NativeEvent[] = [], ids: string[] = [], archived: string[] = [], saved = new Map<string,string>();
-  const session = { id: '', header: { cwd:'/workspace' }, snapshotEvents: () => events };
+  const session = { id: '', header: { cwd:'/workspace',agentPreset:'chatpet-companion-face' }, snapshotEvents: () => events };
   const add = (type: string, data: NativeEvent['data']) => {
     const entry = {type, data, seq:events.length,time:Date.now()};
     events.push(entry); chat.event(session,entry);

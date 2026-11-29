@@ -23,6 +23,7 @@ function fixture(t) {
   const voiceTable = new VoiceTable();
   const host = {workspace: {
     status: () => ({state: 'ready', target}),
+    currentPreset: session => session.header.agentPreset,
     storageId: () => target.id,
     homeScope: () => ({workspaceId: target.id, path: target.path, storageId: target.id, bootId: 'fixture', generation}),
     runtime: {identity: () => ({displayName:'Fixture'}), config: {companionId:'fish', scopeId:'scope', ownerActorId:'owner'}},
@@ -63,11 +64,11 @@ for (const [endpoint, data] of [
 ]) {
   test(endpoint + ' cancels the active turn and stops flushing when its binding generation changes', async t => {
     const f = fixture(t);
-    const id = 'chatpet-room-' + digest('a').split(':')[1].slice(0,24) + '-1';
+    const id = 'chatpet-room-face-' + digest('a').split(':')[1].slice(0,24) + '-1';
     f.targets.a.sessionIds.push(id);
     const entered = Promise.withResolvers(), barrier = Promise.withResolvers();
     const calls = [];
-    const session = {snapshotEvents: () => []};
+    const session = {id,header:{agentPreset:'chatpet-companion-face',cwd:f.targets.a.path},snapshotEvents: () => []};
     const agent = {id, session, status:'idle', followup() {calls.push('followup');},
       cancel() {calls.push('cancel');}, async whenIdle() {calls.push('idle');}};
     f.ctx.sessionController = {resolveAgent: async () => ({agent})};

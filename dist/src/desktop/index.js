@@ -1,3 +1,4 @@
+import { checkCompanionComposition, companionPresets } from '../core/companion-presets.js';
 import { DesktopFeatures } from './features.js';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -33,7 +34,7 @@ export class Desktop {
         this.native = native;
         this.host = host;
         const store = host.workspace.runtime.store;
-        this.chat = new Conversation(native, () => this.target(), key => store.get('desktop-session', key), (key, id) => store.put('desktop-session', key, id), () => this.changed(), (sessionId, messageId) => host.native.usageEvidence.claim(sessionId, messageId, 'desktop'));
+        this.chat = new Conversation(native, () => this.target(), key => store.get('desktop-face-session', key), (key, id) => store.put('desktop-face-session', key, id), () => this.changed(), (sessionId, messageId) => host.native.usageEvidence.claim(sessionId, messageId, 'desktop'));
     }
     target() {
         const { state, target } = this.host.workspace.status();
@@ -399,6 +400,15 @@ export function registerDesktop(ctx, host) {
         get sessionController() { return service(ctx.get('sessionController'), 'sessionController'); },
         get agents() { return service(ctx.get('agents'), 'agents'); },
         get sessions() { return service(ctx.get('sessions'), 'sessions'); },
+        isFace: session => {
+            if (host.workspace.currentPreset(session) !== companionPresets.face.id || host.workspace.sessionStatus(session, native.workspaceRegistry)?.state !== 'ready')
+                return false;
+            const agent = ctx.get('agents')?.get(session.id);
+            if (!agent)
+                return false;
+            checkCompanionComposition(ctx, agent, companionPresets.face.id);
+            return true;
+        },
         prepareWorkspace: async () => { await desk.features?.restoreImages(); await ctx.get('petTranscripts')?.restore(); },
         admitImage: image => {
             if (!desk.features)
