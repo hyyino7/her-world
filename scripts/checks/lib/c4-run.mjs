@@ -11,24 +11,39 @@ import {captureServer} from '../../measure/capture-server.mjs';
 import {listenLoopback, probePort, workerPolicy} from '../../measure/lib/confinement.mjs';
 import {oneBotPeer} from '../../lib/check-messaging.mjs';
 import {fixture} from './c4-fixture.mjs';
+import {checkCheckpointPosts} from './c4-compaction.mjs';
 import {install, read, repo, save} from './c4-packages.mjs';
 
-const phases = ['standard-control','baseline','candidate','downgrade','mirror-restart','reupgrade','hot-uninstall','cold-uninstall'];
+const phases = ['standard-control','baseline','candidate','candidate-restart','downgrade','mirror-restart','reupgrade','hot-uninstall','cold-uninstall'];
+const companionIds = ['chatpet-companion-face', 'chatpet-companion-life'];
 const entryChecks = ['home','room','television','desktop'];
 const expectations = {
   'standard-control':['ordinary-control'],
   baseline:[...entryChecks,'compact','seed-baseline','baseline-paused'],
   candidate:[...entryChecks,'compact','storage-versions','list-difference','candidate-paused'],
-  downgrade:['paused-mirror','split-mirror',...entryChecks,'prior-compaction','paused-after-open','storage-versions','old-settings','exports','withdrawn','resumed-write'],
+  'candidate-restart':['memory-after-restart','checkpoint-posts'],
+  downgrade:['paused-mirror','mirror-pointers',...entryChecks,'prior-compaction','checkpoint-posts','paused-after-open','storage-versions','old-settings','exports','withdrawn','resumed-write'],
   'mirror-restart':['restart-mirror'],
-  reupgrade:[...entryChecks,'prior-compaction','reused-pointers'],
+  reupgrade:[...entryChecks,'prior-compaction','checkpoint-posts','reused-pointers'],
   'hot-uninstall':['before-removal','remove-bundle-rows','ordinary','exports'],
   'cold-uninstall':['ordinary','exports'],
 };
 function declaredPresets(profile) {
-  const pkg = join(profile,'node_modules/her-world'), patch = read(join(pkg,'package.json')).dsh.bundle.patch;
-  return [patch].flat().flatMap(file => parse(readFileSync(join(pkg,file),'utf8')))
-    .flatMap(row => row.insert ?? []).filter(row => row.name === '@deepseek-ai/dsh-agent-preset').map(row => row.config.id);
+  const pkg = join(profile,'node_modules/her-world'), manifest = read(join(pkg,'package.json'));
+  const presets = [manifest.dsh.bundle.patch].flat()
+    .flatMap(file => parse(readFileSync(join(pkg,file),'utf8')))
+    .flatMap(row => row.insert ?? []).filter(row => row.name === '@deepseek-ai/dsh-agent-preset');
+  const ids = presets.map(row => row.config.id);
+  const companions = presets.filter(row => companionIds.includes(row.config.id));
+  assert.ok(companions.length === 0 || companions.length === 2, 'PARTIAL_COMPANION_ROSTER');
+  const localized = companions.filter(row => row.config.plugins.find(child => child.id === 'compaction')
+    ?.config.some(child => child.name === 'her-world/00-Core' && child.config?.companionCompaction === true));
+  const shipsEngine = existsSync(join(pkg,'dist/src/core/companion-compaction.js'));
+  if (shipsEngine || localized.length || manifest.peerDependencies?.['@deepseek-ai/dsh-compaction-basic']) {
+    assert.equal(localized.length, 2, 'PARTIAL_COMPANION_COMPACTION');
+    assert.ok(shipsEngine, 'MISSING_COMPANION_ENGINE');
+  }
+  return {ids, localized:localized.length === 2};
 }
 const worker = fileURLToPath(new URL('./c4-worker.mjs', import.meta.url));
 function launch(app, dir, env, ports, log, peer, channel) {
@@ -84,9 +99,9 @@ function reportScenario(result, scenario, detail) {
 export async function roundtrip(options) {
   const {result, prepare} = options;
   await runProfile(options);
-  const blocked = result.checks.find(row => row.item === 'run' && (row.reason.startsWith('ENV_') || !result.declaredNewPresets));
+  const blocked = result.checks.find(row => row.item === 'run' && (row.reason.startsWith('ENV_') || !result.candidateCompanionPresets));
   for (const scenario of scenarioIds) {
-    if (!blocked && !prepare && result.declaredNewPresets?.length) {
+    if (!blocked && !prepare && result.candidateCompanionPresets?.length === 2) {
       const detail = {id:result.id, checks:[]};
       await runProfile({...options, result:detail}, scenario);
       reportScenario(result, scenario, detail);
@@ -101,7 +116,7 @@ export async function roundtrip(options) {
 }
 
 async function runProfile({output, app, baseline, candidate, deps, env, prepare, result}, scenario) {
-  const stages = scenario ? Object.keys(scenarioStages) : phases;
+  let stages = scenario ? Object.keys(scenarioStages) : phases;
   const record = row => result.checks.push(row);
   const stack = new AsyncDisposableStack();
   let phase = 'prepare', failure, unavailable;
@@ -112,7 +127,13 @@ async function runProfile({output, app, baseline, candidate, deps, env, prepare,
     // Exercise actual offline installs before opening even the first loopback socket.
     if (!scenario) {
       const rosters = [baseline,candidate].map(pkg => declaredPresets(install(dir, pkg, deps, env)));
-      result.declaredNewPresets = rosters[1].filter(id => !rosters[0].includes(id));
+      result.declaredNewPresets = rosters[1].ids.filter(id => !rosters[0].ids.includes(id));
+      result.candidateCompanionPresets = companionIds.filter(id => rosters[1].ids.includes(id));
+      result.localizedCompaction = rosters[1].localized;
+      if (!result.localizedCompaction) stages = phases.filter(stage => stage !== 'candidate-restart');
+      if (baseline.input === 'v0.10.0') {
+        assert.ok(companionIds.every(id => rosters[0].ids.includes(id)), 'BASELINE_PRESETS_ABSENT');
+      }
       record({phase,item:'offline-install-and-fixture',status:'通过',reason:'OK'});
     }
     if (prepare) return;
@@ -140,7 +161,7 @@ async function runProfile({output, app, baseline, candidate, deps, env, prepare,
       const memory = await listenLoopback();
       const ports = {capture:Number(new URL(capture.baseURL).port), oneBot:peer.ws.address().port, memory:memory.port};
       await memory.close();
-      const input = {phase, scenario, app, version:pkg?.version, ports, baseURL:capture.baseURL, probe:probe.port};
+      const input = {phase, scenario, app, localized:result.localizedCompaction, version:pkg?.version, ports, baseURL:capture.baseURL, probe:probe.port};
       save(join(dir,'input.json'), input);
       const receipt = join(dir,'phase.json');
       rmSync(receipt, {force:true});
@@ -182,6 +203,13 @@ async function runProfile({output, app, baseline, candidate, deps, env, prepare,
       }
       const posts = capture.posts.slice(first);
       assert.ok(posts.every(post => post.complete && post.status === 200));
+      if (!scenario && result.localizedCompaction && ['candidate-restart','downgrade','reupgrade'].includes(phase)) {
+        const receipts = observation.continuations;
+        assert.equal(receipts?.length, phase === 'candidate-restart' ? 1 : 2, 'MISSING_CONTINUATION_RECEIPT');
+        checkCheckpointPosts(posts, receipts);
+        record({phase, item:'checkpoint-posts', status:'通过', reason:'COLD_CHECKPOINT_VERIFIED',
+          evidence:receipts.map(({session, seq, step, request}) => ({session, seq, step, request}))});
+      }
       record({phase,item:'worker',status:'通过',reason:'OK',ids:observation.ids, requests:posts.length});
     }
   } catch (error) {
@@ -191,7 +219,7 @@ async function runProfile({output, app, baseline, candidate, deps, env, prepare,
     await stack.disposeAsync();
     for (const stage of stages) {
       const reason = failure ? 'BLOCKED_BY_' + failure : unavailable ?? 'PREPARE_ONLY';
-      const expected = scenario ? [scenario + '.' + scenarioStages[stage]] : expectations[stage];
+      const expected = scenario ? [scenario + '.' + scenarioStages[stage]] : expectations[stage].filter(item => item !== 'checkpoint-posts' || result.localizedCompaction);
       const recorded = item => result.checks.some(row => row.phase === stage && row.item === item);
       for (const item of expected.filter(item => !recorded(item))) {
         record({phase:stage,item,status:failure || unavailable || prepare ? '未适用' : '失败',

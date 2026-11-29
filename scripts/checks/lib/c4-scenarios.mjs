@@ -18,37 +18,40 @@ export async function runScenario(id, phase, p, state) {
   if (phase === 'baseline') {
     const old = await home();
     state.oldHome = await talk(p, id + '_baseline', old);
-    assert.equal(pointer('companion-home'), state.oldHome, 'LEGACY_POINTER_MISSING');
+    state.sharedHome = p.presets.includes('chatpet-companion-life');
+    const kind = state.sharedHome ? 'companion-life-home' : 'companion-home';
+    assert.equal(pointer(kind), state.oldHome, 'BASELINE_POINTER_MISSING');
     return {oldHome:old.id};
   }
   const {agent:old} = await p.ctx.sessionController.resolveAgent(state.oldHome);
   assert.equal(old?.id, state.oldHome, 'LEGACY_AGENT_UNAVAILABLE');
-  assert.equal(pointer('companion-home'), old.id, 'LEGACY_POINTER_CHANGED');
+  assert.equal(pointer('companion-home'), state.sharedHome ? undefined : old.id, 'LEGACY_POINTER_CHANGED');
   const ready = () => workspace.sessionStatus(old.session, p.ctx.workspaceRegistry)?.state === 'ready';
   async function retained() {
     assert.equal((await home()).id, old.id, 'HOME_MOVED_BEFORE_SETTLEMENT');
-    assert.equal(pointer('companion-life-home'), undefined, 'NEW_POINTER_COMMITTED_EARLY');
+    assert.equal(pointer('companion-life-home'), state.sharedHome ? old.id : undefined, 'NEW_POINTER_COMMITTED_EARLY');
     assert.ok(ready(), 'LEGACY_COMPANION_SCOPE_LOST');
     assert.equal(p.host.native.nativeScopeFor(old.id)?.workspaceId, p.workspace.id, 'LEGACY_NATIVE_SCOPE_LOST');
   }
-  async function switched() {
+  async function settledHome() {
     const current = await home();
-    assert.notEqual(current.id, old.id, 'HOME_DID_NOT_SWITCH');
+    if (state.sharedHome) assert.equal(current.id, old.id, 'SHARED_HOME_CHANGED');
+    else assert.notEqual(current.id, old.id, 'HOME_DID_NOT_SWITCH');
     assert.equal(p.ctx.agentPresets.presetForSession(current.session), 'chatpet-companion-life', 'NEW_HOME_PRESET_WRONG');
     assert.equal(pointer('companion-life-home'), current.id, 'NEW_POINTER_MISMATCH');
-    assert.ok(!ready(), 'LEGACY_COMPANION_SCOPE_RETAINED');
-    assert.equal(p.host.native.nativeScopeFor(old.id), undefined, 'LEGACY_NATIVE_SCOPE_RETAINED');
+    assert.equal(ready(), state.sharedHome, 'HOME_SCOPE_MISMATCH');
+    assert.equal(p.host.native.nativeScopeFor(old.id)?.workspaceId, state.sharedHome ? p.workspace.id : undefined, 'HOME_NATIVE_SCOPE_MISMATCH');
     return current;
   }
   if (phase === 'candidate') {
-    assert.equal(pointer('companion-life-home'), undefined, 'HOME_MOVED_BEFORE_SEED');
+    assert.equal(pointer('companion-life-home'), state.sharedHome ? old.id : undefined, 'HOME_MOVED_BEFORE_SEED');
     state.receipt = await scenario.seed(p, old);
     if (scenario.holdsHome) {
       await retained();
       await talk(p, id + '_legacy_candidate', old);
       await retained();
     } else {
-      state.newHome = await talk(p, id + '_safe_candidate', await switched());
+      state.newHome = await talk(p, id + '_safe_candidate', await settledHome());
     }
   }
   const verify = settled => scenario.inspect(p, old, state.receipt, settled);
@@ -66,14 +69,14 @@ export async function runScenario(id, phase, p, state) {
       await scenario.settle(p, old, state.receipt);
       await verify(true);
     }
-    const current = await switched();
+    const current = await settledHome();
     if (state.newHome) assert.equal(current.id, state.newHome, 'SAFE_POINTER_NOT_REUSED');
     state.newHome = await talk(p, id + '_settled', current);
     state.sessions = p.sessionIds();
   }
   if (phase === 'reupgrade') {
     assert.equal(pointer('companion-life-home'), state.newHome, 'PERSISTED_NEW_POINTER_CHANGED');
-    assert.equal(await talk(p, id + '_reupgrade', await switched()), state.newHome, 'REUPGRADE_CREATED_ANOTHER_HOME');
+    assert.equal(await talk(p, id + '_reupgrade', await settledHome()), state.newHome, 'REUPGRADE_CREATED_ANOTHER_HOME');
     await scenario.afterRestart?.(p, state.receipt);
     assert.deepEqual(new Set(p.sessionIds()), new Set(state.sessions), 'REUPGRADE_CHANGED_SESSIONS');
   }
@@ -81,7 +84,7 @@ export async function runScenario(id, phase, p, state) {
   if (phase === 'settle') state.settledEvidence = evidence;
   if (phase === 'rollback' || phase === 'reupgrade')
     assert.deepEqual(evidence, state.settledEvidence, 'SETTLED_RECEIPT_CHANGED_AFTER_RESTART');
-  assert.equal(pointer('companion-home'), old.id, 'LEGACY_POINTER_CHANGED');
-  assert.equal(pointer('companion-life-home'), state.newHome, 'COMMITTED_NEW_POINTER_CHANGED');
+  assert.equal(pointer('companion-home'), state.sharedHome ? undefined : old.id, 'LEGACY_POINTER_CHANGED');
+  assert.equal(pointer('companion-life-home'), state.newHome ?? (state.sharedHome ? old.id : undefined), 'COMMITTED_NEW_POINTER_CHANGED');
   return {oldHome:old.id, newHome:state.newHome ?? null, ...evidence};
 }

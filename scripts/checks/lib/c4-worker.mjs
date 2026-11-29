@@ -4,7 +4,8 @@ import {realpathSync} from 'node:fs';
 import {probePort} from '../../measure/lib/confinement.mjs';
 import {open} from './c4-profile.mjs';
 import {read, save} from './c4-packages.mjs';
-import {entries, checkMissing, discover, rawLog, talk} from './c4-sessions.mjs';
+import {entries, checkMissing, discover, talk} from './c4-sessions.mjs';
+import {compactEntries, continuations, holdBatch, joinAfterRestart, seedOldSummary} from './c4-compaction.mjs';
 import {diskHome, paused, resumeWrite, seed, dataChecks, storageManifest} from './c4-data.mjs';
 import {runScenario, scenarioStages} from './c4-scenarios.mjs';
 import {FixtureUnavailable, reply, verifyFiles} from './c4-fixture.mjs';
@@ -32,7 +33,7 @@ async function check(name, fn, success = 'OK') {
     throw error;
   }
 }
-const pending = (key, reason) => record(key, '待候选版', reason);
+const pending = (item, reason) => record(item, '待候选版', reason);
 const cleanup = new AsyncDisposableStack();
 let p;
 async function ordinary(create) {
@@ -67,8 +68,8 @@ async function exercise() {
     } else assert.ok(!ctx.get('petCore'));
     await check('ordinary', () => ordinary(false));
     await check('exports', () => verifyFiles(join(p.root, '.chatpet')));
-    if (!state.newSessions.length) pending('missing-presets', 'CANDIDATE_PRESETS_ABSENT');
-    await checkMissing(p, state.newSessions, check);
+    if (!state.companionSessions.length) pending('missing-presets', 'CANDIDATE_PRESETS_ABSENT');
+    await checkMissing(p, state.companionSessions, check);
     return;
   }
   if (phase === 'standard-control') {
@@ -79,51 +80,69 @@ async function exercise() {
     await check('restart-mirror', () => paused(p, state.old.home, state.old.home));
     return;
   }
+  if (phase === 'candidate-restart') {
+    const checkpoint = state.compactions.candidate.home;
+    await check('memory-after-restart', () => joinAfterRestart(p, checkpoint, state.oldSummaryId, state.originalSettings));
+    const {agent} = await ctx.sessionController.resolveAgent(checkpoint.session);
+    await talk(p, phase + '_home', agent);
+    report.continuations = await continuations(p, phase, state.compactions.candidate, ['home']);
+    return;
+  }
   if (phase === 'downgrade') {
     await check('paused-mirror', () => paused(p, state.old.home, state.candidateDisk));
-    if (state.newSessions.length) await check('split-mirror', () => assert.notEqual(state.old.home, state.candidateDisk));
-    else pending('split-mirror', 'CANDIDATE_PRESETS_ABSENT');
-    await checkMissing(p, state.newSessions, check);
-    if (!state.newSessions.length) pending('missing-presets', 'CANDIDATE_PRESETS_ABSENT');
+    if (!state.companionSessions.length) pending('mirror-pointers', 'CANDIDATE_PRESETS_ABSENT');
+    else await check('mirror-pointers', () => {
+      if (state.sharedPresets) assert.equal(state.old.home, state.candidateDisk);
+      else assert.notEqual(state.old.home, state.candidateDisk);
+      return {sharedPresets:state.sharedPresets};
+    });
+    if (!state.companionSessions.length) pending('missing-presets', 'CANDIDATE_PRESETS_ABSENT');
+    else if (!state.sharedPresets) await checkMissing(p, state.companionSessions, check);
   }
+  if (phase === 'candidate' && input.localized) state.originalSettings = await holdBatch(p);
   const expected = phase === 'downgrade' ? state.old : phase === 'reupgrade' ? state.upgraded : undefined;
   const ids = await entries(p, phase, expected, check);
   if (phase === 'baseline' || phase === 'candidate') {
     await check('compact', async () => {
-      const agent = ctx.agents.get(ids.home);
-      await talk(p, phase + '_before_compact', agent);
-      const count = p.streams.length, engine = ctx.agentPresets.serviceFor(agent, 'compaction');
-      const checkpoint = await engine.compactNow(agent, AbortSignal.timeout(60000));
-      assert.ok(checkpoint?.shadowedSeqs.length && p.streams.slice(count).some(s => s.purpose === 'compaction'));
-      assert.ok(await ctx.sessions.flush(agent.session));
-      const {events} = await rawLog(p, agent.id);
-      const summary = events.findLast(e => e.type === 'compaction/summary');
-      assert.ok(summary && checkpoint.shadowedSeqs.every(seq => events.some(e => e.seq === seq)));
-      (state.compactions ??= {})[phase] = summary.seq;
-      return {session:agent.id, seq:summary.seq};
+      const results = await compactEntries(p, phase, ids, input.localized);
+      (state.compactions ??= {})[phase] = results;
+      return results;
     });
   } else {
     await check('prior-compaction', async () => {
-      const seq = state.compactions[phase === 'downgrade' ? 'baseline' : 'candidate'];
-      const {events} = await rawLog(p, ids.home);
-      assert.ok(events.some(e => e.seq === seq && e.type === 'compaction/summary'));
+      const from = phase === 'downgrade' && !state.sharedPresets ? 'baseline' : 'candidate';
+      if (!input.localized) {
+        const {session, seq} = state.compactions[from].home;
+        const {events} = await rawLog(p, ids.home);
+        assert.equal(ids.home, session);
+        assert.ok(events.some(e => e.seq === seq && e.type === 'compaction/summary'));
+        return {session, seq};
+      }
+      report.continuations = await continuations(p, phase, state.compactions[from]);
+      return report.continuations;
     });
   }
   if (phase === 'baseline') {
     state.old = ids;
     state.baselinePresets = p.presets;
-    await check('seed-baseline', () => seed(p, state));
+    await check('seed-baseline', async () => {
+      await seed(p, state);
+      if (input.localized) state.oldSummaryId = await seedOldSummary(p, state.compactions.baseline.home);
+    });
     state.baselineList = p.sessionIds();
     await check('baseline-paused', () => paused(p, ids.home, ids.home));
   } else if (phase === 'candidate') {
     state.upgraded = ids;
     await check('storage-versions', () => assert.deepEqual(storageManifest(p), state.manifest));
     await check('list-difference', async () => {
-      state.newSessions = await discover(p, state, ids);
-      assert.ok(state.newSessions.length || /^0\.[0-9]\./.test(input.version), 'expected-companion-presets');
-      return {before:state.baselineList, after:p.sessionIds(), sessions:state.newSessions};
+      state.companionSessions = await discover(p, state, ids);
+      state.sharedPresets = state.companionSessions.length > 0 && ids.home === state.old.home;
+      for (const row of state.companionSessions) {
+        row.checkpoint = Object.values(state.compactions.candidate).find(checkpoint => checkpoint.session === row.id);
+      }
+      return {before:state.baselineList, after:p.sessionIds(), sessions:state.companionSessions, sharedPresets:state.sharedPresets};
     });
-    if (!state.newSessions.length) pending('new-pointers', 'CANDIDATE_PRESETS_ABSENT');
+    if (!state.companionSessions.length) pending('new-pointers', 'CANDIDATE_PRESETS_ABSENT');
     await check('candidate-paused', () => paused(p, ids.home, ids.home));
     state.candidateDisk = diskHome(p);
   } else if (phase === 'downgrade') {
@@ -133,10 +152,10 @@ async function exercise() {
   } else {
     assert.equal(phase, 'reupgrade');
     await check('reused-pointers', () => {
-      assert.deepEqual(new Set(p.sessionIds()), new Set(state.baselineList.concat(state.newSessions.map(s => s.id))));
+      assert.deepEqual(new Set(p.sessionIds()), new Set(state.baselineList.concat(state.companionSessions.map(s => s.id))));
       return ids;
     });
-    if (!state.newSessions.length) pending('companion-pointer-reuse', 'CANDIDATE_PRESETS_ABSENT');
+    if (!state.companionSessions.length) pending('companion-pointer-reuse', 'CANDIDATE_PRESETS_ABSENT');
   }
   report.ids = ids;
 }
