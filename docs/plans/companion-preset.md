@@ -266,6 +266,10 @@
    - 第二轮返工（Codex）先交了一版：Her World 按上游模板重拼闹钟和回顾消息，用原消息 ID 补投，新增 `src/living/plan/legacy-wake.ts`。这一版 C4 195/0、全量测试 1694/1694 都通过，但复制了上游拼消息的逻辑；「原消息 ID 不变」也是验收提示词写错的要求，上游 `neverRan` 本来就用新 ID 重投（`vendor/dsh-world/lib/life/runtime.js:217-243`）。**主人 2026-11-29 选最小修法**：Life 在旧 home 上启动、清点在途凭证的这一段不重查安全点，由上游照常用新 ID 重投进旧 home，结清之后的下一次唤醒再换家。那一版的补丁留在 worktree 的 `.cache/companion-preset-rework2/`，不合入。
    - 这是「旧 home 在途凭证由原会话结清」这个不变量第二次失守（第一次是第 2、3 条）。合并时按规则把这两轮记进 `docs/product.md` 的「故障家族」，并做提前复盘。
 
+### 第二轮复查（2026-11-29）
+
+第 7 条按最小修法改完，提交为 `d5ef6d7`、`9899dae`。改动只有 `src/living/plan/plugin.ts` 里的 14 行。上游整个运行期只读一次状态，之后刷新都是原地同步、保留没变字段的引用（`vendor/dsh-world/lib/life/runtime.js:46-47`、`lifeStore.js:17-23`），所以上游一旦取走这项任务或换了闹钟，「暂缓重查」就会自动失效。沙箱外对 `9899dae` 复跑：`pnpm run verify` 通过，测试 1694/1694；行为清单 203 条全部通过；带正式 0.6.0 原包的完整 C4 通过 195、失败 0，未适用的只有 rc.1（按主人决定不跑），退出 0（`.cache/downgrade-roundtrip/run-8YwqeP/result.json`）。
+
 ### 主人拍板（2026-11-29，「全部按推荐」，由写方案的会话转达）
 
 - **C4 门禁**：发布工作流不动。把「候选提交的 C4 回执 `exitCode 0`」列为发布前必须在本机完成的一步，已写进 `docs/development.md` 的「C4 插件降级往返」。
