@@ -4,7 +4,7 @@ import {realpathSync} from 'node:fs';
 import {probePort} from '../../measure/lib/confinement.mjs';
 import {open} from './c4-profile.mjs';
 import {read, save} from './c4-packages.mjs';
-import {entries, checkMissing, discover, talk} from './c4-sessions.mjs';
+import {entries, checkMissing, discover, rawLog, talk} from './c4-sessions.mjs';
 import {compactEntries, continuations, holdBatch, joinAfterRestart, seedOldSummary} from './c4-compaction.mjs';
 import {diskHome, paused, resumeWrite, seed, dataChecks, storageManifest} from './c4-data.mjs';
 import {runScenario, scenarioStages} from './c4-scenarios.mjs';
