@@ -11,7 +11,7 @@ function dynamic(event) {
     ? src.sections.filter(s=>['chatpet.environment','chatpet.interactions'].includes(s.name)) : [];
 }
 
-export function scenario(profile,state,seq,setTime) {
+export function scenario(profile,state,seq,setTime,markers) {
   const {ctx,host,workspace,agent,ledger,root,fromPackage} = profile, life = ctx.petLife;
   const day = seq.days[0].slice(0,10), diary = join(root,'.chatpet/diary',day+'.md');
   const evidence = {model:profile.model,series:state.series,days:seq.days,projections:0,retirements:0,staleWire:0,
@@ -44,7 +44,9 @@ export function scenario(profile,state,seq,setTime) {
     return !records.some(({memory})=>memory.id===fact.id ||
       (!memory.metadata?.pet_context && memory.content.includes(seq.withdrawnPhrase)));
   }
+  let reviewStart;
   function prepare(s) {
+    if (markers && s.action === 'review') reviewStart = eventsOf(agent).length;
     step = s;
     if (s.day) date = s.day - 1;
     clock = Math.max(clock + seq.intervalMs,Date.parse(seq.days[date]));
@@ -68,7 +70,22 @@ export function scenario(profile,state,seq,setTime) {
   };
   state.reply = ({request,purpose}) => {
     if (purpose === 'compaction') return {text:seq.summary};
-    const call = step?.script?.[request-1];
+    let index = request-1;
+    if (markers && step.action === 'review' && index>0) {
+      const events = eventsOf(agent).slice(reviewStart);
+      const reads = events.filter(e=>e.type==='tool/call' && e.data.name==='read_review_dialogue');
+      const ids = new Set(reads.map(e=>e.data.callId));
+      const pages = events.filter(e=>e.type==='tool/result' && ids.has(e.data.message.toolCallId) && !e.data.message.isError)
+        .map(e=>JSON.parse(textOf(e.data.message)));
+      const lines = pages.flatMap(page=>page.items);
+      const offset = pages.at(-1)?.nextOffset;
+      if (Number.isSafeInteger(offset) && !reads.some(e=>JSON.parse(e.data.arguments).offset===offset)
+          && !Object.values(markers).every(marker=>lines.some(line=>line.text.includes(marker)))) {
+        return {id:'SYNTHETIC_review_'+request,name:'read_review_dialogue',input:{day,offset}};
+      }
+      index -= Math.max(0,reads.length-1);
+    }
+    const call = step?.script?.[index];
     if (!call) return {text:step?.reply ?? seq.defaultReply};
     const values = {$day:day,$diary:diary,$fact:seq.fact,$memory:fact?.id,$version:fact?.version};
     const input = JSON.parse(JSON.stringify(call.input),(_k,v)=>typeof v === 'string' && v in values ? values[v] : v);
@@ -78,6 +95,12 @@ export function scenario(profile,state,seq,setTime) {
   // A retained stale section counts only if its text also occurs in the POST.
   state.observe = body => {
     const visible = agent.session.surface.nodes.map(n=>agent.session.eventAt(n));
+    if (markers && ['life-day-two','q01'].includes(step.id)) {
+      const manual = evidence.compressions.find(c=>c.step==='compact');
+      const stream = profile.streams.at(-1);
+      (stream.manualCheckpoint ??= []).push(!!manual && visible.some(e=>sourceOf(e)?.kind==='compact-checkpoint'
+        && e.sourceEventSeqs?.includes(manual.seq)));
+    }
     const recalls = visible.filter(e=>sourceOf(e)?.kind==='chatpet-recall');
     evidence.recallMax = Math.max(evidence.recallMax,recalls.length);
     const snapshots = visible.filter(e=>dynamic(e).length);
@@ -182,6 +205,10 @@ export function scenario(profile,state,seq,setTime) {
         if (!msg || msg.isError) return [];
         return [{args:JSON.parse(data.arguments),result:JSON.parse(textOf(msg))}];
       });
+    }
+    if (markers && s.action==='review') {
+      evidence.reviewReads = events.filter(e=>e.type==='tool/call' && e.data.name==='read_review_dialogue')
+        .map(e=>({id:e.data.callId,input:JSON.parse(e.data.arguments)}));
     }
     if (s.id === 'remember') {
       const targets = [];
