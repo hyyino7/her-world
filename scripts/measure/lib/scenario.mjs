@@ -69,7 +69,7 @@ export function scenario(profile,state,seq,setTime) {
   state.reply = ({request,purpose}) => {
     if (purpose === 'compaction') return {text:seq.summary};
     const call = step?.script?.[request-1];
-    if (!call) return {text:seq.defaultReply};
+    if (!call) return {text:step?.reply ?? seq.defaultReply};
     const values = {$day:day,$diary:diary,$fact:seq.fact,$memory:fact?.id,$version:fact?.version};
     const input = JSON.parse(JSON.stringify(call.input),(_k,v)=>typeof v === 'string' && v in values ? values[v] : v);
     return {id:'SYNTHETIC_'+step.id+'_'+request,name:call.name,input};
@@ -103,11 +103,18 @@ export function scenario(profile,state,seq,setTime) {
       await life.control(id,true);
       await completed(start);
     } else if (s.action === 'wake') {
-      const due = Date.now()+60_000;
-      await life.runtime.planNext({at:new Date(due).toISOString()},'SYNTHETIC_查看草图');
+      const due = s.at ? Date.parse(s.at) : Date.now()+60_000;
+      if (s.at) {
+        assert.ok(clock<due,'第二天的生活闹钟应在恢复 Life 后到期');
+        await life.control(id,true);
+      } else await life.runtime.planNext({at:new Date(due).toISOString()},'SYNTHETIC_查看草图');
       setTime(clock = due);
       await life.runtime.deliver();
       await completed(start);
+      if (s.note) {
+        const turns = eventsOf(agent).slice(start).filter(e=>sourceOf(e)?.kind==='dsh-world-life');
+        assert.ok(turns.length===1 && textOf(turns[0].data).includes(s.note),'第二天的 Life 闹钟及缘由');
+      }
     } else if (s.action === 'water') {
       const result = await life.act(id,'water');
       assert.equal(result.event.type,'water');
@@ -141,6 +148,8 @@ export function scenario(profile,state,seq,setTime) {
       evidence.review = Boolean(input && reviewDiaryStatus(host,scope,day,agent.session,input.data.id)==='written');
       assert.ok(evidence.review,'dated review receipt and diary');
       await drain('review');
+      const nextWake = seq.steps.find(row=>row.day===2 && row.action==='wake');
+      await life.runtime.planNext({at:nextWake.at},nextWake.note);
       await life.control(id,false);
     } else if (s.action === 'compact') {
       const before = ledger().length;

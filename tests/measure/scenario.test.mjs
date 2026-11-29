@@ -84,3 +84,22 @@ test('系列标记归给最近的登记者，agent 调用 prompt 时两者可分
   for (const listener of listeners) await listener({},async()=>({kind:'enter'}));
   assert.deepEqual(state.series,{agent:{entered:1,added:1},prompt:{entered:1,added:1}});
 });
+
+test('评分前的第二天 Life 回合及动作、原因两题均有可重放的合成回复',()=>{
+  const questions=sequence.steps.filter(s=>/^q\d\d$/.test(s.id));
+  assert.equal(questions.length,10);
+  const wake=sequence.steps[sequence.steps.indexOf(questions[0])-1];
+  assert.equal(wake.day,2);assert.equal(wake.action,'wake');
+  assert.match(questions[0].text,/^SYNTHETIC_.*刚才.*做什么/);
+  assert.match(questions[1].text,/^SYNTHETIC_.*为什么/);
+  const state={};
+  const driver=scenario({agent:{session:{append(){}}},ctx:{},root:'/tmp',host:{native:{memory:{}}}},state,sequence,()=>{});
+  driver.prepare(wake);
+  assert.deepEqual(wake.script.map((_,i)=>state.reply({request:i+1}).name),['room_state','plan_next']);
+  for (const [s,request] of [[wake,3],[questions[0],1],[questions[1],1]]) {
+    driver.prepare(s);
+    const reply=state.reply({request}).text;
+    assert.match(reply,/^SYNTHETIC_/);
+    assert.match(reply,s===questions[1] ? /东窗/ : /房间/);
+  }
+});

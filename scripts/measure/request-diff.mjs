@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
 import {pathToFileURL} from 'node:url';
 import {comparePosts} from './lib/byte-compare.mjs';
@@ -54,6 +55,8 @@ export function report(reference, current) {
 }
 
 export async function offline(runner) {
+  const sequence = JSON.parse(readFileSync(new URL('./sequence.json',import.meta.url)));
+  const segments = sequence.steps.find(step=>step.id==='q01').reply.split('\n\n');
   const results = {};
   let baseline;
   for (const group of ['baseline','recall','retire','slim','lifeTools','series']) {
@@ -62,9 +65,11 @@ export async function offline(runner) {
     results[group] = {id:run.id, evidence:run.evidence, diff:report(baseline.posts,run.posts)};
     runner.save('diff.json', results);
     assert.ok(run.valid, group + ': ' + JSON.stringify(run.errors));
+    const q01 = run.answers.find(answer=>answer.id==='q01');
+    assert.equal(q01?.answer,segments.join('\n'),'QQ 两段完整回执');
     if (group === 'lifeTools') {
       const declarations = (r, step) => r.streams.find(s=>s.step===step).tools;
-      for (const step of ['life-first','life-due']) {
+      for (const step of ['life-first','life-due','life-day-two']) {
         assert.ok(!declarations(baseline,step).includes('bash') && declarations(run,step).includes('bash'),'Life mask');
       }
       assert.deepEqual(declarations(run,'review'),declarations(baseline,'review'),'review mask');

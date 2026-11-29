@@ -445,17 +445,43 @@ Codex 只读挑刺一轮，以下都已采纳：
 
 ## 执行结果
 
-- 第 2 批在行为清单登记默认请求契约，`byte-compare.mjs` 按逻辑请求比较原始字节，测试覆盖缺项、重复键及序列化差异。
-- 第 3 批由 `capture-server.mjs` 捕获及转发、`request-diff.mjs` 定位首处变化，`fixtures/requests.json` 和两份同名测试校验捕获与差异。
-- 第 4 批抽出 `check-messaging.mjs` 的假 OneBot；`run-sequence`、`profile`、`clock`、`trace`、`qq`、`worker` 分别负责隔离打包、加载、固定时钟与 ID、流跟踪、QQ 对端和宿主执行。
-- 第 5 批用 `sequence.json` 固定两天输入，`scenario.mjs` 驱动 Life、回顾、撤回和压缩，用账本与原生事件核实有效性；`package.json` 登记离线入口。
-- 第 6 批用 `paid-ab`、`budget`、`statistics`、`confinement` 管理试跑、额度、统计和子进程隔离，登记付费命令，由 `paid-ab.test.mjs` 用回环假上游验证。
-- 第 7 批更新开发命令、架构 5.9.2 和 1b 拍板记录，产品文档只修第 448 行。第 2–7 批按主人要求交付顺序补丁。
-- `pnpm run build` 和 `pnpm run check:arch` 均通过，架构新增 0；本方案「快测」的 `node --test` 命令通过 14、失败 0。
-- `node scripts/measure/lib/byte-compare.mjs` 对照本地 v0.8.0 和候选包，开关未设置与空值各有 37 对 POST 字节完全一致。
-- `pnpm run measure:diff` 六组全部有效，每组 37 个流、37 次 HTTP、37 行账本，回顾、撤回及手动压缩均成功。关召回、关退休、关 Life 换工具分别有 34、12、12 个请求出现结构变化。
-- 基线退休 7 次；关退休组实际退休 0 次，52 次观测到可退旧段仍在 POST。六组瘦身均为 0，关瘦身组与基线逐字一致。关系列组插件两处新增标记均为 0，宿主仍可自行开系列。
-- 补足宿主细节：用到期的一分钟闹钟和浇水回执驱动生活，按产生替换的函数归属统计退休，固定合成记录 ID。Life 两个指定回合的声明从 21 项变为 51 项。
-- 付费前另加相同 OS 限制下的假跑。`node scripts/measure/run-sequence.mjs --confined-fake` 在 Codex 沙箱里因嵌套沙箱被拒（worker 71）；Claude 在沙箱外复跑时 Electron 启动即 SIGABRT，原因是规则没放行读取根目录 `/` 的列表。补上 `(literal "/")` 后六组全部有效，`errors`、`blocked` 为空，每组 37 次请求对齐。每次转发按 1,048,576 输入加 256,000 输出峰时预留约 ¥4.15，单进程串行，余额低于这个数就停。四组十二遍付费、人工评分及合并前全量门禁留待相应检查点。
+- 测量开关、隔离打包和回环捕获沿用原方案。操作入口和额度核对步骤见[开发说明](../development.md#成本基线测量)。
+- 必须修 1–3 已落实到 `capture-server.mjs`、`budget.mjs`、`statistics.mjs` 和付费命令。非 200 独立零结算；429／5xx 在同一步连续三次才暂停。200 断流或缺有效最终输出用量时保留预留。共享账本与核对命令经临时用户目录验证。
+- 必须修 4 已落实到 `paid-ab.mjs`。基线第 1 轮的首个有效遍出评分表并外推；两次无效或外推超额均在下一组前退出，失败花费保存在报告和累计已花中。
+- 必须修 5 已落实到 `run-sequence.mjs`、`confinement.mjs`、`profile.mjs`、`memory-port.py` 和 `worker.mjs`。三个服务端口由父进程选定，子进程直接探测第四个端口。合成 Mnemosyne 已在指定端口通过健康检查。
+- 必须修 6–8 已落实到 `scenario.mjs` 和 `qq.mjs`。记忆目标取自成功回执，按 ID 精读和关键词召回核验撤回；QQ 记录首段时间，等对应批次发送结束、回执收齐；回顾整理最长等 300 秒。两项建议修已完成，逐流核对账本入口，系列标记取最近的登记栈帧。
+- 必须修 9 已落实到 `sequence.json` 和驱动。回顾后定下次日闹钟，手动压缩后回到 Life 检查房间，再问刚做了什么、为何去做。仍为 10 题，第 1 题的假答分两段，离线命令逐组核对完整答案。
+- 本轮 `pnpm run build` 通过；方案快测 28 项通过、0 失败；`pnpm run check:arch` 两类基线新增均为 0。测试使用合成 profile 和回环假上游。
+- 沙箱外待 Claude 复跑三项。预期 `measure:diff` 六组全有效，各 40 个流、40 次 HTTP、40 行账本，瘦身投影全为 0；`byte-compare.mjs` 未设置和空值各 40 对 POST 逐字一致；`--confined-fake` 六组同样对齐，各遍 `errors`、`blocked` 为空，`portProbe.denied` 为真且原因为 EPERM 或 EACCES。40 为旧序列 37 加新 Life 回合的两个工具请求和一次文本请求，属于预期值。
+- 真实付费、人工评分与合并前门禁尚待相应检查点。本次工作区保留实际改动，按顺序补丁交付。
+- 第二轮已修第 10、11 条，记录 remember 成功回执数，回执不唯一时跑完后判为无效，并删除旧额度账本迁入逻辑、对应测试和说明（构建通过，指定快测 29/29 通过，架构检查两类新增均为 0）。
 
 ## 审查结论
+
+第一轮验收（Claude，2026-11-28）。Codex 独立审查（`codex exec review --base main`）加 Claude 逐条回读代码。快测 14/14、`check:arch` 新增 0；沙箱外复跑 `byte-compare.mjs`，未设置和空值各 37 对 POST 逐字一致，默认不生效时请求组装不变已确认。下面 9 条都在 `scripts/measure/` 内，不动 `src/`，修完再进付费。
+
+### 必须修
+
+1. **上游一次非 200 就停掉整个付费运行**：`scripts/measure/capture-server.mjs:85-88` 把非 200 当异常抛出，`scripts/measure/lib/budget.mjs:57-58` 按 `unknown-usage` 停住，并保留整份预留。停住后每次 `reserve` 都直接抛错（`budget.mjs:43`），适配器自带重试和 `qq.mjs:32-56` 的逐步重发全部变成 502。方案第 5 节写的三层重试在付费模式下实际只剩整遍重试，而整遍重试也会被 `paid-ab.mjs:30` 打断。触发条件：一次 429 或 503。影响：整个实验中止，而且下一次启动会被 `budget.mjs:32-33` 拒绝。改法：上游返回非 200、还没开始转发正文时，按零计费结算，释放这份预留，同时把状态码记进 `http.jsonl`。429 和 5xx 不停，交给原有重试；同一步连续 3 次非 200 再停。其他 4xx（401、402 等）停住，但不保留预留。收到 200、正文中途断开的，维持现在的「保留预留、暂停」。测试补上「429 后重试成功，额度只计成功那次」和「401 停住、无预留」。
+2. **额度账本按工作树分开存，而且没有核对出口**：`paid-budget.json` 放在 `join(repo,'.cache/measure')`（`run-sequence.mjs:16`、`paid-ab.mjs:49`），锁却是按用户共享的（`paid-ab.mjs:47`）。主人先在这个工作树试跑，合并后再从 `main` 跑，已花金额就会从零算起，合计可能超过 ¥50。另外，中途断开、Ctrl-C 或第 1 条里的停住，都会留下预留或 `stopped`，之后 `budget()` 永远拒绝加载。`docs/development.md` 只说「先按原结果与账单核对」，没有提供记下核对结果的办法，主人只能手改这份唯一守住上限的文件。改法：账本放到按用户共享、不随工作树变化的固定位置，结果目录仍按工作树。另加一个核对命令（比如 `pnpm run measure:paid -- --reconcile`）：列出未结的预留和停住原因，主人输入账单上的实际金额（≥0），计入已花并清掉预留和 `stopped`。锁文件残留时给出明确提示。`docs/development.md` 写清这两步。
+3. **最终输出用量缺失时按 0 结算**：`capture-server.mjs:33-34` 把 `message_start` 和 `message_delta` 里的用量合进同一个对象。`message_start` 带的初始 `output_tokens:0` 会被保留下来；如果最后的 `message_delta` 没带输出用量，`budget.settle` 就按零输出释放预留，已花金额被低估，上限跟着失守。改法：输出用量只认 `message_delta` 的值，缺失或无效时记 `unknown-usage`，走第 2 条的核对出口。
+4. **试跑外推只看第一次尝试**：`paid-ab.mjs:21-29` 只在基线第 1 轮第 1 次尝试后做外推，并且用这次尝试生成 `coherence.md`。如果这遍中途失败，外推用的是不完整的开销，评分表全是「本遍未回答」；第 2 次尝试即使跑完全程、外推超额，也不会再检查。改法：外推和评分表都用基线第 1 轮第一个有效遍；两次尝试都无效就停下报告，不进其余组。失败尝试的花费照记，并计进外推的已花金额。
+5. **付费子进程能连本机所有回环端口**：`scripts/measure/lib/confinement.mjs:15` 放行了 `localhost:*`。付费时真实模型可以调 shell 工具，能连到主人正在运行的 DSH 或本机其他服务（包括本机代理）。`traceAdapter` 只拦 JavaScript 适配器的请求，所以假跑 `blocked` 为空，证明不了这一点，违反「不碰个人工作区」（`AGENTS.md` 项目规则）。改法：由父进程预先定下本遍的捕获、Mnemosyne、假 OneBot 端口，规则只放行这几个端口；某个端口没法预先指定的，停下报告。`--confined-fake` 里加一项：起一个无关的合成监听端口，确认从子进程连它会被拒。
+6. **撤回目标按原句全文匹配**：`scripts/measure/lib/scenario.mjs:36,158` 用 `content.includes(seq.fact.slice(10))` 找要撤回的记忆。真实模型只要换个说法保存（比如「主人的临时风铃编号：青杏七号」），`fact` 就是 undefined，撤回必然判失败，这遍无效。四组十二遍可能全部作废，钱白花。改法：从 `remember` 步 `pet_memory_remember` 的成功回执里取 `memoryId` 和版本作为撤回目标。撤回后检查：按这个 ID 召回不到，非 `pet_context` 记录里也不再出现「青杏七号」。
+7. **多段 QQ 回答只收到第一段**：`scripts/measure/lib/qq.mjs:58-62` 看到第一条投递就截取答案。`src/channels/qq.ts:134-142` 按 `planReply` 分段，逐段 `await` 发送，后几段可能在截取之后才到。这样评分表里的回答被截断，迟到的段还会算进下一题的首段时间和答案。改法：第一段到达时记延迟；等这条输入对应的发送全部完成（以 Channels 的投递终态或收件箱回执为准）再收集答案、进入下一步。
+8. **回顾后的 Memory 整理只等 30 秒**：`scenario.mjs:150` 的 `until` 用的是默认 30 秒（`qq.mjs:5`），而这一步要调真实模型做摘要。代理和其他模型步骤都允许 300 秒。一次正常、耗时 40 秒的摘要就会让已经付过钱的整遍作废。改法：和其他模型步骤一样等 300 秒，或者监听维护任务的终态。
+9. **10 道评分题没有覆盖完成标准**：`docs/product.md:243` 要求覆盖「刚才在干嘛」「为什么去做」「前一天聊过的事」「撤回的事别再提」。`scripts/measure/sequence.json` 里的 q01–q10 只有前一天的事实、回顾和撤回，前两类一题都没有。这一遍评分是付费跑出来的，跑完才发现缺题就得重跑。改法：在问题前加一个第二天的 Life 回合，把两道重复的物件题换成「你刚才在做什么」「为什么去做」，总数还是 10。改了序列以后，重跑 `byte-compare.mjs` 和 `measure:diff`，并更新执行结果里的计数。
+
+### 建议修（不挡合并）
+
+- `run-sequence.mjs:44-46` 的 `reconcile` 没有核对 `row.entry`，而 `statistics.mjs:19` 正是按 `entry === 'life'` 算生活步数。建议按步骤核对预期入口。
+- `scripts/measure/lib/trace.mjs:69` 按 `['agent','prompt']` 的顺序在调用栈里找拥有者，而 `agent.ts` 会调用 `registerWorldPrompt`，所以固定段的标记会被记到 `agent` 名下。合计仍然是对的（关系列组两处都是 0），但分不开来源。建议取离登记位置最近的那一帧。
+- `capture-server.mjs:97` 的 `catch` 不记原因，建议在记录里加一个错误代码（不含正文和凭证）。
+- `capture-server.mjs:82-83`：下游提前断开时，代理还会把上游读完。好处是用量能算清，代价是计费比日常略高。可以保持现状，在结果里说明。
+
+### 复查（第二轮）
+
+上面 9 条和两条建议修已复查通过：快测 28/28，`check:arch` 新增 0；沙箱外 `measure:diff` 六组有效，每组 40 流、40 账本，`blocked` 为空；`byte-compare.mjs` 未设置和空值各 40 对一致；`--confined-fake` 六组有效，每遍 `portProbe` 都是 `EPERM`。返工新引入两处，必须修：
+
+10. **记忆回执不唯一时整遍中止**：`scripts/measure/lib/scenario.mjs:193` 用 `assert.equal(targets.size,1)` 判断，回执不唯一就抛错，`worker.mjs` 收到后跳过之后所有步骤。真实模型没调 `pet_memory_remember`，或者调了两次，这一遍就停在第 3 步，后面的成本和 10 道题都拿不到。这违反特殊情况 3「撤回没发生，花费计入，但不算有效样本」。改法：回执不唯一时记下回执数（例如 `evidence.rememberReceipts`），`fact` 留空，接着跑完；由 `validate` 判这遍无效。补一个测试。
+11. **旧账本迁入是没有批准的兜底**：`scripts/measure/lib/budget.mjs` 的 `adoptLegacyBudget` 和 `paid-ab.mjs` 的 `legacyFile`，迁移的是工作树里的 `.cache/measure/paid-budget.json`。付费从来没跑过，主 checkout 和这个 worktree 都没有这个文件，按规则这段迁入代码应当删掉，连同对应的测试和文档说明。

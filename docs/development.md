@@ -139,9 +139,9 @@ pnpm run measure:diff
 
 第一条测量命令分别在开关未设置和空值时对齐两包的全部 POST 字节。第二条运行六组，各遍输出到命令打印的 `.cache/measure/experiment-*/`。查看 `diff.json` 的 `adjacent` 定位相邻请求的首次中段改写，`byStep` 比较各组与基线的对应请求。`run.json` 的 `joined` 关联运行、逻辑步骤、尝试、会话、请求序号和账本行。每次 HTTP 的原始字节用 Base64 存在 `http.jsonl`。这些文件包含完整合成内容，由主人决定保留时间。
 
-付费仅由主人在自己的终端执行。可先单独运行 `node scripts/measure/run-sequence.mjs --confined-fake` 验证付费子进程使用的 macOS 文件和网络限制，该命令全程使用假服务。正式运行前准备官方路由的环境变量 `DEEPSEEK_API_KEY`，运行 `pnpm run measure:paid`，在提示处填账本二期隔离验收的实际花费。代理在同一份候选包跑完六组假模式后才读取 Key，仅把它放进发往固定上游的请求头。隔离宿主拿到每遍的本机令牌。
+付费仅由主人在自己的终端执行。先运行 `node scripts/measure/run-sequence.mjs --confined-fake` 可以单独检查隔离。每遍只放行父进程选定的捕获、Mnemosyne 和假 OneBot 三个回环端口。父进程先连通第四个合成监听端口，子进程必须收到系统拒绝；检查结果在各遍 `run.json` 的 `portProbe`。正式运行时在主人终端设置 `DEEPSEEK_API_KEY`，执行 `pnpm run measure:paid`，输入账本二期隔离验收的实际花费。代理在同一候选包通过六组隔离假跑后读取 Key，隔离宿主只收到本遍令牌。
 
-`paid.json` 同时列出有效样本的均值、极差、与基线的差值，以及含失败遍的已知支出和无法计价的次数。`coherence.md` 只给基线首遍的 10 个回答评分。QQ 首段延迟从发送主人消息计到假 OneBot 收到首段，代理首文本延迟从请求放行计到首个文本块。价格按代理的实际开始时间计算。[授权与试跑口径](decisions.md#cost-baseline-decisions)
+`paid.json` 列出各组有效样本的均值、极差、与基线的差值，以及含失败尝试的已知支出和无法计价的次数。第 1 轮基线最多尝试两次。首个有效遍生成 `coherence.md` 的 10 道评分题。该遍实际开销乘 12 后与剩余额度比较，此前失败和历次已结算的费用均已扣除。两次都无效时，结果目录保留两次记录，实验结束。QQ 首段延迟计到假 OneBot 收到第一段，评分答案等对应批次全部发送并取得回执后收集。代理首文本延迟计到首个文本块，计价按请求的实际开始时间。[授权与试跑口径](decisions.md#cost-baseline-decisions)
 
 同一用户的工作树共用 `~/.cache/her-world/cost-baseline-1b/paid-budget.json`。付费和核对沿用同一把用户锁 `/tmp/her-world-1b-paid-<uid>.lock`。遇到额度暂停时按以下两步处理。
 
