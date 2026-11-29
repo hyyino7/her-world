@@ -17,6 +17,8 @@ import { VoiceTable } from '../tables/voice.js';
 import { UsageEvidence } from '../usage/evidence.js';
 import { ConsoleTable } from '../tables/console.js';
 
+import {measureSwitches} from './measure.js';
+
 export const OWNER_LIFE_TOOL_SOURCES = Object.freeze(COMPANION_TOOL_SOURCES.filter(
   source => source === 'owner' || source === 'life' || source === 'review',
 ));
@@ -86,6 +88,7 @@ interface Work {
 }
 /** Scoped services for the existing DSH Agent; only autonomous inputs have extra allowances. */
 export class CoreNative {
+  readonly measureOff = measureSwitches();
   readonly usageEvidence = new UsageEvidence();
   memory?: NativeMemory;
   private memoryEnabled = true;

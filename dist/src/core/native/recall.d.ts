@@ -15,6 +15,6 @@ export declare class WorldRecall {
     private readonly sessions;
     refresh(session: Session, bank: string, firstStep: boolean): boolean;
     compacted(session: Session): void;
-    prepare(session: Session, text: string): UserMessage | undefined;
-    request(session: Session, turn: number, step: number, admitted: boolean): void;
+    prepare(session: Session, text: string, available?: boolean): UserMessage | undefined;
+    request(session: Session, turn: number, step: number, admitted: boolean, retainHistory?: boolean): void;
 }

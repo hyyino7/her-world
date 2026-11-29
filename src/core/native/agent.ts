@@ -177,12 +177,12 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     const bound=!!nativeScopeFor(agent.id);
     if(scanned.get(agent)!==bound){retireLegacyPrompt(agent.session,turn,step,bound);scanned.set(agent,bound);}
     const prepared=historyPrepared.get(agent);historyPrepared.delete(agent);
-    if(prepared&&sameNativeScope(agent.id,prepared.scope)) {
+    if(!host.native.measureOff.has('slim')&&prepared&&sameNativeScope(agent.id,prepared.scope)) {
       const meter=(ctx as unknown as {get(name:string):unknown}).get('tokenMeter') as {estimateMessage(message:import('@deepseek-ai/dsh-llm').Message):number}|undefined;
       if(meter)applyLifeHistory(agent,prepared.changes,meter);
     }
-    retireDynamicContext(agent,turn,step);
-    recall.request(agent.session,turn,step,bound && !!host.native.memoryFor(agent.id));
+    if(!host.native.measureOff.has('retire'))retireDynamicContext(agent,turn,step);
+    recall.request(agent.session,turn,step,bound && !!host.native.memoryFor(agent.id),host.native.measureOff.has('recall'));
     return next();
   };
   ctx.on('agent/request',onRequest);
@@ -292,12 +292,12 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
       if(payload.signal.aborted || !currentTurn(payload.agent.id,saved!))return {kind:'reject'};
       if(first) {
         if(checkMemory)try{checkMemory();}catch(error){
-          text='';host.native.memory?.clear(payload.agent.id);host.native.memory?.unavailable(error);
+          text='';checkMemory=undefined;host.native.memory?.clear(payload.agent.id);host.native.memory?.unavailable(error);
         }
         // An empty replacement explicitly retires the prior recall after toggle or failure.
         recall.refresh(payload.agent.session,saved!.scope.storageId,true);
-        const message=recall.prepare(payload.agent.session,text);
-        decision={...decision,startsRequestSeries:true,messages:message?[message,...decision.messages]:decision.messages};
+        const message=recall.prepare(payload.agent.session,text,!!checkMemory);
+        decision={...decision,...(host.native.measureOff.has('series')?{}:{startsRequestSeries:true}),messages:message?[message,...decision.messages]:decision.messages};
       }
       entered=true;
       return decision;

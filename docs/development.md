@@ -125,6 +125,29 @@ pnpm run check:context-payload -- /absolute/events.jsonl.zstd --day YYYY-MM-DD -
 
 结果是按请求加权的文本字符数，不是计费 token 或实测缓存节省；重叠估计不能相加。
 
+<a id="measure-cost"></a>
+
+### 成本基线测量
+
+在恢复过依赖的源码目录运行。假模式使用已安装的 rc.5、真实适配器、回环 Mnemosyne 和假 OneBot。每遍独占系统临时目录下的 `her-world-cost-baseline-1b/run`，从空的工作区、HOME、DSH_HOME 和 DSH_AGENTS_HOME 开始。子进程只收到启动器明确传入的变量。候选包来自当前检出的 `pnpm pack`，基准包来自本地标签 `v0.8.0`。
+
+```sh
+pnpm run build
+node scripts/measure/lib/byte-compare.mjs
+pnpm run measure:diff
+```
+
+第一条测量命令分别在开关未设置和空值时对齐两包的全部 POST 字节。第二条运行六组，各遍输出到命令打印的 `.cache/measure/experiment-*/`。查看 `diff.json` 的 `adjacent` 定位相邻请求的首次中段改写，`byStep` 比较各组与基线的对应请求。`run.json` 的 `joined` 关联运行、逻辑步骤、尝试、会话、请求序号和账本行。每次 HTTP 的原始字节用 Base64 存在 `http.jsonl`。这些文件包含完整合成内容，由主人决定保留时间。
+
+付费仅由主人在自己的终端执行。先运行 `node scripts/measure/run-sequence.mjs --confined-fake` 可以单独检查隔离。每遍只放行父进程选定的捕获、Mnemosyne 和假 OneBot 三个回环端口。父进程先连通第四个合成监听端口，子进程必须收到系统拒绝；检查结果在各遍 `run.json` 的 `portProbe`。正式运行时在主人终端设置 `DEEPSEEK_API_KEY`，执行 `pnpm run measure:paid`，输入账本二期隔离验收的实际花费。代理在同一候选包通过六组隔离假跑后读取 Key，隔离宿主只收到本遍令牌。
+
+`paid.json` 列出各组有效样本的均值、极差、与基线的差值，以及含失败尝试的已知支出和无法计价的次数。第 1 轮基线最多尝试两次。首个有效遍生成 `coherence.md` 的 10 道评分题。该遍实际开销乘 12 后与剩余额度比较，此前失败和历次已结算的费用均已扣除。两次都无效时，结果目录保留两次记录，实验结束。QQ 首段延迟计到假 OneBot 收到第一段，评分答案等对应批次全部发送并取得回执后收集。代理首文本延迟计到首个文本块，计价按请求的实际开始时间。授权与试跑口径见源码检出的 `docs/decisions.md`「成本基线 1b 拍板」。
+
+同一用户的工作树共用 `~/.cache/her-world/cost-baseline-1b/paid-budget.json`。付费和核对沿用同一把用户锁 `/tmp/her-world-1b-paid-<uid>.lock`。遇到额度暂停时按以下两步处理。
+
+1. 运行 `pnpm run measure:reconcile`，查看暂停原因、未结预留的请求和金额。若提示锁已存在，查看锁内 PID，确认付费与核对进程都已退出后，只删除提示中的锁文件，再运行核对命令。
+2. 对照账单，输入这些项目中尚未计入已花的实际合计，无新增费用填 `0`。命令将该金额加到累计已花，同时清空预留和暂停原因。核对完成后可重新运行付费命令，继续受同一累计上限约束。
+
 ## 运行时与数据边界
 
 DSH 拥有聊天和调度。各模块拥有自己的数据并暴露显式接口，呈现端和读取器不新建助手运行时，不独立写 Memory。当前状态使用原生必需的尾部快照和 surface 替换；原始事件、对话、互动回执和阅读文本仍保留。历史维护在原生空闲时准备，在下一次真实请求中应用，不另调模型。Memory、压缩、回顾和来源撤回保持现有拥有者。设置和存储细节见 [设置](settings.md) 与 [可搬迁存储](portability.md)。
