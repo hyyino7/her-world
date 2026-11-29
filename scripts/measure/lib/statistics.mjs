@@ -8,13 +8,14 @@ export function metrics(run) {
   const sums = total(), dispatched = run.posts.filter(p=>p.forwarded), unknown = dispatched.filter(p=>p.yuan == null);
   // HTTP is the billing grain. The ledger prices its stream only once even if
   // transport recovered within that stream. Price every forwarded attempt here.
-  for (const p of dispatched) {
+  const metered = dispatched.filter(p=>!(p.status !== 200 && p.yuan === 0 && !p.complete));
+  for (const p of metered) {
     const u = p.usage;
     add(sums,measure({started_at:p.startedAt,provider:p.route,model:p.model,
       input_miss:u.input_tokens ?? null,output:u.output_tokens ?? null,
       cache_read:u.cache_read_input_tokens ?? null,cache_write:u.cache_creation_input_tokens ?? null}));
   }
-  const hasUsage = !sums.missingUsage && dispatched.every(p=>p.usage.output_tokens != null);
+  const hasUsage = !sums.missingUsage && metered.every(p=>p.usage.output_tokens != null);
   const elapsed = dispatched.filter(p=>p.firstTextAt != null).map(p=>p.firstTextAt-p.startedAt);
   const lifeRows = new Set((run.ledger ?? []).filter(r=>r.entry==='life' && !r.purpose).map(r=>r.rowid));
   const tools = run.streams.filter(s=>lifeRows.has(s.ledgerRow));
@@ -22,7 +23,7 @@ export function metrics(run) {
   return {totalInput:hasUsage && !sums.missingRead && !sums.missingWrite ? sums.input+sums.read+sums.write : null,
     miss:hasUsage ? sums.input : null, cacheRead:hasUsage && !sums.missingRead ? sums.read : null,
     cacheWrite:hasUsage && !sums.missingWrite ? sums.write : null, output:hasUsage ? sums.output : null,
-    calls:sums.calls, streams:run.streams.length, yuan:unknown.length ? null : sums.yuan,
+    calls:dispatched.length, streams:run.streams.length, yuan:unknown.length ? null : sums.yuan,
     denials:run.evidence.denials, lifeSteps, declaredLifeTools:tools.map(s=>s.tools),
     proxyFirstMs:mean(elapsed), qqFirstMs:mean(run.answers.map(a=>a.firstQQ)),
     knownYuan:dispatched.reduce((n,p)=>n+(p.yuan ?? 0),0), unknownAttempts:unknown.length,

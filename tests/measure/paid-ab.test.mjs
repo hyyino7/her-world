@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
+import {setTimeout as delay} from 'node:timers/promises';
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {captureServer,scriptedSSE} from '../../scripts/measure/capture-server.mjs';
@@ -28,8 +30,8 @@ async function setup(t,cap,handler) {
   const server=await captureServer({file,proxy:{testURL:'http://127.0.0.1:'+upstream.address().port+'/v1/messages',key,budget:guard}});
   t.after(server.close);
   let n=0;
-  async function post(body={model:'deepseek-flash',max_tokens:100,messages:[]}) {
-    const trace={run:'r',step:'s',attempt:1,session:'h',request:++n,httpAttempt:1};
+  async function post(body={model:'deepseek-flash',max_tokens:100,messages:[]}, step='s') {
+    const trace={run:'r',step,attempt:1,session:'h',request:++n,httpAttempt:1};
     const res=await fetch(server.baseURL+'/v1/messages',{method:'POST',headers:{'x-api-key':server.token,
       'anthropic-version':'2023-06-01','anthropic-beta':'synthetic-beta','x-measure-trace':Buffer.from(JSON.stringify(trace)).toString('base64url')},
     body:JSON.stringify(body)});
@@ -53,21 +55,105 @@ test('本机假上游收到替换后的令牌，第二条在途请求不会穿�
   for (const path of [f.file,f.journal]) for (const secret of [f.key,f.server.token]) assert.ok(!readFileSync(path,'utf8').includes(secret));
   assert.equal(f.guard.stopped,'cap');
 });
-test('上游重定向或没有完整用量时保留预留并暂停后续放行',async t=>{
-  for (const mode of ['redirect','missing','missing-cache-write']) {
+test('200 流不完整或缺少有效用量时保留预留并暂停后续放行',async t=>{
+  for (const mode of ['incomplete','missing','missing-cache-write','no-final-output','invalid-final-output']) {
     const f=await setup(t,10,res=>{
-      if (mode==='redirect') {res.writeHead(307,{location:'/another'}); res.end();return;}
       res.writeHead(200,{'content-type':'text/event-stream'});
-      const events = mode === 'missing-cache-write'
-        ? scriptedSSE({text:'SYNTHETIC_ok'},'deepseek-flash').replace(',"cache_creation_input_tokens":0','')
-        : 'data: {"type":"message_start","message":{}}\n\ndata: {"type":"message_stop"}\n\n';
+      const full = scriptedSSE({text:'SYNTHETIC_ok'},'deepseek-flash');
+      const events = {
+        incomplete:full.split('event: message_stop')[0],
+        missing:'data: {"type":"message_stop"}\n\n',
+        'missing-cache-write':full.replace(',"cache_creation_input_tokens":0',''),
+        'no-final-output':full.replace('"output_tokens":7',''),
+        'invalid-final-output':full.replace('"output_tokens":7','"output_tokens":-1'),
+      }[mode];
       res.end(events);
     });
     await f.post(); await f.post();
     assert.equal(f.receipts.length,1);
     assert.equal(f.guard.stopped,'unknown-usage');
-    assert.throws(()=>budget(f.journal,10),/待核对/);
+    assert.equal(Object.keys(JSON.parse(readFileSync(f.journal)).holds).length,1);
+    assert.throws(()=>budget(f.journal,10),/核对/);
   }
+});
+test('上游 200 已开始转发后断流，保留该笔预留等待账单',async t=>{
+  const f=await setup(t,10,async res=>{
+    res.writeHead(200,{'content-type':'text/event-stream'});
+    res.write(scriptedSSE({text:'SYNTHETIC_partial'},'deepseek-flash').split('event: message_delta')[0]);
+    await delay(10);
+    res.destroy();
+  });
+  assert.equal(await f.post(),200);
+  assert.equal(f.server.posts[0].complete,false);
+  assert.equal(f.guard.stopped,'unknown-usage');
+  assert.equal(Object.keys(JSON.parse(readFileSync(f.journal)).holds).length,1);
+});
+
+test('429 原样返回，重试成功只计成功一次，连续错误按逻辑步计数',async t=>{
+  const codes=[429,200,503,429,503,502];
+  const f=await setup(t,50,res=>{
+    const code=codes.shift();
+    if (code===200) return reply(res);
+    res.writeHead(code);res.end();
+  });
+  for (const [step,code] of [['s',429],['s',200],['s',503],['other',429],['s',503],['s',502]]) {
+    assert.equal(f.guard.stopped,null);
+    assert.equal(await f.post(undefined,step),code);
+  }
+  assert.match(f.guard.stopped,/non-200/);
+  assert.equal(await f.post(),502);
+  assert.equal(f.receipts.length,6);
+  assert.deepEqual(f.server.posts.slice(0,6).map(p=>p.status),[429,200,503,429,503,502]);
+  assert.ok(f.guard.spent>0);
+  assert.equal(f.guard.spent,f.server.posts[1].yuan);
+  const cost=metrics({posts:f.server.posts,streams:[],answers:[],evidence:{denials:0}});
+  assert.deepEqual([cost.calls,cost.totalInput,cost.output,cost.yuan,cost.unknownAttempts],[6,19,7,f.guard.spent,0]);
+  assert.deepEqual(JSON.parse(readFileSync(f.journal)).holds,{});
+});
+test('401 和重定向立即暂停，账本释放预留，上游没有再次收到请求',async t=>{
+  for (const code of [401,307]) {
+    const f=await setup(t,10,res=>{res.writeHead(code,{location:'/another'});res.end();});
+    assert.equal(await f.post(),code);
+    assert.match(f.guard.stopped,new RegExp(String(code)));
+    assert.equal(await f.post(),502);
+    assert.equal(f.receipts.length,1);
+    assert.equal(f.server.posts[0].yuan,0);
+    assert.deepEqual(JSON.parse(readFileSync(f.journal)).holds,{});
+  }
+});
+
+test('主人从另一工作目录运行核对命令，实际账单只补记一次，残锁给出处理方法',async t=>{
+  const home=directory(t), cwd=directory(t);
+  const file=join(home,'.cache/her-world/cost-baseline-1b/paid-budget.json');
+  const lockFile=join(home,'paid.lock');
+  const cli=new URL('../../scripts/measure/paid-ab.mjs',import.meta.url);
+  const entry='import {runPaidCommand} from '+JSON.stringify(cli.href)+'; await runPaidCommand(process.argv.slice(1),'+
+    JSON.stringify({lockFile})+')';
+  const command=input=>spawnSync(process.execPath,['--input-type=module','-e',entry,'--','--reconcile'],
+    {env:{HOME:home,PATH:'/usr/bin:/bin'},cwd,input,encoding:'utf8'});
+  // 打开命令创建共享目录。没有挂账时直接退出。
+  assert.equal(command('').status,0);
+  const guard=budget(file,50), record={run:'r',step:'remember',attempt:1,session:'h',request:1,httpAttempt:1,usage:{}};
+  const settled=guard.reserve({model:'deepseek-flash',max_tokens:42},record);
+  guard.settle(settled,{...record,complete:true,status:200,startedAt:Date.now(),usage:{input_tokens:17,output_tokens:7,cache_read_input_tokens:2,cache_creation_input_tokens:0}});
+  const spent=guard.spent;
+  guard.settle(guard.reserve({model:'deepseek-flash',max_tokens:42},record),record);
+  const release=paidLock(lockFile);
+  try {assert.match(command('1\n').stderr,/锁.*进程.*确认.*删除/);} finally {release();}
+  for (const value of ['-1\n','\n']) {
+    assert.notEqual(command(value).status,0);
+    assert.equal(JSON.parse(readFileSync(file)).stopped,'unknown-usage');
+  }
+  const result=command('1.25\n');
+  assert.equal(result.status,0,result.stderr);
+  assert.match(result.stdout,/unknown-usage/);assert.match(result.stdout,/remember/);
+  assert.equal(budget(file,50).spent,spent+1.25);
+  assert.equal(command('1.25\n').status,0);
+  assert.equal(budget(file,50).spent,spent+1.25);
+  const next=budget(file,50);
+  next.settle(next.reserve({model:'deepseek-flash',max_tokens:42},record),record);
+  assert.equal(command('0\n').status,0);
+  assert.equal(budget(file,50).spent,spent+1.25);
 });
 test('未知模型或输出上界不转发；锁、累计金额和试跑跨遍生效',async t=>{
   const f=await setup(t,10,reply);

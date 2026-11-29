@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {dirname,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createInterface} from 'node:readline/promises';
 import {offline} from './request-diff.mjs';
-import {cache,experiment} from './run-sequence.mjs';
-import {budget,hardCap,paidLock,withinPilot} from './lib/budget.mjs';
+import {experiment} from './run-sequence.mjs';
+import {budget,hardCap,paidBudgetFile,paidLock,paidLockFile,reconcileBudget,withinPilot} from './lib/budget.mjs';
 import {metrics,order,summarize} from './lib/statistics.mjs';
 
 export async function paidRuns(runner,proxy) {
@@ -34,19 +34,29 @@ export async function paidRuns(runner,proxy) {
   }
 }
 
-async function main() {
-  const args = process.argv.slice(2);
+async function phaseTwoCap(args) {
   let value;
   if (!args.length && process.stdin.isTTY) {
     const rl = createInterface({input:process.stdin,output:process.stdout});
     try {value=await rl.question('账本二期隔离验收的实际花费（元） ');} finally {rl.close();}
   } else if (args.length === 2 && args[0] === '--phase2-yuan') value = args[1];
   assert.ok(typeof value==='string' && /^\d+(?:\.\d+)?$/.test(value),'请通过 --phase2-yuan 提供账本二期实际金额');
-  const cap = hardCap(Number(value));
-  mkdirSync(cache,{recursive:true,mode:0o700});
-  const release = paidLock(join('/tmp','her-world-1b-paid-'+process.getuid()+'.lock'));
+  return hardCap(Number(value));
+}
+
+export async function runPaidCommand(argv,{file=paidBudgetFile,lockFile=paidLockFile}={}) {
+  const args = argv[0]==='--' ? argv.slice(1) : argv;
+  const reconcile = args.length===1 && args[0]==='--reconcile';
+  const cap = reconcile ? undefined : await phaseTwoCap(args);
+  mkdirSync(dirname(file),{recursive:true,mode:0o700});
+  const release = paidLock(lockFile);
   try {
-    const guard = budget(join(cache,'paid-budget.json'),cap);
+    if (reconcile) {
+      const rl = createInterface({input:process.stdin,output:process.stdout});
+      try {await reconcileBudget(file,prompt=>rl.question(prompt),console.log);} finally {rl.close();}
+      return;
+    }
+    const guard = budget(file,cap);
     await experiment(async runner=>{
       await offline(runner);
       const key = process.env.DEEPSEEK_API_KEY;
@@ -55,4 +65,4 @@ async function main() {
     },{confine:true});
   } finally {release();}
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await runPaidCommand(process.argv.slice(2));

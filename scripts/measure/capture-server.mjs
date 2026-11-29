@@ -5,7 +5,7 @@ import {randomBytes} from 'node:crypto';
 import {appendFileSync} from 'node:fs';
 
 const endpoint = 'https://api.deepseek.com/anthropic/v1/messages';
-const usageFields = ['input_tokens','output_tokens','cache_read_input_tokens','cache_creation_input_tokens'];
+const usageFields = ['input_tokens','cache_read_input_tokens','cache_creation_input_tokens'];
 const frame = (type, data = {}) => 'event: ' + type + '\ndata: ' + JSON.stringify({type, ...data}) + '\n\n';
 
 export function scriptedSSE(reply, model) {
@@ -32,6 +32,11 @@ async function relay(source, response, record) {
     if (e.type === 'content_block_start' && e.content_block?.type === 'text') record.firstTextAt ??= Date.now();
     const usage = e.type === 'message_start' ? e.message?.usage : e.type === 'message_delta' ? e.usage : undefined;
     for (const key of usageFields) if (usage && Number.isSafeInteger(usage[key]) && usage[key] >= 0) record.usage[key] = usage[key];
+    if (e.type === 'message_delta') {
+      const output = e.usage?.output_tokens;
+      if (Number.isSafeInteger(output) && output>=0) record.usage.output_tokens = output;
+      else delete record.usage.output_tokens;
+    }
     if (e.type === 'message_stop') stopped = true;
   }
   for await (const chunk of source) {
@@ -83,8 +88,10 @@ export async function captureServer({file, reply, proxy, intervalMs = 0, onPost 
           signal:AbortSignal.timeout(300_000)});
         record.status = upstream.status;
         if (upstream.status !== 200) {
+          record.complete = false;
+          res.writeHead(upstream.status);
           await upstream.body?.cancel();
-          throw Error('upstream-status');
+          return;
         }
         source = upstream.body;
       } else {
@@ -100,9 +107,9 @@ export async function captureServer({file, reply, proxy, intervalMs = 0, onPost 
     } finally {
       try {
         if (record) {
-          record.status ??= res.statusCode;
           record.endedAt = Date.now();
           if (ticket) proxy.budget.settle(ticket, record);
+          record.status ??= res.statusCode;
           posts.push(record);
           if (file) appendFileSync(file, JSON.stringify(record) + '\n', {mode:0o600});
           onPost(record);

@@ -141,7 +141,12 @@ pnpm run measure:diff
 
 付费仅由主人在自己的终端执行。可先单独运行 `node scripts/measure/run-sequence.mjs --confined-fake` 验证付费子进程使用的 macOS 文件和网络限制，该命令全程使用假服务。正式运行前准备官方路由的环境变量 `DEEPSEEK_API_KEY`，运行 `pnpm run measure:paid`，在提示处填账本二期隔离验收的实际花费。代理在同一份候选包跑完六组假模式后才读取 Key，仅把它放进发往固定上游的请求头。隔离宿主拿到每遍的本机令牌。
 
-`paid.json` 同时列出有效样本的均值、极差、与基线的差值，以及含失败遍的已知支出和无法计价的次数。`coherence.md` 只给基线首遍的 10 个回答评分。QQ 首段延迟从发送主人消息计到假 OneBot 收到首段，代理首文本延迟从请求放行计到首个文本块。价格按代理的实际开始时间计算。再次运行沿用同一源码目录的 `paid-budget.json`。若异常退出留下进程锁或未结预留，先按原结果与账单核对，避免重复支出。[授权与试跑口径](decisions.md#cost-baseline-decisions)
+`paid.json` 同时列出有效样本的均值、极差、与基线的差值，以及含失败遍的已知支出和无法计价的次数。`coherence.md` 只给基线首遍的 10 个回答评分。QQ 首段延迟从发送主人消息计到假 OneBot 收到首段，代理首文本延迟从请求放行计到首个文本块。价格按代理的实际开始时间计算。[授权与试跑口径](decisions.md#cost-baseline-decisions)
+
+同一用户的工作树共用 `~/.cache/her-world/cost-baseline-1b/paid-budget.json`。付费和核对沿用同一把用户锁 `/tmp/her-world-1b-paid-<uid>.lock`。遇到额度暂停时按以下两步处理。
+
+1. 运行 `pnpm run measure:reconcile`，查看暂停原因、未结预留的请求和金额。若提示锁已存在，查看锁内 PID，确认付费与核对进程都已退出后，只删除提示中的锁文件，再运行核对命令。
+2. 对照账单，输入这些项目中尚未计入已花的实际合计，无新增费用填 `0`。命令将该金额加到累计已花，同时清空预留和暂停原因。核对完成后可重新运行付费命令，继续受同一累计上限约束。
 
 ## 运行时与数据边界
 
