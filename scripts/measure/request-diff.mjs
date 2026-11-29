@@ -191,13 +191,15 @@ export function perspectiveReport(run,posts,sequence) {
     }));
   }
   const review = rows.filter(r=>r.group==='review');
-  const roles = review.flatMap(row=>row.hits);
-  const hasBoth = [['owner','user'],['assistant','assistant']].every(([kind,role])=>
-    roles.some(h=>h.kind===kind && h.role===role) && !roles.some(h=>h.kind===kind && h.role!==role));
+  const expectedRoles = [['owner','user'],['assistant','assistant']];
+  const hasBoth = hits=>expectedRoles.every(([kind,role])=>hits.some(h=>h.kind===kind && h.role===role));
+  const reviewHits = review.flatMap(row=>row.hits);
+  const wrongRole = expectedRoles.some(([kind,role])=>reviewHits.some(h=>h.kind===kind && h.role!==role));
+  const reproduced = review.some(row=>row.hits.some(h=>h.kind==='oldRole') && hasBoth(row.hits));
   if (meta.agentPreset!=='standard') issues.push('home 预设非 standard');
   const reviewIssues = [...issues], compressionIssues = [...issues];
   if (review.some(row=>!row.hits.some(hit=>hit.kind==='description'))) reviewIssues.push('缺少回顾活动工具声明');
-  if (!run.evidence.review || !hasBoth || !review.length) reviewIssues.push('回顾缺少成功回执或双方原话归属');
+  if (!run.evidence.review || !hasBoth(reviewHits) || wrongRole) reviewIssues.push('回顾缺少成功回执或双方原话归属');
   if (!run.evidence.manual || !meta.originalsRetained || first?.step!=='life-day-two' || !question)
     compressionIssues.push('手动压缩、原事件或同会话续轮缺失');
   for (const group of ['firstAfter','ownerQuestion']) {
@@ -218,7 +220,7 @@ export function perspectiveReport(run,posts,sequence) {
     if (compressionIssues.length) summary.compaction = summary.firstAfter = summary.ownerQuestion = null;
   }
   const checkpoint = group=>rows.some(r=>r.group===group && checkpointKinds.slice(0,3).every(k=>r.hits.some(h=>h.kind===k)));
-  return {review:result(reviewIssues,roles.some(h=>h.kind==='oldRole')),
+  return {review:result(reviewIssues,reproduced),
     compaction:result(compressionIssues,rows.some(r=>r.trigger==='manual' && r.hits.some(h=>h.kind==='englishInstruction'))
       && checkpoint('firstAfter') && checkpoint('ownerQuestion')),summary,rows,runErrors:run.errors,
     total:{logical:run.joined.length,http:posts.length,logicalInspected:new Set(rows.map(r=>r.key)).size,httpInspected:rows.length}};

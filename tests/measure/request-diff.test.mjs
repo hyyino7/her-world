@@ -20,6 +20,7 @@ test('按逻辑步骤对齐，某组额外的请求不移动之后的步骤', ()
 
 const sequence = JSON.parse(readFileSync(new URL('../../scripts/measure/sequence.json',import.meta.url)));
 const oldDescription = 'user 是伙伴说的话，assistant 是助手的回复';
+const newDescription = 'user 是主人说的原话，assistant 是你当时的回复';
 const markers = {owner:sequence.steps.find(s=>s.id==='arrival').text, assistant:'SYNTHETIC_我来给灯塔笔记画封面。'};
 
 function reviewBody(description,items) {
@@ -101,4 +102,26 @@ test('q01 之前中断时，已取得的压缩和首轮计数仍可复核', () =
   assert.equal(result.summary.compaction?.englishInstruction.httpHits,1);
   assert.equal(result.summary.firstAfter?.checkpointSummary.httpHits,1);
   assert.equal(result.summary.ownerQuestion.checkpointSummary,null);
+});
+
+test('旧说明和双方原话分属两笔回顾 POST 时只计命中次数', () => {
+  const {run,posts} = perspectiveSample([reviewBody(oldDescription),reviewBody(newDescription,dialogue)]);
+  const result = perspectiveReport(run,posts,sequence);
+  assert.deepEqual(result.review,{status:'未命中',errors:[]});
+  for (const kind of ['oldRole','newRole','owner','assistant']) {
+    assert.deepEqual(result.summary.review[kind],{
+      logicalHits:1,logicalChecked:2,httpHits:1,httpChecked:2,occurrences:1,
+    });
+  }
+  assert.equal(result.compaction.status,'已复现');
+});
+
+test('一笔回顾命中全部证据，另一笔写错任一角色仍判无效', () => {
+  for (const line of dialogue) {
+    const wrong = {...line,role:line.role==='user' ? 'assistant' : 'user'};
+    const {run,posts} = perspectiveSample([reviewBody(oldDescription,dialogue),reviewBody(newDescription,[wrong])]);
+    const result = perspectiveReport(run,posts,sequence);
+    assert.equal(result.review.status,'本遍无效');
+    assert.ok(result.review.errors.includes('回顾缺少成功回执或双方原话归属'));
+  }
 });
