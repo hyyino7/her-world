@@ -837,7 +837,7 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 | 内置模式 | `standard`（标准）和 `cordis`（创造），出厂人设都以 coding agent 开头 | `dsh-web-app` 的 `presets/standard.patch.yml:8-32`、`presets/cordis.patch.yml:5-17` | 背景二第 1 条 |
 | 系统提示词 | 固定开场白是 `harness:identity` 段，可以在预设作用域里用同名空段遮蔽；`dsh-persona` 的 `prefix` 用来换人设；`complete: true` 会把其他段一起挡掉，不用它 | `DSH:dsh-system-prompt/src/index.ts:289-301,456-462`、`DSH:dsh-persona` | 去掉编程身份 |
 | 工具 | 自定义工具、允许名单、按步骤开关、拦截 | `DSH:dsh-tools` | 工具清单保持固定 |
-| 压缩 | 继承 `BasicCompactionEngine` 只能改 `summarize()`，可以不调模型、直接返回现成文字。`compactNow` 在空闲时自己选范围，保留预算为 0；`compactRegion` 可以指定起止，但要求有一个正在进行的轮次。基础实现会在正文外加一段英文前导。压缩的提供方和使用方要在同一个隔离组里 | `DSH:dsh-compaction-basic/src/index.ts:270-278,380-434`、`DSH:dsh-agent-preset-registry/README.zh.md:56-60` | 伙伴压缩 |
+| 压缩 | 继承 `BasicCompactionEngine` 只能改 `summarize()`，可以不调模型、直接返回现成文字。`compactNow` 在空闲时自己选范围，保留预算为 0；`compactRegion` 可以指定起止，但要求有一个正在进行的轮次。宿主负责选区、裁剪、替换、取消和检查点的英文前导。「当面」「生活」各在自己的隔离组挂载伙伴引擎、压缩命令和裁剪器 | `DSH:dsh-compaction-basic/src/index.ts:270-278,380-434`、`DSH:dsh-agent-preset-registry/README.zh.md:56-60` | 伙伴压缩 |
 | 收件箱和钩子 | `followup`、`steer`、`inject`、`agent/pre-step`、`agent/turn-stopping`；`cancel()` 默认会清空待处理的输入 | `DSH:dsh-agent` 第 58、80、208 行 | 注意力 |
 | 会话日志 | 只追加；插件记录只给 DSH 自己的实验包用 | `DSH:dsh-session` | 状态存在 Her World 自己那边 |
 
@@ -846,7 +846,7 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 已证实的问题：
 
 1. 「当面」「生活」使用中文伙伴身份。升级期间尚有在途事务的旧 home 暂用原预设，交接条件见[伙伴资格](#individual-presets)。
-2. **原生摘要用的是编程模板。** 批处理默认在满 10 轮或闲置 10 分钟时触发，另外还有最小间隔、重试、空闲和回顾请求等条件（`src/core/companion-settings.ts:26-41`、`src/memory/batch.ts:93-108`）。它调用当前预设的压缩（`src/memory/batch.ts:34-52`），用的是 `compaction-basic` 的英文编程模板；来源校验通过后，摘要就进记忆库（`src/memory/batch.ts:79-84`）。
+2. **摘要的来源和口吻。** 0.10.0 的伙伴预设使用宿主英文编程模板。本分支的伙伴引擎请求中文第一人称，并要求逐句区分主人、伙伴和其他说话人。旧摘要的读取规则和后台整理的事务边界见[伙伴压缩](#companion-compaction)。
 3. **缺少「理解」这一层。** 规则合并只是截取对话观察的前 400 字（其他分支最多 500 字）（`vendor/mnemosyne/service/src/cognitive_memory/cognition/consolidate.py:70-101`）。有证据的用户事实只能靠她主动调工具写入；Body、Economy 已经能用程序登记实际发生的事（`src/core/native/conversation.ts:214-229,413-415`）。没有人物、约定，也没有按事件做的提炼。
 4. **日记和自述在记忆体系之外。** 它们归 Core 记录库管（`src/core/companion-writing.ts:32`、`arch/storage.json:45-46`），由原生文件工具写入。回顾通过 Memory 读原话（`src/living/plan/review.ts:25-35`），记录搜索同时搜对话和日记（`src/core/records.ts:133-143`），但日记里的经历不会成为记忆条目，事实也不会进日记。
 5. **自述被当成长期记忆在用。** records 段让她「按需阅读和更新」（`src/core/companion-foundation.ts:191-195`）；回顾提示词第 6 行在有长期变化时改自述（`locale/life/review-alarm.md:6`）。注入时截到 5000 字（`vendor/dsh-world/lib/self.js:3-24`），Console 保存上限是 64 KiB（`src/core/records.ts:79-90`）。
@@ -863,7 +863,7 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 | 预设 | 使用入口 | 请求与工具 |
 | --- | --- | --- |
 | `chatpet-companion-face`（当面） | 绑定工作区内的原生对话、Room 私聊和电视、Desktop | 中文伙伴身份、时间上下文、原生 `read/write/edit` 与拥有者登记的工具。Life 运行时可当面设、查、取消闹钟。电视只接受当前画面，禁止执行工具。 |
-| `chatpet-companion-life`（生活） | 已提交的当前 home，供 Life、回顾和渠道主人私聊复用 | 使用相同的伙伴预设基础能力。Life 按前台、后台和回顾来源进一步授权，两份预设都使用宿主的基础压缩组。 |
+| `chatpet-companion-life`（生活） | 已提交的当前 home，供 Life、回顾和渠道主人私聊复用 | 使用相同的伙伴预设基础能力。Life 按前台、后台和回顾来源进一步授权，两份预设各自提供中文伙伴压缩服务。 |
 | `chatpet-channel-guest`（外部聊天） | 已认证渠道来客的隔离会话 | 公开角色卡、共享记忆召回与原有来客授权。 |
 
 Core 通过 `sessionStatus` 核对绑定、成员、父会话和当前预设。宿主对空白会话执行 `select` 后，实时读取投影。冷日志依最后一次 `agent-preset/selected` 还原。工作区外误选、子代理继承、非 home 选「生活」，首步都会在模型请求前停止并提示切回标准预设。
@@ -946,13 +946,21 @@ Life 和 Channels 经 `companionPorts` 各自确认旧 home 的生活事务及 Q
 
 「前缀一天最多换一次」是 Her World 自己的策略，有三个例外：主人改设定立即生效；撤回和换绑定立即清理；主人在 Console 改自述立即生效。
 
-**伙伴压缩：先落盘，再压缩。**
+<a id="companion-compaction"></a>
+
+**伙伴压缩。** 「当面」「生活」分别挂载 `CompanionCompactionEngine`。它只重写 `BasicCompactionEngine.summarize()`。系统头、工具、模型路由和宿主检查点前导沿用原会话。后台整理从 `agentPresets.serviceFor` 取得本会话的引擎。出厂 guest 没有引擎，旧积压行清零一次。已经提交的摘要可以在引擎缺席时恢复入库。
+
+Core 在生成摘要时，根据本会话最新一个未结束的 `compaction/start` 登记[模板凭证](#4-状态拥有者表)。Memory 恢复待办和日志时，只接受有同一事务的替换、且成功结束的摘要。写入 Bank 前，用摘要事件的 `compactionId` 和会话 ID 查凭证，核对正文摘要值，匹配才传可选的 `template: companion-1`。同一会话两次压出相同正文，各自核验。Bank 仍按会话和摘要序号幂等写入。
+
+相关性回想、最近记录、上下文和 Console 档案搜索只选当前模板的 `pet_summary`。旧摘要保留，已知 ID 且来源仍有效时可以精读。已收录的原话和晚间回顾有各自的读取路径。手动压缩、步前压力、溢出、换模型和空闲整理共用伙伴模板；回顾触发的提前整理只在运行中的生活 home 生效。
+
+**第二批的落盘替换。**
 
 - 压缩前先冻结会话的事件区间和来源版本，提炼成功后才提交。替换之前，复核有效历史和撤回资格。同一个区间被多个触发同时要求压缩时，复用同一份结果。
 - 生活会话在回顾写完日记后替换，复用回顾后压缩的开关和请求（`src/living/plan/plugin.ts:271-275`）。
 - 当面会话和 guest 会话闲置以后，在下一个轮次开始时用 `compactRegion` 精确保留最近 K 轮。
 - 压力兜底：先提炼，再替换。如果后台模型不可用、材料还没准备好，或者替换后还是太长，就退回 DSH 原生的溢出恢复，但改用中文模板。
-- 基础实现的英文前导如果去不掉，就自己写压缩引擎，实现三个操作，不再继承基础类。
+- 英文前导由宿主写入；第二批另行验收落盘替换接口。
 
 ### 10.6 特殊情况
 
