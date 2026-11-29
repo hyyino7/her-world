@@ -117,7 +117,7 @@
 7. `pnpm run build` 修前、修后各通过一次。验收第 2 条的三个测试文件通过 33、失败 0。`pnpm run test:behavior-list` 索引自测 11/11，行为 181/181，新增四条各执行一次。
 8. rc.5 非受限默认组前后各 40 个逻辑请求、40 次 HTTP，目标各 7 笔。旧、新说明由 3/0 次变为 0/3 次。两遍均核实原话归属、两份英文指令及两笔续轮里的预置中文摘要。详见[产品结论](../product.md#persona-review-evidence)。
 9. `.cache/measure/` 下修前 `experiment-mfwudl`、修后 `experiment-J9tDZK` 保留 `perspective.json`、`001-baseline/run.json` 和 `http.jsonl`。合成抓包留在本机。
-10. 两次 `node scripts/measure/run-sequence.mjs --confined-perspective` 均因嵌套 `sandbox-exec` 返回 71 而无效。待 Claude 在沙箱外于仅含补丁 1 和已含补丁 4 的检出中先构建再运行同一命令，核对第四端口确被拒绝。
+10. 两次 `node scripts/measure/run-sequence.mjs --confined-perspective` 在 Codex 沙箱里均因嵌套 `sandbox-exec` 返回 71。Claude 在沙箱外于 `bf44349`（仅补丁 1）和 `d6347b4`（补丁 1–5）各构建并运行一次，均退出 0：`portProbe.denied=true`（EPERM），各 40 个逻辑请求和 40 次 HTTP；回顾旧说明 3/3→0/3、新说明 0/3→3/3，主人原话和伙伴回复归属两遍都对，英文压缩指令两遍各 2 次。结果在 `.cache/measure/experiment-csKHVK`（修前）和 `experiment-QGkOlB`（修后）。
 11. `docs/product.md` 记实测与待试用状态，`docs/architecture.md` 指向同一结论。五份补丁按顺序暂存，起点为 `49906dd`。合并门禁、正式 0.9.0、续用已有合成 home 的换包验收和主人试用待完成，日常错乱主因仍未知。
 
 ## 审查结论
