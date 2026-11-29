@@ -95,15 +95,15 @@ PR CI 和发布工作流各自执行全量检查（`.github/workflows/ci.yml:13�
 
 ### C4 插件降级往返
 
-在恢复过依赖的 macOS 源码检出中，先验证离线准备，再对带伙伴预设的候选提交运行两条基准线。第一条只做离线打包、临时 profile 实装、包内文件校验和合成样本准备。后两条需要在允许 `sandbox-exec`、Electron 和回环监听的终端运行。
+在恢复过依赖的 macOS 源码检出中，先验证离线准备，再对带伙伴预设的候选提交运行降级往返。第一条只做离线打包、临时 profile 实装、包内文件校验和合成样本准备。后两条需要在允许 `sandbox-exec`、Electron 和回环监听的终端运行。
 
 ```sh
 pnpm run check:downgrade --prepare-only
-pnpm run check:downgrade --baseline v0.9.0 --candidate HEAD
+pnpm run check:downgrade --baseline v0.10.0 --candidate HEAD
 pnpm run check:downgrade
 ```
 
-`--baseline` 可重复，默认取本地标签 `v0.6.0` 和 `v0.9.0`。`--candidate` 接受本地 git 引用或已冻结的 `.tgz`，默认 `HEAD`。git 输入按指定提交执行 `git archive` 和 `pnpm pack`。每条基准线独占一个临时 HOME、DSH_HOME 和工作区。包管理器通过本地 tgz 离线安装，Channels 的两个依赖取自已恢复的开发环境，宿主提供 DSH peers。默认宿主是 `/Applications/DeepSeek Harness.app`。运行另一份已安装的宿主时传 `--host "/绝对路径/DeepSeek Harness.app"`。每条命令只验证选中的宿主。发布只要求 rc.5 的报告；本机没有 rc.1 宿主，主人决定不跑 rc.1。
+`--baseline` 可重复，默认取本地标签 `v0.6.0`、`v0.9.0` 和 `v0.10.0`。其中 `v0.10.0` 已有两份伙伴预设，用于验证降级后能在原来的「生活」和「当面」会话续聊。`--candidate` 接受本地 git 引用或已冻结的 `.tgz`，默认 `HEAD`。git 输入按指定提交执行 `git archive` 和 `pnpm pack`。每条基准线独占一个临时 HOME、DSH_HOME 和工作区。包管理器通过本地 tgz 离线安装，Channels 的两个依赖取自已恢复的开发环境，宿主提供 DSH peers。默认宿主是 `/Applications/DeepSeek Harness.app`。运行另一份已安装的宿主时传 `--host "/绝对路径/DeepSeek Harness.app"`。每条命令只验证选中的宿主。发布只要求 rc.5 的报告；本机没有 rc.1 宿主，主人决定不跑 rc.1。
 
 rc.5 的原生附件库首次保存电视帧时会逐级打开父目录并执行 `fsync`，因此 C4 仅为合成 `DSH_HOME` 的每一级祖先目录节点增加 `literal` 只读权限，根目录 `/` 已由共用策略放行。
 
@@ -122,7 +122,7 @@ rc.5 的原生附件库首次保存电视帧时会逐级打开父目录并执行
 
 **发布前必做**：在本机对要发布的候选提交跑一次带 `--official-v060` 的完整 C4，`result.json` 的 `exitCode` 必须是 `0`，并把报告路径写进验收记录。发布工作流不跑 C4，也不检查这份回执。
 
-退出码 `0` 表示本次所选范围通过，`1` 表示检查或环境失败，`2` 表示宿主流程已跑完，仍有待候选版的检查或缺正式原包证据。选用未声明伙伴预设的旧候选包时，预设专属项记「待候选版」。带预设的候选包应在两条基准线上各得到四组 `seed`、`downgrade`、`reupgrade` 回执。每项的 `evidence` 列出所属冷启动步骤。若宿主缺少制造合成状态的接口，相关项标「未适用」，原因以 `FIXTURE_` 开头，退出 `2`。失败项保留原因码，其后无法实测的步骤标「未适用」。环境失败后按原因码在沙箱外重跑原命令。
+退出码 `0` 表示本次所选范围通过，`1` 表示检查或环境失败，`2` 表示宿主流程已跑完，仍有待候选版的检查或缺正式原包证据。选用未声明伙伴预设的旧候选包时，预设专属项记「待候选版」。带预设的候选包应在每条选中的基准线上得到四组 `seed`、`downgrade`、`reupgrade` 回执。每项的 `evidence` 列出所属冷启动步骤。若宿主缺少制造合成状态的接口，相关项标「未适用」，原因以 `FIXTURE_` 开头，退出 `2`。失败项保留原因码，其后无法实测的步骤标「未适用」。环境失败后按原因码在沙箱外重跑原命令。
 
 ## 可选原生检查
 
