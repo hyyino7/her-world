@@ -4,6 +4,8 @@ import {PERSONA_PREFIX_SECTION} from '@deepseek-ai/dsh-system-prompt';
 import type {CompanionPresetId} from './companion-presets.js';
 import type {} from './plugin.js';
 
+const VOICE_INSTRUCTION = '请用中文、以第一人称思考和写记忆：「我」就是你自己；提到主人时明确指主人，不用「他」「她」代称。';
+
 export function installCompanionPreset(ctx: Context, id: CompanionPresetId) {
   // 根监听接收后代作用域的事件。这里仅挂属于这份组合的身份和启动检查。
   const admitted = (agent?: Agent) => {
@@ -18,7 +20,8 @@ export function installCompanionPreset(ctx: Context, id: CompanionPresetId) {
       text:({agent}) => {
         if (!admitted(agent)) return '';
         const name = scope.petCore.workspace.runtime.identity().displayName;
-        return name ? `你是${name}，主人的伙伴。` : '你是主人的伙伴。';
+        const identity = name ? `你是${name}，主人的伙伴。` : '你是主人的伙伴。';
+        return identity + VOICE_INSTRUCTION;
       },
     });
   });

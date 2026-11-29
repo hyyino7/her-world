@@ -22,7 +22,30 @@ export async function capturePresetRequests(profile,state,{reference}) {
     const end=agent.session.snapshotEvents().filter(e=>e.type==='turn/end').at(-1);
     assert.equal(end?.data.reason.kind,'completed',JSON.stringify(end?.data.reason));
   }
-  await say(await create(other.id,'outside-standard','standard'),'outside');
+  async function compact(agent, label) {
+    const originalReply = state.reply;
+    const summary = 'SYNTHETIC_我和主人约好明天抄潮汐表。';
+    state.reply = ({purpose}) => ({text: purpose === 'compaction' ? summary : 'SYNTHETIC_收到'});
+    try {
+      state.step = {id: label+'-compact', attempt: 1};
+      const engine = ctx.agentPresets.serviceFor(agent, 'compaction');
+      const result = await engine.compactNow(agent, AbortSignal.timeout(60000));
+      assert.ok(result?.shadowedSeqs.length, '原生压缩没有替换历史');
+      assert.ok(await ctx.sessions.flush(agent.session));
+      const recorded = agent.session.eventAt(result.summarySeq);
+      assert.equal(recorded?.type, 'compaction/summary');
+      assert.equal(recorded.data.compactionId, result.compactionId);
+      assert.equal(recorded.data.summary[0].text, summary);
+    } finally {state.reply = originalReply;}
+  }
+  // 复用首轮合成回复作为可压缩区间，普通请求仍用同一条固定输入。
+  const history='SYNTHETIC_灯塔的合成潮汐笔记。'.repeat(96);
+  const originalReply=state.reply;
+  const outside = await create(other.id,'outside-standard','standard');
+  state.reply=()=>({text:history});
+  try {await say(outside,'outside');} finally {state.reply=originalReply;}
+  await compact(outside, 'outside');
+  await say(outside,'outside-continue');
   if(reference)return;
   const {face}=companionPresets, registry=ctx.agentPresets;
   // Dispose the owned handle, then let the native controller read the actual log.
@@ -63,11 +86,12 @@ export async function capturePresetRequests(profile,state,{reference}) {
     assert.equal(ctx.agentPresets.presetForSession(agent.session),id);
     assert.ok(ctx.agentPresets.serviceFor(agent,'compaction'));
     state.reply=({request})=>request===1 ? {id:'SYNTHETIC_write',name:'write',
-      input:{file_path:join(root,'SYNTHETIC_'+id+'.txt'),content:'SYNTHETIC_写入回执'}} : {text:'SYNTHETIC_完成'};
+      input:{file_path:join(root,'SYNTHETIC_'+id+'.txt'),content:'SYNTHETIC_写入回执'}} : {text:history};
     await say(agent,id);
     const events=agent.session.snapshotEvents();
     assert.ok(events.some(e=>e.type==='tool/result' && !e.data.message.isError && e.data.message.toolCallId==='SYNTHETIC_write'));
     assert.equal(readFileSync(join(root,'SYNTHETIC_'+id+'.txt'),'utf8'),'SYNTHETIC_写入回执');
+    await compact(agent, id);
   }
 
   state.step={id:'enable-life',attempt:1};

@@ -6,6 +6,8 @@ import {emptyHomeState} from '#feiyu-home';
 import {createGarden} from '#feiyu-garden';
 import {setTimeout as pause} from 'node:timers/promises';
 import {Context} from '@deepseek-ai/cordis';
+import {parse} from 'yaml';
+import {CompanionCompactionEngine} from '../../dist/src/core/companion-compaction.js';
 import {corePlugin,consolePlugin,behaviorPlugin,economyPlugin,lifePlugin,voicePlugin,channelsPlugin,memoryPlugin,roomPlugin,desktopPlugin,platformPlugin,emotionPlugin,guestPreset,resolveCompanionHome} from '../../dist/tests/behavior-list/entries.js';
 import {policyHost} from './policy-host.mjs';
 import {say} from '../../scripts/checks/lib/native-conversation-scenarios.mjs';
@@ -20,7 +22,7 @@ export async function until(check, label='边界操作完成', attempts=300) {
 
 // 假的仅为 DSH 服务、文件工具、模型响应；所有插件从 apply 入口安装。
 // 原生日志写入临时目录；重新启动插件时只恢复这些磁盘日志。
-export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=true,recognizer,memory=false,channels=false,search,policy=false,room=false,desktop=false,platform=false,emotion=false,console=false,intervals=false,timeouts=false,limits,configure,seedGarden,openHome=true}={}) {
+export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=true,recognizer,memory=false,channels=false,search,policy=false,room=false,desktop=false,platform=false,emotion=false,console=false,intervals=false,timeouts=false,limits,configure,compactNow=async()=>null,seedGarden,openHome=true}={}) {
   t.mock.timers.enable({apis:['Date',...(intervals?['setInterval']:[]),...(timeouts?['setTimeout']:[])],now:Date.parse(now)});
   const root=realpathSync(mkdtempSync(join(tmpdir(),'behavior-list-'))),repo=join(root,'workspace');mkdirSync(repo);
   const config={dataDir:join(root,'core'),companionId:'fish',scopeId:'owner',ownerActorId:'owner',displayName:'Fixture',character:'Synthetic companion'};
@@ -127,7 +129,20 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
         presetScopes.set(id,{key,carrier,handlers});
       }
     }
+    const declarations=parse(readFileSync(new URL('../../cordis.patch.yml',import.meta.url),'utf8'))[0].insert;
+    const engines=new Map(Object.values(companionPresets).map(({id})=>[
+      id,Object.assign(Object.create(CompanionCompactionEngine.prototype),{compactNow}),
+    ]));
     services.set('agentPresets',{
+      serviceFor(agent,name){
+        return name==='compaction' ? engines.get(recordedPreset(agent.session.header,agent.session.snapshotEvents())) : undefined;
+      },
+      inspectCompositions(scope){
+        const id=this.composedPreset(scope);
+        const plugins=declarations.find(row=>row.config?.id===id)?.config.plugins ?? [];
+        const modules=plugins.flatMap(row=>row.group?[row,...row.config]:[row]).map(row=>({moduleName:row.name}));
+        return [{id,modules,leakedServices:[]}];
+      },
       presetForSession:session=>recordedPreset(session.header,session.snapshotEvents()),
       composedPreset:scope=>{
         const agent=[...agents.values()].find(a=>a.ctx===scope);

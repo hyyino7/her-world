@@ -425,6 +425,26 @@ class ProviderConformance(unittest.TestCase):
         with self.assertRaises(ConflictError):
             self.port.read(self.scope, memory_id=summary["id"])
 
+    def test_summary_templates_scope_recall_and_preserve_unmarked_detail_and_idempotency(self):
+        source, _ = self.source("summary-source", "The owner remembers the violet lighthouse.")
+        args = dict(session_id="life", content="Violet lighthouse summary", sources=[source])
+        old = self.port.summary(self.scope, summary_seq=11, **args)
+        new = self.port.summary(self.scope, summary_seq=22, template="companion-1", **args)
+        self.assertNotIn("template", old["metadata"])
+        self.assertEqual(new["metadata"]["template"], "companion-1")
+        retry = self.port.summary(self.scope, summary_seq=11, template="companion-1", **args)
+        self.assertEqual(retry["id"], old["id"])
+        self.assertNotIn("template", retry["metadata"])
+        for recent in (True, False):
+            for lookup in (self.port.recall, self.port.context):
+                options = {"max_chars": 6000} if lookup == self.port.context else {}
+                rows = lookup(self.scope, query="violet lighthouse", include_recent=recent, **options)["records"]
+                ids = {row["memory"]["id"] for row in rows}
+                self.assertIn(new["id"], ids)
+                self.assertNotIn(old["id"], ids)
+        detail = self.port.read(self.scope, memory_id=old["id"])
+        self.assertEqual(detail["memory"]["content"], args["content"])
+
     def test_original_context_builder_only_packs_admitted_scope_and_keeps_budget_honest(self):
         self.ctx.service.propose_memory(MemoryProposeIn(type="semantic", content="PRIVATE foreign-only secret"))
         empty = self.port.context(self.scope, query="foreign-only", max_chars=2000)

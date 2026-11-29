@@ -25,11 +25,16 @@ export async function matchingInputs(p, matches) {
 }
 
 export async function checkMissing(p, newSessions, check) {
-  for (const {id, preset, replies} of newSessions) {
+  for (const {id, preset, replies, checkpoint} of newSessions) {
     await check('raw-log.' + id, async () => {
       const raw = await rawLog(p, id);
       assert.equal(raw.preset, preset);
       for (const answer of replies) assert.ok(hasReply(raw.events, answer));
+      if (checkpoint) {
+        const event = raw.events.find(e => e.seq === checkpoint.seq);
+        assert.equal(event?.type, 'compaction/summary');
+        assert.deepEqual(event.data.summary.map(part => part.text), [checkpoint.text]);
+      }
     });
     await check('cold-resume.' + id, async () => {
       assert.ok(!p.ctx.agents.get(id), 'expected-cold-agent');
@@ -69,10 +74,10 @@ export async function turn(p, label, agent, submit) {
   assert.ok(p.streams.slice(first).some(s => s.ended && s.session === agent.id && s.httpAttempt > 0));
   return agent.id;
 }
-export async function talk(p, label, agent) {
+export async function talk(p, label, agent, input = 'SYNTHETIC_C4_INPUT_' + label) {
   const {createUserMessage} = await p.load('dsh-llm');
   return turn(p, label, agent, () => agent.followup(createUserMessage({source:{kind:'user'},
-    content:[{type:'text', text:'SYNTHETIC_C4_INPUT_' + label}]})));
+    content:[{type:'text', text:input}]})));
 }
 export async function entries(p, phase, expected, check) {
   const ids = {}, ws = p.workspace.id, ctx = p.ctx;
@@ -116,22 +121,23 @@ export async function entries(p, phase, expected, check) {
 export async function discover(p, state, ids) {
   const newIds = p.sessionIds().filter(id => !state.baselineList.includes(id));
   const added = p.presets.filter(id => !state.baselinePresets.includes(id));
+  const expected = ['chatpet-companion-life', 'chatpet-companion-face'];
   if (!added.length) {
     assert.deepEqual(ids, state.old);
     assert.deepEqual(newIds, []);
-    return [];
+    if (expected.every(id => !p.presets.includes(id))) return [];
+    assert.ok(expected.every(id => state.baselinePresets.includes(id) && p.presets.includes(id)), 'SHARED_PRESET_MISMATCH');
+  } else {
+    assert.deepEqual(new Set(added), new Set(expected), 'partial-companion-preset-roster');
+    assert.deepEqual(new Set(newIds), new Set(Object.values(ids)));
   }
-  assert.equal(added.length, 2, 'partial-companion-preset-roster');
-  assert.deepEqual(new Set(newIds), new Set(Object.values(ids)));
   const records = [];
-  for (const id of newIds) {
+  for (const id of new Set(Object.values(ids))) {
     const {preset, events} = await rawLog(p, id);
     const replies = Object.keys(ids).filter(key => ids[key] === id).map(key => reply + '_candidate_' + key);
-    assert.ok(added.includes(preset) && replies.every(text => hasReply(events, text)));
+    assert.equal(preset, id === ids.home ? 'chatpet-companion-life' : 'chatpet-companion-face');
+    assert.ok(replies.every(text => hasReply(events, text)));
     records.push({id, preset, replies});
   }
-  const presetFor = id => records.find(r => r.id === id).preset;
-  assert.notEqual(presetFor(ids.home), presetFor(ids.room));
-  assert.equal(presetFor(ids.room), presetFor(ids.desktop));
   return records;
 }

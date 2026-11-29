@@ -1,4 +1,5 @@
 import type {Agent} from '@deepseek-ai/dsh-agent';
+import {CompanionCompactionEngine} from './companion-compaction.js';
 import {installCompanionPreset} from './companion-preset.js';
 import {companionPresetIds, type CompanionPresetId, recordedPreset} from './companion-presets.js';
 import { installNativeTranscripts } from './native/transcripts.js';
@@ -10,7 +11,7 @@ import { registerAlbumTools } from './album-tools.js';
 
 export const name = '00-Core';
 export const inject = ['agents', 'agentLoop', 'sessions', 'sessionPersistence', 'systemPrompt', 'tools'];
-export type Config = CoreConfig | {companionPreset: CompanionPresetId};
+export type Config = CoreConfig | {companionPreset: CompanionPresetId} | {companionCompaction: true};
 declare module '@deepseek-ai/cordis' {
   interface Context { petCore: PetCoreHost; petWorld: PetWorld }
   interface Events {
@@ -19,6 +20,10 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 export async function apply(ctx: Context, config: Config): Promise<void> {
+  if ('companionCompaction' in config) {
+    await ctx.plugin(CompanionCompactionEngine, {});
+    return;
+  }
   if ('companionPreset' in config) {
     if (!companionPresetIds.includes(config.companionPreset)) throw Error('伙伴预设 ID 无效');
     return installCompanionPreset(ctx,config.companionPreset);

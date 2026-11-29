@@ -214,9 +214,7 @@ test('3C Life 卸载后 Core 用同一个受限句柄读取相册',async t=>{
 
 async function review(t,options={}){
   const calls=[];
-  const f=await fixture(t,{policy:true,emotion:true,intervals:true,now:beforeReview,economy:false,configure(services){
-    services.set('compaction',{async compactNow(agent){calls.push(agent.id);return null;}});
-  },...options});
+  const f=await fixture(t,{policy:true,emotion:true,intervals:true,now:beforeReview,economy:false,async compactNow(agent){calls.push(agent.id);return null;},...options});
   await f.enable();
   const old=f.host.workspace.companionConfiguration();
   value(await f.host.services.workspace.saveCompanion(f.host.operator.request('batch-policy-settings'),{
@@ -296,6 +294,12 @@ test('回顾 footer 生效且符合条件的回顾提前压缩恰好一次',asyn
   assert.equal(batch().lastAttempt,secondAttempt,'旧回顾通知没有再次启动压缩');
   assert.equal(batch().turns,1);
   assert.deepEqual(calls,[home.id,home.id]);
+  const face=await f.begin('owner-b');
+  await f.end(face);
+  f.host.native.requestReviewCompaction(face.agent.id);
+  t.mock.timers.tick(1000);
+  assert.equal(f.host.workspace.runtime.store.get('memory-batch',face.agent.id).lastAttempt,0);
+  assert.deepEqual(calls,[home.id,home.id],'启用回顾提前整理时，当面会话仍等待普通阈值');
 });
 
 test('回顾压缩设置关闭、Memory 关闭、非 home 或无待处理轮次时不压缩',async t=>{
@@ -321,9 +325,7 @@ test('回顾压缩设置关闭、Memory 关闭、非 home 或无待处理轮次�
   });
   await t.test('无待处理轮次',async sub=>{
     const calls=[];
-    const f=await fixture(sub,{policy:true,life:true,memory:true,economy:false,intervals:true,configure(services){
-      services.set('compaction',{async compactNow(agent){calls.push(agent.id);return null;}});
-    }});
+    const f=await fixture(sub,{policy:true,life:true,memory:true,economy:false,intervals:true,async compactNow(agent){calls.push(agent.id);return null;}});
     await f.enable();
     const home=await f.home();
     await prepareMemory(f,home.id);

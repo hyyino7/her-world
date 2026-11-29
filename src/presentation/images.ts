@@ -3,8 +3,9 @@ import {isDeepStrictEqual} from 'node:util';
 import type {UserMessage} from '@deepseek-ai/dsh-llm';
 
 export interface EncodedImage {data:string; mediaType:string}
+type VerifiedImage = EncodedImage & {mediaType:'image/png'|'image/jpeg'|'image/webp'|'image/gif'};
 export interface NativeAttachments {
-  admitPromptContent(content:unknown[]):Promise<UserMessage['content']>;
+  admitPromptContent(content: readonly (VerifiedImage & {type:'image'})[]):Promise<UserMessage['content']>;
 }
 
 export interface ImageFiles {
@@ -38,7 +39,7 @@ export class PortableImages<Binding> {
     return {binding, validate, files:this.files(binding)};
   }
 
-  private validateImage(image:EncodedImage) {
+  private validateImage(image:EncodedImage): asserts image is VerifiedImage {
     if (!image || !['image/png','image/jpeg','image/webp','image/gif'].includes(image.mediaType)
       || typeof image.data!=='string' || !image.data || image.data.length>this.maxEncodedSize
       || Buffer.from(image.data,'base64').toString('base64')!==image.data) throw Error('图片无效或过大');

@@ -2266,6 +2266,24 @@
       "name": "C2 rc.5 两份 profile 的最终请求、原生写入和空白会话冷恢复",
       "l1Stage": "阶段 1",
       "families": []
+    },
+    {
+      "id": "C3-COMPACTION",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-compaction.test.mjs",
+      "name": "C3 中文摘要按会话模型策略发出，完整输出才能生成本次事务凭证",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C3-COMPACTION-NATIVE",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-compaction.test.mjs",
+      "name": "C3 rc.5 两份预设隔离执行五条压缩路径并完整提交事务",
+      "l1Stage": "阶段 1",
+      "families": []
     }
   ]
 }

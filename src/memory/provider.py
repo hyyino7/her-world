@@ -465,7 +465,7 @@ class MemoryPort:
         # Existing upstream search supplies ranking/tokenization; filter at this
         # single decision boundary, never invent another retrieval implementation.
         metadata_scope = {f"pet_scope.{key}": value for key, value in self.scope.items()}
-        selections = [(MemoryType.EPISODIC, {**metadata_scope, "pet_summary": True}),
+        selections = [(MemoryType.EPISODIC, {**metadata_scope, "pet_summary": True, "template": "companion-1"}),
             (MemoryType.SEMANTIC, metadata_scope),
             (MemoryType.EPISODIC, {**metadata_scope, "pet_context": True, "source_kind": "user_statement"}),
             (MemoryType.EPISODIC, {**metadata_scope, "pet_context": True, "source_kind": "agent_inference"}),
@@ -527,7 +527,7 @@ class MemoryPort:
                     break
         return dict(records=records, coverage="partial" if records else "unknown")
 
-    def summary(self, scope: dict, *, session_id: str, summary_seq: int, content: str, sources: list[dict]) -> dict:
+    def summary(self, scope: dict, *, session_id: str, summary_seq: int, content: str, sources: list[dict], template: str | None = None) -> dict:
         self.authorize(scope)
         if not content.strip() or not sources:
             raise ValueError("summary requires native content and attributable sources")
@@ -541,7 +541,7 @@ class MemoryPort:
                 source_ids=[self.source(dep["id"])["id"] for dep in sources],
                 idempotency_key=f"pet:summary:{session_id}:{summary_seq}",
                 metadata={"pet_scope": scope, "pet_sources": sources, "pet_summary": True,
-                          "native_session": session_id, "summary_seq": summary_seq}), write_guard=guard)
+                          **({"template": template} if template else {}), "native_session": session_id, "summary_seq": summary_seq}), write_guard=guard)
             return memory.model_dump(mode="json")
 
     def read(self, scope: dict, *, memory_id: str) -> dict:

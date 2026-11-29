@@ -240,3 +240,29 @@ built-in image-generation tool with the existing `cute.png` identity reference;
 all original dsh-pet attribution above remains. Development-only source sheets
 and prompts live in `art/life-animation-sources/` and are not runtime dependencies.
 No FFmpeg executable or image-generation client is shipped with these assets.
+
+## DeepSeek Harness
+
+`src/core/companion-compaction.ts` 的摘要请求、模型策略选择及结果处理改编自 `@deepseek-ai/dsh-compaction-basic` 0.2.2-rc.5 的 `src/summarizer.ts`、`src/config.ts` 和 `src/index.ts`。
+
+MIT License
+
+Copyright (c) 2026 DeepSeek
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

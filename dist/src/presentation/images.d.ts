@@ -3,8 +3,13 @@ export interface EncodedImage {
     data: string;
     mediaType: string;
 }
+type VerifiedImage = EncodedImage & {
+    mediaType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+};
 export interface NativeAttachments {
-    admitPromptContent(content: unknown[]): Promise<UserMessage['content']>;
+    admitPromptContent(content: readonly (VerifiedImage & {
+        type: 'image';
+    })[]): Promise<UserMessage['content']>;
 }
 export interface ImageFiles {
     prepare(): void;
@@ -28,3 +33,4 @@ export declare class PortableImages<Binding> {
     admit(image: EncodedImage, caller?: () => void): Promise<UserMessage['content']>;
     restore(caller?: () => void): Promise<void>;
 }
+export {};
