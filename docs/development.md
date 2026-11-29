@@ -105,6 +105,8 @@ pnpm run check:downgrade
 
 `--baseline` 可重复，默认取本地标签 `v0.6.0` 和 `v0.9.0`。`--candidate` 接受本地 git 引用或已冻结的 `.tgz`，默认 `HEAD`。git 输入按指定提交执行 `git archive` 和 `pnpm pack`。每条基准线独占一个临时 HOME、DSH_HOME 和工作区。包管理器通过本地 tgz 离线安装，Channels 的两个依赖取自已恢复的开发环境，宿主提供 DSH peers。默认宿主是 `/Applications/DeepSeek Harness.app`。运行另一份已安装的宿主时传 `--host "/绝对路径/DeepSeek Harness.app"`。每条命令只验证选中的宿主，验收需分别保留 rc.5 与 rc.1 的报告。
 
+rc.5 的原生附件库首次保存电视帧时会逐级打开父目录并执行 `fsync`，因此 C4 仅为合成 `DSH_HOME` 的每一级祖先目录节点增加 `literal` 只读权限，根目录 `/` 已由共用策略放行。
+
 每次冷启动沿用该基准线的工作区和会话日志。脚本先留一条标准聊天作卸载对照，再用基准版、候选版、降回的基准版、再次升级的候选版分别走 home、Room 私聊与电视、Desktop。降级后检查暂停状态下的 home 镜像、恢复后的一次实际写入和重启读回。热卸载在同一进程撤销 bundle、移除临时安装并续发标准聊天，随后以该 profile 冷启动复查。模型请求只走回环捕获服务。闹钟、未结算投递、日记、QQ checkpoint 的场景在 [c4-scenarios.mjs](../scripts/checks/lib/c4-scenarios.mjs) 中接入，依次实现 `seed`、`downgrade`、`reupgrade`，后两步可读 seed 保存的合成凭证。
 
 归档和 `result.json` 保存在命令打印的 `.cache/downgrade-roundtrip/run-*/`。报告记录包来源、tgz SHA-256、包内容指纹、各入口的合成会话 ID、阶段和原因码。正式 0.6.0 原包由主人提供，传 `--official-v060 "/绝对路径/her-world-0.6.0.tgz"` 即可离线比对。内容指纹按相对路径排序，计入每个文件的执行位和内容 SHA-256。缺原包时报告标为「未证明」。

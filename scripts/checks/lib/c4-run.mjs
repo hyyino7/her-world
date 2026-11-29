@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createWriteStream, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parse} from 'yaml';
 import {scenarios} from './c4-scenarios.mjs';
@@ -32,8 +32,14 @@ function declaredPresets(profile) {
 const worker = fileURLToPath(new URL('./c4-worker.mjs', import.meta.url));
 function launch(app, dir, env, ports, log, peer, channel) {
   const binary = join(app, 'MacOS/DeepSeek Harness');
+  const policy = [workerPolicy(repo, dir, app, ports)];
+  // rc.5 的 ensureDurableHome 逐级打开父目录并 fsync 到根（@deepseek-ai/dsh-attachment-local/src/store.ts:164,179）。
+  // 共用策略已放行 /。C4 只为其余祖先目录节点增加只读权限。
+  for (let parent = dirname(env.DSH_HOME); parent !== '/'; parent = dirname(parent)) {
+    policy.push(`(allow file-read-data (literal ${JSON.stringify(parent)}))`);
+  }
   return new Promise((resolve, reject) => {
-    const child = spawn('/usr/bin/sandbox-exec', ['-p',workerPolicy(repo, dir, app, ports),binary,'--expose-internals',worker],
+    const child = spawn('/usr/bin/sandbox-exec', ['-p',policy.join('\n'),binary,'--expose-internals',worker],
       {cwd:join(dir,'workspace'), env, stdio:['ignore',log.fd,log.fd,'ipc'], timeout:180000, killSignal:'SIGKILL'});
     channel.send = packet => { if (child.connected) child.send(packet, () => {}); };
     child.on('message', packet => {
