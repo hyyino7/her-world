@@ -9,7 +9,7 @@ export declare function presentFact(fact: CompanionFact): {
     type: "command" | "pet" | "poke" | "feed" | "water" | "play" | "talk" | "sleep" | "wake" | "lamp" | "visit" | "go" | "place" | "sick" | "heal" | "purchase" | "sale" | "money-grant" | "item-gift" | "reading-import" | import("../contracts/interaction.js").LegacyFactType;
     at: string;
     actor: import("../contracts/interaction.js").CompanionFactActor;
-    status: "failed" | "completed" | "unchanged";
+    status: "completed" | "failed" | "unchanged";
     summary: string;
 };
 export declare function presentFacts(facts: readonly CompanionFact[]): string;

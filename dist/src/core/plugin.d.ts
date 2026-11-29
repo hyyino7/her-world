@@ -6,6 +6,8 @@ export declare const name = "00-Core";
 export declare const inject: string[];
 export type Config = CoreConfig | {
     companionPreset: CompanionPresetId;
+} | {
+    companionCompaction: true;
 };
 declare module '@deepseek-ai/cordis' {
     interface Context {

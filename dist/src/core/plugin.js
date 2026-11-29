@@ -1,3 +1,4 @@
+import { CompanionCompactionEngine } from './companion-compaction.js';
 import { installCompanionPreset } from './companion-preset.js';
 import { companionPresetIds, recordedPreset } from './companion-presets.js';
 import { installNativeTranscripts } from './native/transcripts.js';
@@ -8,6 +9,10 @@ import { registerAlbumTools } from './album-tools.js';
 export const name = '00-Core';
 export const inject = ['agents', 'agentLoop', 'sessions', 'sessionPersistence', 'systemPrompt', 'tools'];
 export async function apply(ctx, config) {
+    if ('companionCompaction' in config) {
+        await ctx.plugin(CompanionCompactionEngine, {});
+        return;
+    }
     if ('companionPreset' in config) {
         if (!companionPresetIds.includes(config.companionPreset))
             throw Error('伙伴预设 ID 无效');

@@ -35,7 +35,7 @@ export function checkBundleExports(root, manifest) {
     assert.deepEqual(time,{id:'time-context',name:'@deepseek-ai/dsh-time-context'});
     assert.deepEqual(fs,{id:'tool-fs',name:'@deepseek-ai/dsh-tool-fs',config:{readImage:false,applyPatch:false}});
     assert.deepEqual(compact,{id:'compaction',name:'cordis:group',group:true,isolate:{compaction:true,toolResultPruner:true},
-      config:[{id:'compaction-basic',name:'@deepseek-ai/dsh-compaction-basic'},
+      config:[{id:'companion-compaction',name:'her-world/00-Core',config:{companionCompaction:true}},
         {id:'command-compact',name:'@deepseek-ai/dsh-command-compact'},
         {id:'tool-result-pruner',name:'@deepseek-ai/dsh-compaction-tool-result-pruner',config:{thresholdChars:8192,headChars:4096,tailChars:1024}}]});
     companionRows.add(row);
