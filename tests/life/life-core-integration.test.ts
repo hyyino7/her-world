@@ -1,5 +1,6 @@
 import test, {type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
+import {companionPresets} from '../../src/core/companion-presets.js';
 import {mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -67,7 +68,7 @@ async function fixture(t:TestContext) {
   const mountBody=()=>mount(scope=>mountLivingArea(scope,host,'body',()=>behavior,()=>{},()=>{}));
   let unmountBody=mountBody();
   const unmountLife=mount(scope=>mountLivingArea(scope,host,'plan',()=>life,()=>{},()=>{}));
-  function agent(id:string,preset='standard') {
+  function agent(id:string,preset:string=companionPresets.face.id) {
     const events:any[]=[],session={id,header:{cwd:repo,agentPreset:preset},surface:{nodes:[] as number[]},eventAt:(seq:number)=>events[seq]};
     const result={id,session,ctx,events} as unknown as Agent & {events:any[]};agents.set(id,result);return result;
   }

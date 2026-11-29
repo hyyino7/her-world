@@ -166,7 +166,7 @@ for(const authorized of [true,false])test(`R7-02: actual Core pre-step ${authori
       :{kind:'rejected',reason:'missing grant'}});
   native.observeInputs=()=>[];
   native.begin=async()=>{begins++;throw Error('Guest retry must not start autonomous owner work');};
-  const host={native,workspace:{status:()=>status,storageId:()=>'bank'}} as unknown as PetCoreHost;
+  const host={native,workspace:{currentPreset:()=>agent.session.header.agentPreset,status:()=>status,storageId:()=>'bank'}} as unknown as PetCoreHost;
   const ctx={on(name:string,fn:Function){handlers.set(name,[...(handlers.get(name)??[]),fn]);return()=>{};},effect(){},get(){return undefined;},
     tools:{definitions:()=>[],register:()=>()=>{},guard:()=>()=>{}},agents:new Map([[agent.id,agent]]),
     logger:()=>({debug(){},warn(){}})} as unknown as Context;

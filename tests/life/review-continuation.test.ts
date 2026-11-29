@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {companionPresets} from '../../src/core/companion-presets.js';
 import type {Context} from '@deepseek-ai/cordis';
 import type {PetCoreHost} from '../../src/core/index.js';
 import {createLifeSourceAdapter,registerLifeToolPolicy} from '../../src/living/plan/tool-policy.js';
@@ -11,13 +12,13 @@ import {createUserMessage} from '@deepseek-ai/dsh-llm';
 function fixture() {
   const handlers=new Map<string,Function[]>(),events:any[]=[],guards:Function[]=[];
   let storageId='bank',allowed:string[]|undefined;
-  const agent:any={id:'home',status:'idle',session:{id:'home',header:{cwd:'/fixture',agentPreset:'standard'},snapshotEvents:()=>events},
+  const agent:any={id:'home',status:'idle',session:{id:'home',header:{cwd:'/fixture',agentPreset:companionPresets.life.id},snapshotEvents:()=>events},
     ctx:{tools:{restrict({allow}:any){allowed=allow;return()=>{allowed=undefined;};}}}};
   const native=Object.assign(new CoreNative({} as CoreRuntime),{
     tools:()=>[],observeInputs:()=>[],begin:async()=>{},finish(){},finishTurn:async()=>{},memoryFor:()=>undefined,guardTool(){},
   });
   const status={state:'ready',target:{id:'world',path:'/fixture'}};
-  const host={native,workspace:{status:()=>status,storageId:()=>storageId}} as unknown as PetCoreHost;
+  const host={native,workspace:{currentPreset:()=>agent.session.header.agentPreset,status:()=>status,storageId:()=>storageId}} as unknown as PetCoreHost;
   const ctx={on(name:string,fn:Function){handlers.set(name,[...(handlers.get(name)??[]),fn]);return()=>{};},effect(factory:()=>void){factory();},get(){return undefined;},
     tools:{definitions:()=>['read','write','bash','life_plan_read'].map(name=>({name})),register:()=>()=>{},guard(fn:Function){guards.push(fn);return()=>{};}},
     agents:new Map([[agent.id,agent]]),logger:()=>({debug(){},warn(){}})} as unknown as Context;

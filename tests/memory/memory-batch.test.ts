@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {companionPresets} from '../../src/core/companion-presets.js';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,7 +21,7 @@ test('idle batching retains a committed native summary for retry without a secon
     settings:{...previous,memorySummaryTurns:10,memorySummaryIdleMinutes:1,memorySummaryMinimumMinutes:0}}));
   let event!: (session: unknown, event: unknown) => void, dispose!: () => Promise<void>;
   let inferences = 0, writes = 0;
-  const session = {id:'session',header:{cwd:repo},snapshotEvents:()=>[]};
+  const session = {id:'session',header:{cwd:repo,agentPreset:companionPresets.face.id},snapshotEvents:()=>[]};
   const engine = { async compactNow() { inferences++; return {summarySeq:42,summary:[{type:'text',text:'The unfinished plan remains pending.'}]}; } };
   const agent = {session,status:'idle'};
   const ctx = {get(name:string) {
