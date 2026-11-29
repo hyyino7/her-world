@@ -56,6 +56,7 @@
 - `cordis.patch.yml`（**高风险**）：两份伙伴预设压缩组里的 `compaction-basic` 子项，改指 `her-world/00-Core` 的新分支（`:46-55`、`:70-79`）。组的 `isolate` 和另外两个子项不动。
 - `scripts/checks/check-release.mjs`（**高风险**）：发行检查对预设声明逐字比较，并要求第一个子项是基础引擎（`:37`），改成新的声明。`check:package` 复用这段检查（`scripts/checks/check-runtime-package.mjs:37-43`），一并通过。
 - `package.json`、`pnpm-lock.yaml`：把 `@deepseek-ai/dsh-compaction-basic` 加进 `peerDependencies` 和 `devDependencies`，版本对齐已有的 DSH peers（`package.json:128-141`）。不碰 `exports`、`files`、`imports`。
+- `src/presentation/images.ts`：新开发依赖带入 dsh-attachment 的严格类型，附件端口参数收窄到已校验的四种图片类型，不改行为。
 
 **后台整理**
 - `src/memory/batch.ts`：
