@@ -1,5 +1,8 @@
 import { join } from 'node:path';
 import { createHome } from '#dsh-world/life/home';
+import { lstatSync } from 'node:fs';
+import { createLifeStore } from '#dsh-world/life/lifeStore';
+import { checkCompanionComposition, companionPresets } from './companion-presets.js';
 import { Faults } from '#dsh-world/faults';
 import { renderTemplate } from '#dsh-world/worldPrompt';
 import { check } from './storage.js';
@@ -29,7 +32,11 @@ function recordedHome(host) {
 /** Foreground home identity does not imply that autonomous Life is enabled. */
 export function isCompanionHome(ctx, host, sessionId) {
     const current = workspace(ctx, host);
-    return !!current && current.target.sessionIds.includes(sessionId)
+    const session = ctx.sessions.get(sessionId);
+    const scope = host.workspace.homeScope();
+    if (!session || !scope || host.workspace.readCompanionHome(scope, false) && host.workspace.currentPreset(session) !== companionPresets.life.id)
+        return false;
+    return !!current && host.workspace.sessionStatus(session, current.registry)?.state === 'ready' && current.target.sessionIds.includes(sessionId)
         && !current.registry.archivedSessionIds.includes(sessionId) && !host.native.isGuest(sessionId) && recordedHome(host) === sessionId;
 }
 const homes = new WeakMap();
@@ -46,7 +53,7 @@ function controller(ctx) {
     check(value, 'Native session controller is unavailable');
     return value;
 }
-export async function resolveHomeAgent(ctx, host, scope, id) {
+async function inspectHomeAgent(ctx, host, scope, id) {
     const before = currentHomeWorkspace(ctx, host, scope);
     if (before.registry.archivedSessionIds.includes(id))
         return;
@@ -56,14 +63,44 @@ export async function resolveHomeAgent(ctx, host, scope, id) {
     if (after.registry.archivedSessionIds.includes(id) || !result.agent && result.error?.code === 'session/not-found')
         return;
     check(!result.error && result.agent?.id === id && !host.native.isGuest(id)
-        && host.workspace.sessionStatus(result.agent.session, after.registry)?.state === 'ready', 'Companion home is unavailable');
+        && after.target.sessionIds.includes(id) && result.agent.session.header.cwd === scope.path
+        && !result.agent.session.header.parentSession && result.agent.session.header.origin !== 'subagent', 'Companion home is unavailable');
     return result.agent;
+}
+export async function resolveHomeAgent(ctx, host, scope, id) {
+    const agent = await inspectHomeAgent(ctx, host, scope, id);
+    if (!agent || recordedHome(host) !== id)
+        return;
+    if (host.workspace.readCompanionHome(scope, false)) {
+        if (host.workspace.currentPreset(agent.session) !== companionPresets.life.id)
+            return;
+        checkCompanionComposition(ctx, agent, companionPresets.life.id);
+    }
+    return agent;
+}
+// 已投递的凭证只由原消费者结清。同步复核也用于创建候选之后、比较写入之前。
+function legacyBusy(host, scope, agent) {
+    if (agent && (agent.status !== 'idle' || agent.inbox.nextStep.length || agent.inbox.nextTurn.length))
+        return true;
+    const receipts = host.workspace.runtime.store.all('channel-received');
+    if (receipts.some(row => row.storageId === scope.storageId && row.owner && row.state !== 'ignored' && row.state !== 'admitted'))
+        return true;
+    try {
+        const { lifeDirectory } = companionRecordPaths(scope.path);
+        if (!lstatSync(join(lifeDirectory, 'life.json'), { throwIfNoEntry: false }))
+            return false;
+        const state = createLifeStore(lifeDirectory, Intl.DateTimeFormat().resolvedOptions().timeZone).read();
+        return state.version !== 1 || Boolean(state.delivering || state.planningWake || state.reviewWake || state.factAcknowledgement);
+    }
+    catch {
+        return true;
+    }
 }
 function offerArrival(host, scope, sessionId) {
     if (host.workspace.readCompanionHome(scope)?.arrivalPending)
         host.native.companionPorts.get('applyHomeArrival')?.(scope, sessionId);
 }
-export function ensureCompanionHomeSession(ctx, host, scope, preset) {
+export function ensureCompanionHomeSession(ctx, host, scope, _preset) {
     currentHomeWorkspace(ctx, host, scope);
     let state = openings.get(host);
     if (!state || state.generation !== scope.generation)
@@ -71,15 +108,35 @@ export function ensureCompanionHomeSession(ctx, host, scope, preset) {
     const flight = state;
     return flight.promise ??= Promise.resolve().then(async () => {
         const old = host.workspace.readCompanionHome(scope);
-        if (old && await resolveHomeAgent(ctx, host, scope, old.sessionId))
+        const legacy = old && !host.workspace.readCompanionHome(scope, false);
+        const previous = old && await resolveHomeAgent(ctx, host, scope, old.sessionId);
+        const retain = () => {
+            if (legacy && legacyBusy(host, scope, previous)) {
+                check(previous, '旧生活会话仍有未结事务，请恢复原会话后重试');
+                return true;
+            }
+            return !!previous && !legacy;
+        };
+        if (retain())
             return old.sessionId;
+        const preset = companionPresets.life.id;
+        const candidate = async (id) => {
+            const agent = await inspectHomeAgent(ctx, host, scope, id);
+            if (!agent || host.workspace.currentPreset(agent.session) !== preset)
+                return false;
+            checkCompanionComposition(ctx, agent, preset);
+            return true;
+        };
         let sessionId = flight.candidate;
-        if (!sessionId || !await resolveHomeAgent(ctx, host, scope, sessionId)) {
+        if (!sessionId || !await candidate(sessionId)) {
             currentHomeWorkspace(ctx, host, scope);
             sessionId = (await controller(ctx).create({ workspaceId: scope.workspaceId, agentPreset: preset })).sessionId;
             flight.candidate = sessionId;
-            check(await resolveHomeAgent(ctx, host, scope, sessionId), 'New companion home is unavailable');
+            check(await candidate(sessionId), 'New companion home is unavailable');
         }
+        currentHomeWorkspace(ctx, host, scope);
+        if (retain())
+            return old.sessionId;
         host.workspace.writeCompanionHome(scope, old, { sessionId, arrivalPending: true });
         flight.candidate = undefined;
         offerArrival(host, scope, sessionId);
@@ -87,7 +144,7 @@ export function ensureCompanionHomeSession(ctx, host, scope, preset) {
     }).finally(() => { flight.promise = undefined; });
 }
 /** Reuse World's recorded native home without starting its schedules or wakeups. */
-export async function resolveCompanionHome(ctx, host, preset) {
+export async function resolveCompanionHome(ctx, host, _preset) {
     ctx = owners.get(host) ?? ctx;
     const scope = host.workspace.homeScope();
     check(scope, 'Bind the companion workspace before opening its home');
@@ -100,12 +157,12 @@ export async function resolveCompanionHome(ctx, host, preset) {
         const active = () => host.workspace.homeScope()?.generation === scope.generation;
         const member = (session) => active() && !selected().registry.archivedSessionIds.includes(session.id)
             && !host.native.isGuest(session.id) && host.workspace.sessionStatus(session, selected().registry)?.state === 'ready';
-        const selectedPreset = preset || native.get('agentPresets')?.composedPreset(ctx) || 'standard';
+        const selectedPreset = companionPresets.life.id;
         const logger = ctx.logger('chatpet-home');
         const home = createHome({ roomDir: bound.path, agentPreset: selectedPreset,
             get title() { const name = host.workspace.runtime.identity().displayName; return name ? name + '的家' : '伙伴的家'; }, roomTitle: bound.path,
             faults: new Faults(), logger, stopped: () => !active(),
-            current: () => host.workspace.readCompanionHome(scope)?.sessionId,
+            current: () => host.workspace.readCompanionHome(scope, false)?.sessionId,
             moveIn: () => { }, // The shared creator commits before upstream opens the new Agent.
             opened: agent => { check(member(agent.session), 'Companion home left its workspace'); offerArrival(host, scope, agent.id); },
             inWorld: member,

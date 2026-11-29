@@ -131,11 +131,16 @@ export class CoreWorkspace {
             return { workspaceId: target.id, path: target.path, storageId: this.storageId(),
                 bootId: this.runtime.bootId, generation: this.homeGeneration };
     }
-    readCompanionHome(scope) {
+    readCompanionHome(scope, includeLegacy = true) {
         const current = this.homeScope();
         if (!current || !isDeepStrictEqual(scope, current))
             reject('STALE_BINDING', 'Companion home binding changed');
-        const record = this.runtime.store.get('companion-home', scope.storageId);
+        const record = this.runtime.store.get('companion-life-home', scope.storageId);
+        if (!record && includeLegacy) {
+            const old = this.runtime.store.get('companion-home', scope.storageId);
+            check(old === undefined || validHome(old), 'Legacy companion home is invalid');
+            return old && { sessionId: old.sessionId };
+        }
         check(record === undefined || validHome(record), 'Companion home record is invalid');
         return record;
     }
@@ -144,7 +149,7 @@ export class CoreWorkspace {
             if (!isDeepStrictEqual(this.readCompanionHome(scope), expected))
                 reject('CONFLICT', 'Companion home changed');
             check(validHome(next), 'Companion home record is invalid');
-            this.runtime.store.put('companion-home', scope.storageId, next);
+            this.runtime.store.put('companion-life-home', scope.storageId, next);
         });
     }
     directory(target) {
@@ -629,6 +634,8 @@ export class CoreWorkspace {
         if (preset !== companionPresets.face.id) {
             const scope = this.homeScope();
             if (!scope || this.readCompanionHome(scope)?.sessionId !== session.id)
+                return null;
+            if (this.readCompanionHome(scope, false) && preset !== companionPresets.life.id)
                 return null;
         }
         return this.status();

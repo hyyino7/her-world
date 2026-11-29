@@ -23,7 +23,7 @@ import {policyHost} from '../behavior-list/policy-host.mjs';
 
 const zones = {body: 'body', life: 'plan', economy: 'economy'};
 const services = {body: 'petBehavior', life: 'petLife', economy: 'petEconomy'};
-const homeRecord = f => f.core.workspace.runtime.store.get('companion-home', f.core.workspace.storageId());
+const homeRecord = f => f.core.workspace.runtime.store.get('companion-life-home', f.core.workspace.storageId());
 const mirrorFile = f => join(f.directory, 'life.json');
 const lifeStore = f => createLifeStore(f.directory, Intl.DateTimeFormat().resolvedOptions().timeZone);
 

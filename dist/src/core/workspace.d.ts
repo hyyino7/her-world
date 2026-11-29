@@ -89,7 +89,7 @@ export declare class CoreWorkspace {
     private binding;
     configurationCommitted(operation: string): void;
     homeScope(): HomeBinding | undefined;
-    readCompanionHome(scope: HomeBinding): Readonly<HomeRecord> | undefined;
+    readCompanionHome(scope: HomeBinding, includeLegacy?: boolean): Readonly<HomeRecord> | undefined;
     writeCompanionHome(scope: HomeBinding, expected: HomeRecord | undefined, next: HomeRecord): void;
     private directory;
     private read;
