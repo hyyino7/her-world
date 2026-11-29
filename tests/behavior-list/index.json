@@ -587,6 +587,24 @@
       ]
     },
     {
+      "id": "EMOTION-IDENTITY-01",
+      "categories": [],
+      "level": "L2",
+      "file": "tests/behavior-list/policy-qq.test.mjs",
+      "name": "普通 home 的情绪说明沿用 Core 配置的伙伴身份",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "GUEST-IDENTITY-01",
+      "categories": [],
+      "level": "L2",
+      "file": "tests/behavior-list/policy-qq.test.mjs",
+      "name": "QQ guest 的公开前缀沿用 Core 配置的伙伴身份",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
       "id": "M2A-20",
       "categories": [],
       "level": "L2",
