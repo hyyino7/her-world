@@ -641,7 +641,7 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 - Memory 批处理核验摘要来源、Bank 和撤回状态后才接纳摘要，原生检查点仍留在会话日志。主动召回工具返回文本，撤回工具针对后续 Bank 召回。Bank 返回结构化条目及版本，Core 当前缓存投影文本并返回来源 ID；观察含 `actor_id`、`source_kind`，召回投影提供 `speakers`、`source_roles` 和归因证据。`native-visible-memories` 与 `native-visible-sources` 用来排除检查点内已可见的记忆及来源（`src/memory/batch.ts:32–81`、`src/core/native/conversation.ts:297–315,416–423`、`src/core/native/memory.ts:119–133,161–164,216–222`、`src/memory/client.ts:11–17`、`src/memory/provider.py:565–603`）。
 - Core 用 `DSH_HOME/measure-run.json` 和 `CHATPET_MEASURE_RUN` 校验本遍标记，再从 `CHATPET_MEASURE_OFF` 读禁用项，保存在 `host.native.measureOff`。空值或未设置沿用完整请求。标记不匹配会忽略开关，已匹配的运行遇到未知名字会启动失败。
 - 五项分别控制同 Bank 的旧召回退休（`recall`）、过时动态快照退休（`retire`）、已准备的旧工具结果投影落地（`slim`）、Life 自主回合的工具声明遮盖（`lifeTools`）及 Her World 自己添加的请求系列标记（`series`）。失绑后清理召回、回顾和工具执行守卫、宿主自己的系列选择都各走原路径。
-- 测量服务在官方适配器序列化后的 `POST /v1/messages` 捕获字节。回环假服务按脚本回答，付费代理按同一格式记录 HTTP 尝试。会话日志用来核实改写的生产者及工具回执，账本独立核对入口和用量。[运行与报告](development.md#measure-cost)
+- 回环假服务捕获官方适配器每次 `POST /v1/messages` 的原始字节，并按脚本回答。会话日志用来核实改写的生产者及工具回执，账本独立核对入口和用量。[运行与报告](development.md#measure-cost)
 
 <a id="llm-segment-plan"></a>
 

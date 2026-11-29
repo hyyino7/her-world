@@ -49,7 +49,7 @@ export function traceAdapter(llm, baseURL, state) {
     state.observe?.(JSON.parse(init.body));
     const {run,step,session,attempt,request,purpose} = row;
     const trace = {run,step,session,attempt,request,httpAttempt:++row.httpAttempt};
-    if (state.fake) trace.reply = state.reply({step,request,purpose});
+    trace.reply = state.reply({step,request,purpose});
     const headers = new Headers(init?.headers);
     headers.set('x-measure-trace',Buffer.from(JSON.stringify(trace)).toString('base64url'));
     return originalFetch(input,{...init,headers,redirect:'error'});

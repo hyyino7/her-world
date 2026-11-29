@@ -16,7 +16,7 @@ if (config.probe) {
 }
 const sequence = JSON.parse(readFileSync(new URL('../sequence.json',import.meta.url)));
 const setTime = fixtureClock(dir,sequence.days[0]);
-const state = {id:config.id, fake:config.fake, blocked:[], step:{id:'startup',attempt:1},
+const state = {id:config.id, blocked:[], step:{id:'startup',attempt:1},
   reply:() => ({text:sequence.defaultReply})};
 const {openProfile} = await import('./profile.mjs');
 const {qqDriver} = await import('./qq.mjs');

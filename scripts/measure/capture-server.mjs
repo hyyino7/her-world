@@ -4,7 +4,6 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {randomBytes} from 'node:crypto';
 import {appendFileSync} from 'node:fs';
 
-const endpoint = 'https://api.deepseek.com/anthropic/v1/messages';
 const usageFields = ['input_tokens','cache_read_input_tokens','cache_creation_input_tokens'];
 const frame = (type, data = {}) => 'event: ' + type + '\ndata: ' + JSON.stringify({type, ...data}) + '\n\n';
 
@@ -50,11 +49,7 @@ async function relay(source, response, record) {
   if (!stopped) throw Error('incomplete-sse');
 }
 
-export async function captureServer({file, reply, proxy, intervalMs = 0, onPost = () => {}}) {
-  if (Boolean(reply) === Boolean(proxy)) throw Error('select one capture mode');
-  const target = proxy?.testURL ?? endpoint;
-  if (proxy?.testURL && !/^http:\/\/127\.0\.0\.1:\d+\/v1\/messages$/.test(target)) throw Error('invalid fake upstream');
-  if (proxy && (!proxy.key || !proxy.budget)) throw Error('proxy requires credentials and a budget');
+export async function captureServer({file, reply, intervalMs = 0, onPost = () => {}}) {
   if (!Number.isSafeInteger(intervalMs) || intervalMs < 0) throw Error('invalid request interval');
   let nextStart = 0;
   const token = randomBytes(32).toString('hex'), posts = [];
@@ -62,12 +57,12 @@ export async function captureServer({file, reply, proxy, intervalMs = 0, onPost 
     const reject = status => {res.writeHead(status); res.end();};
     if (req.method !== 'POST' || req.url !== '/v1/messages') return reject(404);
     if (req.headers['x-api-key'] !== token) return reject(403);
-    let record, ticket;
+    let record;
     try {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const bytes = Buffer.concat(chunks), body = JSON.parse(bytes);
-      if (bytes.includes(token) || (proxy && bytes.includes(proxy.key))) return reject(400);
+      if (bytes.includes(token)) return reject(400);
       const meta = JSON.parse(Buffer.from(req.headers['x-measure-trace'], 'base64url').toString());
       const {run, step, attempt, session, request, httpAttempt} = meta;
       if (![run, step, session].every(v => typeof v === 'string' && v.length > 0)
@@ -78,26 +73,7 @@ export async function captureServer({file, reply, proxy, intervalMs = 0, onPost 
       record = {run, step, attempt, session, request, httpAttempt, raw:bytes.toString('base64'),
         route:'deepseek-official', model:body.model, effort:body.output_config?.effort ?? body.thinking?.type,
         serverVersion:'未知', startedAt:Date.now(), firstTextAt:null, usage:{}};
-      let source;
-      if (proxy) {
-        ticket = proxy.budget.reserve(body, record);
-        const headers = {'content-type':'application/json', 'anthropic-version':req.headers['anthropic-version'],
-          'x-api-key':proxy.key};
-        if (req.headers['anthropic-beta']) headers['anthropic-beta'] = req.headers['anthropic-beta'];
-        const upstream = await fetch(target, {method:'POST', headers, body:bytes, redirect:'manual',
-          signal:AbortSignal.timeout(300_000)});
-        record.status = upstream.status;
-        if (upstream.status !== 200) {
-          record.complete = false;
-          res.writeHead(upstream.status);
-          await upstream.body?.cancel();
-          return;
-        }
-        source = upstream.body;
-      } else {
-        source = [Buffer.from(scriptedSSE(await reply(meta, body), body.model))];
-        record.status = 200;
-      }
+      const source = [Buffer.from(scriptedSSE(await reply(meta, body), body.model))];
       res.writeHead(200, {'content-type':'text/event-stream'});
       await relay(source, res, record);
       record.complete = true;
@@ -108,8 +84,7 @@ export async function captureServer({file, reply, proxy, intervalMs = 0, onPost 
       try {
         if (record) {
           record.endedAt = Date.now();
-          if (ticket) proxy.budget.settle(ticket, record);
-          record.status ??= res.statusCode;
+          record.status = res.statusCode;
           posts.push(record);
           if (file) appendFileSync(file, JSON.stringify(record) + '\n', {mode:0o600});
           onPost(record);
