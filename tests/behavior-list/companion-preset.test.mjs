@@ -191,6 +191,10 @@ test('C1 在途生活投递在旧 home 按原消息确认，安全换家只记�
   const {until}=await import('./fixture.mjs');
   await until(()=>!raw.read().delivering,'原始生活投递应被核销');
   assert.equal(raw.wakes().filter(row=>row.scheduledAt===at && row.source==='plan').length,1);
+  const switched = () => f.host.workspace.readCompanionHome(f.host.workspace.homeScope(),false)?.sessionId;
+  await until(()=>switched() && f.agent(switched()).inbox.nextTurn.concat(f.agent(switched()).inbox.nextStep)
+    .some(message=>message.source.kind==='dsh-world-life'),'Life 的下一次自主唤醒应进入新家');
+  assert.notEqual(switched(),sessionId);
   assert.notEqual((await f.home()).id,sessionId);
   assert.equal(f.host.workspace.sessionStatus(f.agent(sessionId).session,f.registry),null);
   assert.equal(raw.wakes().filter(row=>row.scheduledAt===at && row.source==='plan').length,1);

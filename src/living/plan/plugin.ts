@@ -390,6 +390,12 @@ export class CompanionLife {
         },
         resolveAgent: async id => {
           if(!active())throw Error('生活工作区已切换');
+          if (!host.workspace.readCompanionHome(bound.scope,false)) {
+            const selected = await ensureCompanionHomeSession(this.ctx,host,bound.scope);
+            if (!active()) throw Error('生活工作区已切换');
+            // 交接后走上游新家分支，让它释放旧工具、迎接和命名。
+            if (selected !== id) return;
+          }
           const agent = await resolveHomeAgent(this.ctx,host,bound.scope,id);
           if(!active() || agent && !member(id))throw Error('生活工作区已切换');
           return agent;
