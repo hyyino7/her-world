@@ -104,10 +104,12 @@
 
 ### 模板身份
 
-- 引擎每产出一份摘要，就在 Core 记一条凭证。键是会话 ID 加摘要正文的摘要值，值是模板版本 `companion-1`。正文的拼法和后台整理一致：文本块用换行连接（`src/memory/batch.ts:57`）。
-- 后台整理拿到摘要后，不管它来自哪里（Core 已存的待办、从日志恢复的、本次 `compactNow` 的结果），都用同一个键去查凭证。查到就带上 `companion-1`；查不到就不带，按来源未知处理。
+- 凭证绑定到 DSH 的一次压缩事务，不只看正文。基础引擎在调用 `summarize()` 之前，会先往会话里写 `compaction/start`，里面带新生成的 `compactionId`（`DSH:dsh-compaction-basic/src/region.ts:204-210,221-230`）；之后写的 `compaction/summary` 也带同一个 `compactionId`（`:491-492`、`DSH:dsh-compaction/src/types.ts:34-38`）。
+- 引擎在 `summarize()` 里读出本次 `compactionId`：即本会话最新一条还没有对应 `compaction/end` 的 `compaction/start`。产出摘要后，在 Core 记一条凭证：键是会话 ID 加 `compactionId`，值是模板版本 `companion-1` 和摘要正文的摘要值。正文的拼法和后台整理一致：文本块用换行连接（`src/memory/batch.ts:57`）。
+- 后台整理拿到摘要后，先找到它对应的 `compaction/summary` 事件，拿事件里的 `compactionId` 去查凭证，再核对正文的摘要值。两者都对上，才带上 `companion-1`；否则不带，按来源未知处理。摘要可能来自 Core 已存的待办（按已存的摘要序号回查事件）、日志恢复或本次 `compactNow`，都走这一套。
+- 同一个会话里，即使新、旧两个模板先后写出一模一样的正文，`compactionId` 也不同，不会互相冒认。
 - 这样能覆盖四种情况：
-  - 升级前存下的待办，查不到，按旧摘要处理；
+  - 升级前存下的待办，回查到的事件没有凭证，按旧摘要处理；
   - 升级后的待办，查得到；
   - 只有宿主日志的手动 `/compact`，引擎当时记过，查得到；
   - 宿主已提交、Core 还没写待办就退出的，重启后从日志恢复，也查得到。
@@ -234,6 +236,7 @@
   - **隔离**：见「特殊情况」，加上三个组合反例。
 - 模板身份与对账：
   - 四种来源（升级前的待办、升级后的待办、只有日志的手动压缩、宿主已提交而 Core 未写待办）各得到正确的标记；
+  - 同一会话先用新模板压缩、降级后基础引擎写出相同正文、再升级恢复：第二份不带标记；
   - 同一 compactionId 没有替换或 `compaction/end` 报错时，摘要不进记忆库；
   - 无标记的摘要不被 `recall`、`context` 选中，`read` 仍能按 ID 精读；
   - provider 不传 `template` 也能正常写入。
