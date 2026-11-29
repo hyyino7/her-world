@@ -317,8 +317,20 @@ export class CompanionLife {
             const session = this.ctx.sessions.get(id) ?? (opened.id === id ? opened.session : undefined);
             return !!session && this.ctx.petWorld.sessionStatus(session)?.state === 'ready';
         };
+        let recoveringAtStartup;
         const runtime = createLifeRuntime({
             ctx: this.ctx, store: { ...store,
+                read: () => {
+                    const state = store.read(), pending = state.delivering;
+                    if (pending && !host.workspace.readCompanionHome(bound.scope, false)) {
+                        const { job } = pending;
+                        // neverRan 把同一个任务对象放回日程；定时器在 start 返回后才打开 home。
+                        if (('alarm' in job && job.alarm.source === 'plan') || 'review' in job)
+                            recoveringAtStartup = id => id === pending.sessionId && (state.delivering === pending
+                                || ('alarm' in job ? state.alarm === job.alarm : state.review === job.review));
+                    }
+                    return state;
+                },
                 write: state => {
                     if (!canWrite())
                         throw Error('生活工作区或执行通道已变化');
@@ -445,7 +457,7 @@ export class CompanionLife {
                 resolveAgent: async (id) => {
                     if (!active())
                         throw Error('生活工作区已切换');
-                    if (!host.workspace.readCompanionHome(bound.scope, false)) {
+                    if (!host.workspace.readCompanionHome(bound.scope, false) && !recoveringAtStartup?.(id)) {
                         const selected = await ensureCompanionHomeSession(this.ctx, host, bound.scope);
                         if (!active())
                             throw Error('生活工作区已切换');
