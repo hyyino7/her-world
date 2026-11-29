@@ -2223,6 +2223,24 @@
       "families": []
     },
     {
+      "id": "C1-PRESET-18",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 渠道补复制按冷日志的当前预设排除切成标准的 guest",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-19",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 旧 home 排队的合法尾段在同一绑定换家后只复制到准入位置",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
       "id": "C2-PRESET-1",
       "categories": [],
       "level": "L1",

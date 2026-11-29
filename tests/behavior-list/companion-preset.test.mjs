@@ -295,3 +295,59 @@ test('C1 当面文件工具保护已合上的日记，今天和待补写日期�
   await assert.rejects(f.tool(turn,'write',{file_path:missing,content:'重复补写'}),/日记已经合上/);
   await f.end(turn);
 });
+
+test('C1 渠道补复制按冷日志的当前预设排除切成标准的 guest', async t => {
+  const {mkdirSync,existsSync}=await import('node:fs'),{join}=await import('node:path');
+  const {createHash}=await import('node:crypto');
+  const f=await fixture(t,{life:false,economy:false});
+  const hash='a'.repeat(64), prefix='chatpet-guest-'+hash+'-';
+  const directory=join(f.repo,'.chatpet/data/channels/conversations',hash);
+  mkdirSync(directory,{recursive:true});
+  const ws=await f.registry.create(directory), logs=f.service('petTranscripts');
+  const sessions=f.service('sessions');
+  const ids=[];
+  for (const suffix of ['guest','ordinary']) {
+    const {sessionId}=await f.service('sessionController').create({workspaceId:ws.id,sessionId:prefix+suffix,agentPreset:'chatpet-channel-guest'});
+    const session=f.agent(sessionId).session;
+    if (suffix==='ordinary') session.append('agent-preset/selected',{agentPreset:'standard'});
+    session.append('user/message',{role:'user',content:[{type:'text',text:suffix}]});
+    await sessions.flush(session);
+    ids.push(sessionId);
+  }
+  const get=sessions.get;
+  t.mock.method(sessions,'get',id=>ids.includes(id)?undefined:get(id));
+  await logs.registerChannelWorkspace(ws.id,directory,prefix);
+  await logs.flush();
+  const copied=id=>existsSync(join(f.repo,'.chatpet/data/core/native-sessions',createHash('sha256').update(id).digest('hex')+'.json'));
+  assert.deepEqual(ids.map(copied),[true,false]);
+});
+
+test('C1 旧 home 排队的合法尾段在同一绑定换家后只复制到准入位置', async t => {
+  const {existsSync,readFileSync}=await import('node:fs'),{join}=await import('node:path');
+  const {createHash}=await import('node:crypto');
+  const f=await fixture(t,{channels:true,economy:false,openHome:false});
+  await f.service('petChannels').refresh();
+  const logs=f.service('petTranscripts'), sessions=f.service('sessions');
+  await logs.restore(); await logs.flush();
+  const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'tail-legacy'});
+  f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
+  const session=f.agent(sessionId).session;
+  const append=text=>session.append('user/message',{role:'user',content:[{type:'text',text}]});
+  const legal=append('交接前的合法尾段');
+  await f.emit('session/event',session,legal);
+  const started=Promise.withResolvers(), release=Promise.withResolvers(), original=sessions.flush;
+  t.mock.method(sessions,'flush',async current=>{
+    if(current===session){started.resolve();await release.promise;}
+    return original(current);
+  });
+  const flushing=logs.flush();
+  try {
+    await started.promise;
+    const {ensureCompanionHomeSession}=await import('../../dist/src/core/companion-foundation.js');
+    assert.notEqual(await ensureCompanionHomeSession(f.agent(sessionId).ctx,f.host,f.host.workspace.homeScope()),sessionId);
+    await f.emit('session/event',session,append('交接后的普通正文'));
+  } finally {release.resolve();await flushing;}
+  const file=join(f.repo,'.chatpet/data/core/native-sessions',createHash('sha256').update(sessionId).digest('hex')+'.json');
+  assert.ok(existsSync(file),'交接前的尾段丢失');
+  assert.deepEqual(JSON.parse(readFileSync(file,'utf8')).events,[legal]);
+});

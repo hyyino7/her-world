@@ -146,7 +146,7 @@ export class NativeTranscripts {
     if(this.host.workspace.sessionStatus(session,registry)?.state==='ready') {this.schedule(session.id);return;}
     const found=this.channelScope(session.id,registry,target.path);
     if(found && session.header.cwd===found.scope.directory && !session.header.parentSession
-      && session.header.agentPreset==='chatpet-channel-guest')this.schedule(session.id);
+      && this.host.workspace.currentPreset(session)==='chatpet-channel-guest')this.schedule(session.id);
   }
   private async restoreCopy(copy:Copy,workspace:NativeWorkspace,path:string,registry:Registry,validate=()=>{}) {
     validate();
@@ -280,14 +280,18 @@ export class NativeTranscripts {
       if(reader.header.cwd!==cwd || scope.channel && reader.header.agentPreset!=='chatpet-channel-guest')throw Error('Native transcript session scope changed');
       let events=(await reader.read()).events;
       requireWritable();
+      const preset = recordedPreset(reader.header,events);
+      if (scope.channel && preset !== 'chatpet-channel-guest') return;
       if (scope.admitted) {
         const current=this.host.workspace.status().target;
+        let prefixOnly = true;
         if (current?.id===workspaceId && current.path===root && this.host.workspace.storageId()===storageId) {
           const registry=this.native().get('workspaceRegistry') as Registry | undefined;
           const captured={get:(id:string)=>id===workspaceId ? {path:root,sessionIds:[sessionId]} : undefined};
-          if (this.host.workspace.sessionStatus({id:sessionId,header:reader.header},registry ?? captured,
-            recordedPreset(reader.header,events))?.state!=='ready') return;
-        } else {
+          prefixOnly = this.host.workspace.sessionStatus({id:sessionId,header:reader.header},registry ?? captured,preset)?.state !== 'ready';
+          if (prefixOnly && scope.admitted.end === undefined) return;
+        }
+        if (prefixOnly) {
           if (scope.admitted.end!==undefined) events=events.slice(0,scope.admitted.end);
           if (recordedPreset(reader.header,events)!==scope.admitted.preset || reader.header.origin==='subagent') return;
         }
