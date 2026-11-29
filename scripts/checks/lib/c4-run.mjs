@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {createWriteStream, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {parse} from 'yaml';
+import {scenarios} from './c4-scenarios.mjs';
+import {captureServer} from '../../measure/capture-server.mjs';
+import {listenLoopback, probePort, workerPolicy} from '../../measure/lib/confinement.mjs';
+import {oneBotPeer} from '../../lib/check-messaging.mjs';
+import {fixture} from './c4-fixture.mjs';
+import {install, read, repo, save} from './c4-packages.mjs';
+
+const phases = ['standard-control','baseline','candidate','downgrade','mirror-restart','reupgrade','hot-uninstall','cold-uninstall'];
+const entryChecks = ['home','room','television','desktop'];
+const expectations = {
+  'standard-control':['ordinary-control'],
+  baseline:[...entryChecks,'compact','seed-baseline','baseline-paused'],
+  candidate:[...entryChecks,'compact','storage-versions','list-difference','candidate-paused'],
+  downgrade:['paused-mirror','split-mirror',...entryChecks,'prior-compaction','paused-after-open','storage-versions','old-settings','exports','withdrawn','resumed-write'],
+  'mirror-restart':['restart-mirror'],
+  reupgrade:[...entryChecks,'prior-compaction','reused-pointers'],
+  'hot-uninstall':['before-removal','remove-bundle-rows','ordinary','exports'],
+  'cold-uninstall':['ordinary','exports'],
+};
+function declaredPresets(profile) {
+  const pkg = join(profile,'node_modules/her-world'), patch = read(join(pkg,'package.json')).dsh.bundle.patch;
+  return [patch].flat().flatMap(file => parse(readFileSync(join(pkg,file),'utf8')))
+    .flatMap(row => row.insert ?? []).filter(row => row.name === '@deepseek-ai/dsh-agent-preset').map(row => row.config.id);
+}
+const worker = fileURLToPath(new URL('./c4-worker.mjs', import.meta.url));
+function launch(app, dir, env, ports, log, peer, channel) {
+  const binary = join(app, 'MacOS/DeepSeek Harness');
+  return new Promise((resolve, reject) => {
+    const child = spawn('/usr/bin/sandbox-exec', ['-p',workerPolicy(repo, dir, app, ports),binary,'--expose-internals',worker],
+      {cwd:join(dir,'workspace'), env, stdio:['ignore',log.fd,log.fd,'ipc'], timeout:180000, killSignal:'SIGKILL'});
+    channel.send = packet => { if (child.connected) child.send(packet, () => {}); };
+    child.on('message', packet => {
+      if (packet?.type === 'qq-input' && peer.client) peer.client.send(JSON.stringify(packet.message));
+    });
+    child.once('error', reject);
+    child.once('exit', (code, signal) => resolve({code,signal}));
+  });
+}
+function environmentReason(error) {
+  if (['EACCES','EPERM'].includes(error.code)) return 'ENV_PERMISSION_' + error.syscall;
+  return error.code ?? 'ROUNDTRIP_FAILED';
+}
+export async function roundtrip({output, app, baseline, candidate, deps, env, prepare, result}) {
+  const stack = new AsyncDisposableStack();
+  let phase = 'prepare', failure;
+  try {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(),'her-world-c4-')));
+    stack.defer(() => rmSync(dir, {recursive:true,force:true}));
+    fixture(dir);
+    // Exercise actual offline installs before opening even the first loopback socket.
+    const rosters = [baseline,candidate].map(pkg => declaredPresets(install(dir, pkg, deps, env)));
+    result.declaredNewPresets = rosters[1].filter(id => !rosters[0].includes(id));
+    result.checks.push({phase,item:'offline-install-and-fixture',status:'通过',reason:'OK'});
+    if (prepare) return;
+    phase = 'isolation';
+    const capture = await captureServer({reply:meta => ({text:meta.reply.text})});
+    stack.defer(capture.close);
+    const channel = {};
+    const peer = await oneBotPeer(action => {
+      if (action.action === 'send_private_msg' && String(action.params.user_id) === '101') {
+        channel.send?.({type:'qq-delivery', message:action.params.message, at:Number(process.hrtime.bigint()) / 1e6});
+      }
+    });
+    stack.defer(peer.close);
+    const probe = await listenLoopback();
+    stack.defer(probe.close);
+    assert.equal((await probePort(probe.port)).code, 'connected');
+    if (!existsSync(join(app, 'MacOS/DeepSeek Harness'))) throw Object.assign(Error('host not installed'), {code:'ENV_HOST_ABSENT'});
+    let selected;
+    for (phase of phases) {
+      const plain = phase === 'standard-control' || phase === 'cold-uninstall';
+      const pkg = plain ? null : ['baseline','downgrade','mirror-restart'].includes(phase) ? baseline : candidate;
+      if (phase === 'cold-uninstall') assert.ok(!existsSync(join(dir, 'dsh/profiles/desktop/node_modules/her-world')));
+      else if (pkg !== selected) install(dir, pkg, deps, env);
+      selected = pkg;
+      const memory = await listenLoopback();
+      const ports = {capture:Number(new URL(capture.baseURL).port), oneBot:peer.ws.address().port, memory:memory.port};
+      await memory.close();
+      const input = {phase, app, version:pkg?.version, ports, baseURL:capture.baseURL, probe:probe.port};
+      save(join(dir,'input.json'), input);
+      const receipt = join(dir,'phase.json');
+      rmSync(receipt, {force:true});
+      const path = join(output, result.id + '-' + phase + '.log');
+      const log = createWriteStream(path, {flags:'wx',mode:0o600});
+      await new Promise((resolve,reject) => log.once('open',resolve).once('error',reject));
+      const childEnv = {PATH:'/usr/bin:/bin', HOME:join(dir,'home'), DSH_HOME:join(dir,'dsh'), DSH_AGENTS_HOME:join(dir,'agents'),
+        TMPDIR:join(dir,'tmp'), DSH_TELEMETRY_DISABLED:'1', ELECTRON_RUN_AS_NODE:'1', PYTHONDONTWRITEBYTECODE:'1',
+        LANG:'en_US.UTF-8', TZ:'UTC', CHATPET_MEASURE_TOKEN:capture.token};
+      const first = capture.posts.length;
+      let exit;
+      try { exit = await launch(app, dir, childEnv, ports, log, peer, channel); }
+      finally { channel.send = undefined; log.close(); }
+      const observation = existsSync(receipt) ? read(receipt) : null;
+      if (observation?.host) result.host = observation.host;
+      for (const row of observation?.checks ?? []) result.checks.push({phase, ...row});
+      if (exit.code !== 0 || !observation?.completed) {
+        const detail = readFileSync(path, 'utf8');
+        let code = 'HOST_WORKER_FAILED';
+        if (/sandbox-exec:.*(not permitted|denied)/i.test(detail)) code = 'ENV_NESTED_SANDBOX_DENIED';
+        else if (exit.signal === 'SIGABRT') code = 'ENV_ELECTRON_SIGABRT';
+        else if (/\b(?:EPERM|EACCES)\b.*\b(?:listen|mkdtemp)\b/.test(detail + JSON.stringify(observation))) code = 'ENV_HOST_PERMISSION';
+        throw Object.assign(Error('worker ' + (exit.signal ?? exit.code)), {code});
+      }
+      const posts = capture.posts.slice(first);
+      assert.ok(posts.every(post => post.complete && post.status === 200));
+      result.checks.push({phase,item:'worker',status:'通过',reason:'OK',ids:observation.ids, requests:posts.length});
+    }
+  } catch (error) {
+    failure = environmentReason(error);
+    result.checks.push({phase,item:'run',status:'失败',reason:failure,detail:error.message});
+  } finally {
+    await stack.disposeAsync();
+    for (const stage of phases) {
+      const reason = failure ? 'BLOCKED_BY_' + failure : 'PREPARE_ONLY';
+      const expected = [...expectations[stage]];
+      const hook = {candidate:'seed',downgrade:'downgrade',reupgrade:'reupgrade'}[stage];
+      const recorded = item => result.checks.some(row => row.phase === stage && row.item === item);
+      if (hook) for (const scenario of scenarios) {
+        const item = scenario.id + '.' + hook;
+        if (recorded(item)) continue;
+        const missing = result.declaredNewPresets?.length === 0 ? 'CANDIDATE_PRESETS_ABSENT' : 'SCENARIO_NOT_IMPLEMENTED';
+        if (!scenario[hook]) result.checks.push({phase:stage,item,status:'待候选版',reason:missing});
+        else expected.push(item);
+      }
+      for (const item of expected.filter(item => !recorded(item))) {
+        result.checks.push({phase:stage,item,status:failure || prepare ? '未适用' : '失败',
+          reason:failure || prepare ? reason : 'MISSING_CHECK_RECEIPT'});
+      }
+    }
+  }
+}

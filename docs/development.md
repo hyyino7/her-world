@@ -93,6 +93,24 @@ pnpm run verify
 
 PR CI 和发布工作流各自执行全量检查（`.github/workflows/ci.yml:13–16`、`.github/workflows/release.yml:49–53`）。日常只做相关快测。发布入口和冻结候选的方式见[发布与更新说明](github-updates.md#publication)。
 
+### C4 插件降级往返
+
+在恢复过依赖的 macOS 源码检出中，先验证当前骨架，再对带伙伴预设的候选提交运行两条基准线。第一条只做离线打包、临时 profile 实装、包内文件校验和合成样本准备。后两条需要在允许 `sandbox-exec`、Electron 和回环监听的终端运行。
+
+```sh
+pnpm run check:downgrade --prepare-only
+pnpm run check:downgrade --baseline v0.9.0 --candidate HEAD
+pnpm run check:downgrade
+```
+
+`--baseline` 可重复，默认取本地标签 `v0.6.0` 和 `v0.9.0`。`--candidate` 接受本地 git 引用或已冻结的 `.tgz`，默认 `HEAD`。git 输入按指定提交执行 `git archive` 和 `pnpm pack`。每条基准线独占一个临时 HOME、DSH_HOME 和工作区。包管理器通过本地 tgz 离线安装，Channels 的两个依赖取自已恢复的开发环境，宿主提供 DSH peers。默认宿主是 `/Applications/DeepSeek Harness.app`。运行另一份已安装的宿主时传 `--host "/绝对路径/DeepSeek Harness.app"`。每条命令只验证选中的宿主，验收需分别保留 rc.5 与 rc.1 的报告。
+
+每次冷启动沿用该基准线的工作区和会话日志。脚本先留一条标准聊天作卸载对照，再用基准版、候选版、降回的基准版、再次升级的候选版分别走 home、Room 私聊与电视、Desktop。降级后检查暂停状态下的 home 镜像、恢复后的一次实际写入和重启读回。热卸载在同一进程撤销 bundle、移除临时安装并续发标准聊天，随后以该 profile 冷启动复查。模型请求只走回环捕获服务。闹钟、未结算投递、日记、QQ checkpoint 的场景在 [c4-scenarios.mjs](../scripts/checks/lib/c4-scenarios.mjs) 中接入，依次实现 `seed`、`downgrade`、`reupgrade`，后两步可读 seed 保存的合成凭证。
+
+归档和 `result.json` 保存在命令打印的 `.cache/downgrade-roundtrip/run-*/`。报告记录包来源、tgz SHA-256、包内容指纹、各入口的合成会话 ID、阶段和原因码。正式 0.6.0 原包由主人提供，传 `--official-v060 "/绝对路径/her-world-0.6.0.tgz"` 即可离线比对。内容指纹按相对路径排序，计入每个文件的执行位和内容 SHA-256。缺原包时报告标为「未证明」。
+
+退出码 `0` 表示本次所选范围通过，`1` 表示检查或环境失败，`2` 表示宿主流程已跑完，仍有待候选版的检查或缺正式原包证据。当前无伙伴预设的 HEAD 自检，预期宿主流程完整、零失败、新预设专属项为「待候选版」，退出 `2`。环境失败后按原因码在沙箱外重跑原命令。
+
 ## 可选原生检查
 
 `scripts/checks/`、`tests/manual/` 中的原生与窗口检查需要显式指定的隔离环境，不对个人伙伴数据运行。
