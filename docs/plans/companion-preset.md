@@ -212,4 +212,54 @@
 - Console 有旧指针时即提示等待交接，跨日持续显示，复用已有记录。架构第 4、10 节、产品现状和 0.10.0 发布说明草稿已更新。
 - 沙箱外跑 `node scripts/measure/companion-requests.mjs --confined`，本次嵌套 sandbox-exec 拒绝、worker 71。C4 的 rc.5 两条基准已通过未响闹钟、日记已写待完成和 QQ checkpoint。已投递未结算改由 Life 经原生收件箱投递，待沙箱外复跑。合并前仍需行为清单、全量门禁和两宿主两基准的 C4 往返。主人在升级前做备份恢复，验收旧 ID 可续聊及一周实际体验。
 
+- 返工（审查结论必须修 1–6）：`07bd330`–`9e9c6f3` 共 7 个提交。14 项失败逐项核实都是夹具没跟上新资格契约，已按新契约修正。旧 home 能否交接改由 Life、Channels 在 `companionPorts` 登记判定，任何一方缺失、抛错或给不出结论都保留旧 home。Life 自主唤醒时也走单飞交接。生活段、Life 来源和渠道主人路由改用严格的 home 判定。「当面」会话补回已合上日记的保护。会话副本按日志最后一次选择判 guest，旧 home 已排队的尾段按准入位置复制。Codex 沙箱里 `pnpm run test:native-room` 的拍照用例 Electron SIGABRT，属环境失败；不含拍照的原生 Room 检查通过。
+
 ## 审查结论
+第一轮验收（2026-11-29，Codex 只读审查 + Claude 逐条核实）。基线 `4784427`，候选 `e5f06ee`。build、check:types、check:arch、check-release 通过；执行报告列的 5 组快测 269/269 通过（rc.5 原生 C2 未复跑）。**全量测试 1684 项失败 14 项，同一批文件在 main 上 44/44 通过**，所以当前分支过不了门禁。
+
+### 必须修
+
+1. **全量测试 14 项失败，都是这次改动引入的。** 逐个判断是代码回归还是夹具没跟上新契约；夹具按新契约改（用「当面」「生活」建会话、补 `currentPreset`），不放宽断言、不删用例。
+   - `dist/tests/life/life-core-integration.test.js` 3 项：非 home 会话用 `standard`，伙伴段为空（`tests/life/life-core-integration.test.ts:70`）。
+   - `dist/tests/life/review-continuation.test.js` 4 项、`dist/tests/regressions/audit-r7-channel-nudge.test.js` 2 项、`dist/tests/core/measure-switches.test.js` 2 项：`host.workspace.currentPreset is not a function`。起因是 `src/core/native/agent.ts:220` 无条件调它。
+   - `dist/tests/memory/memory-batch.test.js:9`「idle batching retains a committed native summary…」：期望 1 实得 0。要核对是不是 `src/memory/batch.ts:20` 新加的 `nativeScopeFor` 条件改变了合法会话的行为。
+   - `dist/tests/desktop/desktop-work.test.js:8`：工作链没启动（期望 `['working']`，实得 `[]`）。要核对是不是 Desktop 只认「当面」造成的回归。
+   - `tests/arch/known-violations.test.mjs:53`（R5）：`desktop-session` 读的归属标记从 false 变 true，和 `arch/storage.json` 改了写者有关。
+   - 另外 `scripts/checks/check-native-room.mjs:37` 只挂标准预设，Room 现在建「当面」会话，`pnpm run test:native-room` 也要跟着挂两份伙伴预设。
+2. **旧 home 安全点判断会崩，还跨层读别人的数据**（`src/core/companion-foundation.ts:102-113`）。
+   - 微信遇到 `WechatHomeBusy` 会把 `channel-received` 写成 `null`（`src/channels/messaging.ts:175`，`CoreStore.put` 原样存 `null`，`src/core/storage.ts:177-182`）。`receipts.some(row => row.storageId…)` 读到 null 就抛 TypeError，而且这一行在 try 外面，所以旧 home 和 QQ 主人路由都打不开。
+   - 微信的 `{state:'started'}` 在途记录没有 `storageId`、`owner`，被当成「不忙」。
+   - 第一层的 Core 直接读第二层 Life 的 `life.json` 和渠道的收件表，绕过了 4.3 要求复用的 QQ 原日志确认（`src/channels/qq-inbox.ts:79-95`）。按 AGENTS.md「第一层要知道的生活判定登记到 `companionPorts`」的规矩改：Life 登记「旧 home 有没有在途事务」，Channels 登记「有没有未结的 QQ／微信主人收件」，Core 只问这两个端口。任何一方抛错或给不出结论，就保留旧 home。
+3. **只有 Life 自主唤醒时，结清后一直不换家。** Life 运行时按镜像里的旧 ID 调 `resolveHomeAgent`（`src/living/plan/plugin.ts:391`，上游 `vendor/dsh-world/lib/life/home.js:55`）。遇到旧 home 直接返回，不再经过安全点。所以只有前台重开、重启或 QQ 主人消息走 `resolveCompanionHome` 时才会再试；主人不重启又不用 QQ，Life 就一直在旧的编程预设里过日子。这不符合拍板点 8「下次打开再判断」。旧 home 路径要在 Life 的打开和唤醒时也走安全点，并补一条只靠 Life 唤醒就完成换家的测试（现有测试 `tests/behavior-list/companion-preset.test.mjs:192` 是手动 `f.home()` 触发的）。
+4. **空白的新 home 切到「当面」后，仍然拿到 home 专属权限。** 方案 3.3 要求切走就失去 home 资格。
+   - `chatpet.life` 提示和 Life 来源准入只看镜像里的 `runtime.isHome`（`src/living/plan/plugin.ts:117,125`），没用同一个文件里已经收紧的 `isHome()`（`:207`）。
+   - `config.agentPreset` 的 getter 返回 home 会话的实际预设（`src/living/plan/plugin.ts:282-286,298`）。home 被切成「当面」后，上游 `belongsToWorld` 就按「当面」判世界会话（`vendor/dsh-world/lib/sourceArchive.js:26-31`），所有「当面」会话都会被当成世界会话。这个 getter 只在过渡期（还没有新指针）返回旧 home 的实际预设，其余情况一律返回「生活」。
+   - 渠道 `ownerAlive` 只查一般资格（`src/channels/sessions.ts:135`），应改为 home 资格。
+5. **「当面」会话丢了「已合上的日记不能改」的保护。** 以前 home 是 `standard`，上游把伙伴工作区里的标准会话都当世界会话，挂闹钟工具时一起挂 `closedDiaryRefusal` 守卫（`vendor/dsh-world/lib/life/toolRegistry.js:45-52`、`runtime.js:992-996`）。现在适配层只单独注册了三个闹钟工具（`src/living/plan/plugin.ts:87-107`），「当面」会话用原生 `write`、`edit` 能改写历史日记。拍板点 2 只决定保留文件工具，没有批准去掉日期保护。要给「当面」会话补上同一个守卫，复用上游的 `closedDiaryRefusal`，并补测试。
+6. **会话副本补复制的两个漏洞**（`src/core/native/transcripts.ts`）。
+   - 渠道分支只看创建头的 `agentPreset`（`:280`），跳过当前预设核对。空白 guest 切成 `standard` 后，普通正文会进伙伴副本，违反拍板点 7。要改用 `recordedPreset(header, events)`。
+   - 同一绑定下，旧 home 最后一批合法事件已经排队，刷盘前换了家，刷盘就按新资格把整批丢掉（`:283-290`）。已经记录的 `admitted.end` 只用在换绑分支（`:291`）。按补充决定，旧 home 的合法尾段要复制到 `admitted.end`。两种情况都补测试。
+
+### 建议修（不挡合并）
+
+- 写新 home 指针之前，同步再核一次候选的当前预设、成员和归档状态（`src/core/companion-foundation.ts:147-151`）。现在的空档只有微任务那么长，出错也能在下次打开时自愈。
+- Memory：`summary` 已经写进 Bank 后才发现资格失效，也要记下本地 checkpoint，免得以后重复（`src/memory/batch.ts:81-84`）。写进去的是失效前的合法内容。
+- Desktop：已打开的小窗在会话被切成普通后，快照还在投影新正文（`src/desktop/conversation.ts:88-106`）。不进记忆，只是界面显示不一致。
+- `check-release.mjs:31` 对 `companion` 子项改为整行 `deepEqual`，防止 `disabled:true` 这类多出的键漏过。宿主没有 `inspectCompositions` 时（rc.1），`checkCompanionComposition` 会跳过检查，在验收记录里写明。
+- 恢复工具实际执行的证据：QQ 主人和接管 Life 的测试，在同一轮接管里实际执行一次 `read` 或 `write` 并核对回执（`tests/behavior-list/policy-life.test.mjs:80`、`policy-qq.test.mjs:50`）。`scripts/measure/request-diff.mjs:200` 把 home 收紧为只接受「生活」。
+- 补一条自动检查：除迁移读以外，任何地方再写 `companion-home` 或 `desktop-session` 就报警（降级时要靠这两份数据找回原会话）。
+- 一次资格判定里复用同一份绑定和指针，减少 `sessionStatus` 重复的同步读；换家判断只查未结的收件。
+- `40-Life` 的 `agentPreset` 配置已经不起作用，删掉它，同步改 `docs/settings.md:129`。Console 的交接提示现在一有旧指针就显示，拍板点 8 写的是连续多天换不了才提示；改代码或改文档，二选一对齐。
+- 范围声明：Desktop 插件说明、`package.json` 脚本、`docs/development.md`、架构 5.8、C4 辅助文件和额外的测试文件不在 4.2 的字面清单里，合并时在提交说明里列出；第六节补上 `legacy-home-awaiting-handover` 原因码。
+
+### 复查（2026-11-29）
+
+必须修 1–6 逐条核对了改动和新测试，都已修好。在沙箱外复跑：build、check:types、check:arch（新增 0）、check-release 通过；全量测试 1691/1691 通过，Memory 进程用例也在内。没有复跑：rc.5 原生 C2、含拍照的 `test:native-room`、C4 往返、行为清单脚本，这些留给合并前的门禁。
+
+复查时新记下一条限制，交主人知悉：主人在 DSH 里停用 `60-Channels` 或 `40-Life` 时，对应的端口不会登记，home 会一直留在旧会话（按「判断不了就不换」）；Console 会显示交接状态。另外，0.9.0 留下的、没有归属的微信 `started` 记录也会让交接一直等着。
+
+### 待主人拍板（不交 Codex）
+
+- **C4 进不进发行门禁。** 方案第七节写「进发行门禁」，现在 `verify` 和 `release.yml` 都没接。C4 要用本机装好的 DSH，CI 上跑不了；接进 `release.yml` 属于高风险目录。推荐：不改工作流，把「候选提交的 C4 回执 `exitCode 0`」列为发布前的本机必做项，写进 `docs/development.md` 和验收记录。
+- **正式 0.6.0 原包。** GitHub Release `v0.6.0` 上有 `her-world-0.6.0.tgz`（约 115 MB，附 `SHA256SUMS`），npm 上也有。下载后用 `pnpm run check:downgrade -- --official-v060 <tgz>` 补指纹。下载要主人同意。
+- **rc.1 宿主。** 本机没有 rc.1，问主人是否接受只在 rc.5 上验，并写进验收记录。
