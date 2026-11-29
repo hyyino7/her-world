@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,realpathSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,existsSync,readFileSync,writeFileSync,realpathSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {captureServer} from './capture-server.mjs';
 import {app} from './lib/profile.mjs';
-import {workerPolicy} from './lib/confinement.mjs';
+import {oneBotPeer} from '../lib/check-messaging.mjs';
+import {listenLoopback,probePort,workerPolicy} from './lib/confinement.mjs';
 
 const repo = realpathSync(fileURLToPath(new URL('../../',import.meta.url)));
 const worker = fileURLToPath(new URL('./lib/worker.mjs',import.meta.url));
@@ -57,12 +58,18 @@ export function reconcile(result, posts) {
   return {errors,joined};
 }
 
-function execute(env, root, confine) {
+function execute(env, root, confine, ports, peer, deliveries) {
   return new Promise((resolve,reject) => {
     const binary = join(app,'MacOS/DeepSeek Harness'), args = ['--expose-internals',worker];
     const child = spawn(confine ? '/usr/bin/sandbox-exec' : binary,
-      confine ? ['-p',workerPolicy(repo,dirname(root),app),binary,...args] : args,
-      {cwd:root,env,stdio:'inherit',timeout:45*60000});
+      confine ? ['-p',workerPolicy(repo,dirname(root),app,ports),binary,...args] : args,
+      {cwd:root,env,stdio:['inherit','inherit','inherit','ipc'],timeout:45*60000});
+    deliveries.send = packet=>{
+      if (child.connected) child.send(packet,()=>{});
+    };
+    child.on('message',packet=>{
+      if (packet?.type==='qq-input' && peer.client) peer.client.send(JSON.stringify(packet.message));
+    });
     child.on('error',reject);
     child.on('exit',(code,signal)=>code === 0 ? resolve() : reject(Error('rc.5 worker: ' + (signal ?? code))));
   });
@@ -84,7 +91,24 @@ export async function experiment(action, {reference = false,confine = false} = {
       const dest = join(output,id), root = join(dir,'workspace'), home = join(dir,'dsh');
       mkdirSync(dest);
       const capture = await captureServer({file:join(dest,'http.jsonl'),intervalMs:sequence.requestIntervalMs,proxy,reply:proxy ? undefined : meta=>meta.reply});
+      const cleanup = new AsyncDisposableStack();
+      cleanup.defer(capture.close);
       try {
+        const deliveries = {};
+        const peer = await oneBotPeer(action=>{
+          if (action.action==='send_private_msg' && String(action.params.user_id)==='101')
+            deliveries.send?.({type:'qq-delivery',message:action.params.message,at:Number(process.hrtime.bigint())/1e6});
+        });
+        cleanup.defer(peer.close);
+        let probe;
+        if (confine && !proxy) {
+          probe = await listenLoopback();
+          cleanup.defer(probe.close);
+          assert.equal((await probePort(probe.port)).code,'connected','合成探针监听不可达');
+        }
+        const memory = await listenLoopback();
+        cleanup.defer(memory.close);
+        const ports = {capture:Number(new URL(capture.baseURL).port),memory:memory.port,oneBot:peer.ws.address().port};
         mkdirSync(dir);
         for (const d of [root,home,join(dir,'agents'),join(dir,'home'),join(dir,'tmp')]) mkdirSync(d);
         const selected = reference ? original : candidate;
@@ -98,22 +122,29 @@ export async function experiment(action, {reference = false,confine = false} = {
           CHATPET_MEASURE_RUN:randomUUID(),CHATPET_MEASURE_TOKEN:capture.token};
         if (off !== undefined) env.CHATPET_MEASURE_OFF = off;
         json(join(home,'measure-run.json'),{run:env.CHATPET_MEASURE_RUN});
-        json(join(dir,'input.json'),{id,off,reference,baseURL:capture.baseURL,fake:!proxy});
-        try { await execute(env,root,confine); }
+        json(join(dir,'input.json'),{id,off,reference,baseURL:capture.baseURL,ports,probe:probe?.port,fake:!proxy});
+        await memory.close(); // Hand this exact port to the packaged Python service.
+        try { await execute(env,root,confine,ports,peer,deliveries); }
         catch (error) {
+          if (probe && existsSync(join(dir,'probe.json'))) json(join(dest,'probe.json'),JSON.parse(readFileSync(join(dir,'probe.json'))));
           if (!proxy) throw error;
           const failure = {id,valid:false,errors:[error.message],evidence:{denials:null},answers:[],ledger:[],streams:[]};
           json(join(dest,'run.json'),failure);
           return {...failure,posts:capture.posts};
         }
         const result = JSON.parse(readFileSync(join(dir,'result.json')));
+        if (probe) {
+          result.portProbe = JSON.parse(readFileSync(join(dir,'probe.json')));
+          assert.equal(result.portProbe.port,probe.port);
+          assert.equal(result.portProbe.denied,true);
+        }
         const {joined,errors} = reconcile(result,capture.posts);
         result.errors.push(...errors);
         Object.assign(result,{id,joined,packageHash:selected.sha256,valid:!result.errors.length});
         json(join(dest,'run.json'),result);
         return {...result,posts:capture.posts};
       } finally {
-        await capture.close();
+        await cleanup.disposeAsync();
         rmSync(dir,{recursive:true,force:true});
       }
     }

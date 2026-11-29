@@ -40,7 +40,7 @@ export async function openProfile({dir, root, baseURL, off, reference, state, re
     {id:'llm-deepseek', config:{baseURL,apiKeyEnv:'CHATPET_MEASURE_TOKEN'}},
     {id:'00-Core', config:{cwd:root,dataDir:join(root,'.chatpet/data/core'),companionId:'fish',scopeId:'measure',
       ownerActorId:'owner',displayName:'SYNTHETIC_伙伴',character:'SYNTHETIC_一起照料灯塔。',
-      memory:{python:join(repo,'.venv/bin/python'),dataDir:join(root,'.chatpet/data/memory')}}},
+      memory:{python:join(repo,'.venv/bin/python'),serviceEntry:join(repo,'scripts/measure/lib/memory-port.py'),dataDir:join(root,'.chatpet/data/memory')}}},
     {id:'60-Channels',config:{deviceDirectory:profile}},
   ];
   writeFileSync(join(profile,'cordis.patch.yml'),JSON.stringify(overrides));

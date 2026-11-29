@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
-import {oneBotPeer} from '../../lib/check-messaging.mjs';
 
 export async function until(predicate, label, timeout = 30000) {
   const start = performance.now();
@@ -12,30 +11,28 @@ export async function until(predicate, label, timeout = 30000) {
   throw Error('timeout: ' + label);
 }
 
-export async function qqDriver(profile, state) {
+export async function qqDriver(profile, state, port) {
   const {ctx,workspace,agent,ledger,host} = profile;
   const deliveries = [];
-  const peer = await oneBotPeer(action => {
-    if (action.action === 'send_private_msg' && String(action.params.user_id) === '101')
-      deliveries.push({at:performance.now(),message:action.params.message});
-  });
+  const onDelivery = packet=>{if (packet.type==='qq-delivery') deliveries.push(packet);};
+  process.on('message',onDelivery);
   const request = (op,input={}) => ctx.petChannels.request(workspace.id,op,input);
   const status = await request('channelStatus');
   await request('messagingSettings',{expected:status.messaging.config,next:{qq:{enabled:true,ownerReach:true,
-    accountId:'100',ownerSpeakerId:'101',allowPrivate:['101'],wsUrl:'ws://127.0.0.1:'+peer.ws.address().port}}});
-  await until(async () => peer.client && (await request('channelStatus')).messaging.qq.connected,'OneBot connected');
+    accountId:'100',ownerSpeakerId:'101',allowPrivate:['101'],wsUrl:'ws://127.0.0.1:'+port}}});
+  await until(async () => (await request('channelStatus')).messaging.qq.connected,'OneBot connected');
   let id = 7000;
   async function send(step) {
     const start = agent.session.snapshotEvents().length, before = deliveries.length, rows = ledger().length;
-    const sent = performance.now();
+    const sent = Number(process.hrtime.bigint())/1e6;
     const events = () => agent.session.snapshotEvents().slice(start);
     for (let attempt = 1; attempt <= 2; attempt++) {
       state.step.attempt = attempt;
       const messageId = ++id, offset = agent.session.snapshotEvents().length;
       const attemptEvents = () => agent.session.snapshotEvents().slice(offset);
-      peer.client.send(JSON.stringify({time:Math.floor(Date.now()/1000),self_id:100,post_type:'message',
+      process.send({type:'qq-input',message:{time:Math.floor(Date.now()/1000),self_id:100,post_type:'message',
         message_type:'private',sub_type:'friend',message_id:messageId,user_id:101,
-        sender:{user_id:101,nickname:'SYNTHETIC_主人'},message:[{type:'text',data:{text:step.text}}]}));
+        sender:{user_id:101,nickname:'SYNTHETIC_主人'},message:[{type:'text',data:{text:step.text}}]}});
       const accepted = () => events().some(e => e.type === 'user/message' && String(e.data.source.identity?.platformMessageId) === String(messageId));
       try {
         await until(accepted,'QQ input ' + messageId);
@@ -64,5 +61,5 @@ export async function qqDriver(profile, state) {
           r.message.filter(b=>b.type==='text').map(b=>b.data.text)).join('\n')};
     }
   }
-  return {send,close:peer.close};
+  return {send,close:()=>process.off('message',onDelivery)};
 }

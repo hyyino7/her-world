@@ -2,11 +2,18 @@ import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {probePort} from './confinement.mjs';
 import {fixtureClock} from './clock.mjs';
 
 assert.ok(process.versions.electron && process.env.ELECTRON_RUN_AS_NODE === '1');
 const repo = fileURLToPath(new URL('../../../',import.meta.url)), root = process.cwd(), dir = dirname(root);
 const config = JSON.parse(readFileSync(join(dir,'input.json')));
+if (config.probe) {
+  const probe = await probePort(config.probe);
+  // Write the failed qualification too, before loading any model adapter.
+  writeFileSync(join(dir,'probe.json'),JSON.stringify(probe));
+  assert.ok(probe.denied,'无关回环端口没有被系统拒绝 '+probe.code);
+}
 const sequence = JSON.parse(readFileSync(new URL('../sequence.json',import.meta.url)));
 const setTime = fixtureClock(dir,sequence.days[0]);
 const state = {id:config.id, fake:config.fake, blocked:[], step:{id:'startup',attempt:1},
@@ -19,7 +26,7 @@ const {scenario} = await import('./scenario.mjs');
 const sequenceRun = scenario(profile,state,sequence,setTime);
 let qq;
 try {
-  qq = await qqDriver(profile,state);
+  qq = await qqDriver(profile,state,config.ports.oneBot);
   for (const step of sequence.steps) {
     state.step = {id:step.id,attempt:1};
     const start = profile.agent.session.snapshotEvents().length;
