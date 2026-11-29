@@ -42,13 +42,13 @@ export async function checkCompanionRequests(confine=false) {
         for(const post of running) {
           const request=body(post);
           assert.doesNotMatch(JSON.stringify(request),/You are the root agent|coding agent|You are an AI agent powered by DeepSeek Harness/i);
-          assert.match(JSON.stringify(request),/你是SYNTHETIC_伙伴，主人的伙伴。/);
+          assert.match(JSON.stringify(request),/你是SYNTHETIC_伙伴，主人的伙伴。请用中文、以第一人称思考。/);
           assert.deepEqual(request.tools.map(tool=>tool.name).sort(),activeTools.sort());
         }
         for(const post of turn){
           const request=body(post),text=JSON.stringify(request);
           assert.doesNotMatch(text,/You are the root agent|coding agent|You are an AI agent powered by DeepSeek Harness/i);
-          assert.match(text,/你是SYNTHETIC_伙伴，主人的伙伴。/);
+          assert.match(text,/你是SYNTHETIC_伙伴，主人的伙伴。请用中文、以第一人称思考。/);
           assert.deepEqual(request.tools.map(t=>t.name).sort(),tools);
         }
       }
