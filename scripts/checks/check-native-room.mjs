@@ -2,10 +2,12 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, realpathSync, rmSync} from 'node:fs';
-import {createRequire} from 'node:module';
-import {tmpdir} from 'node:os';
+import {createRequire, registerHooks} from 'node:module';
+import {homedir, tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {parse} from 'yaml';
+import {companionPresets} from '../../dist/src/core/companion-presets.js';
 import {mountFixtureServices} from '../lib/native-fixture-mount.mjs';
 import {mountInstalledStandard} from './lib/native-standard-preset.mjs';
 import {call, say} from './lib/native-conversation-scenarios.mjs';
@@ -17,8 +19,20 @@ if (!process.versions.electron) {
   process.exit(child.status ?? 1);
 }
 const root = realpathSync(mkdtempSync(join(tmpdir(),'chatpet-native-room-')));
+process.env.DSH_CHATBOT_ELECTRON_PATH ||= join(process.env.DSH_HOME || join(homedir(),'.dsh'),'electron/Electron.app/Contents/MacOS/Electron');
+process.env.DSH_HOME = join(root,'dsh');
+process.env.DSH_AGENTS_HOME = join(root,'agents');
 const require = createRequire(join(app,'Resources/app.asar/dsh/package.json'));
 const load = name => import(require.resolve('@deepseek-ai/'+name));
+const boot = await load('dsh-app-boot');
+boot.initProfile(boot.resolveProfileDir('desktop'), ['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app']);
+const local = createRequire(import.meta.url);
+const modules = new Map(Object.keys(local('../../package.json').peerDependencies)
+  .map(name => [name,pathToFileURL(require.resolve(name)).href]));
+modules.set('her-world/00-Core',pathToFileURL(local.resolve('her-world/00-Core')).href);
+registerHooks({resolve(name, context, next) {
+  return modules.has(name) ? {url:modules.get(name),shortCircuit:true} : next(name,context);
+}});
 const {Context} = await load('cordis'), {LlmAdapter} = await load('dsh-llm');
 const ctx = new Context();
 ctx.baseUrl = pathToFileURL(join(app,'Resources/app.asar/dsh/index.js')).href;
@@ -50,6 +64,15 @@ try {
   unwrap(await host.services.workspace.initialize(req('init'),{expectedPreferencesRevision:saved.revision}));
   await ctx.plugin(await import('../../dist/src/living/body/plugin.js'));
   await ctx.plugin(await import('../../dist/src/living/plan/plugin.js'));
+  const entries = parse(readFileSync(new URL('../../cordis.patch.yml',import.meta.url),'utf8')).flatMap(patch=>patch.insert ?? []);
+  for (const {id} of Object.values(companionPresets)) {
+    const row = entries.find(entry=>entry.name==='@deepseek-ai/dsh-agent-preset' && entry.config?.id===id);
+    assert.ok(row,id);
+    await ctx.loader.create(row);
+    await ctx.loader.await();
+    const preset = await ctx.agentPresets.resolve(id);
+    assert.ok(preset && !preset.broken, id);
+  }
   const owner = await ctx.plugin(await import('../../dist/src/room/plugin.js'));
   const roomUrl = new URL('/chatpet-room/',ctx.webServer.getOrigin());
   const page = await fetch(new URL('index.html',roomUrl));
@@ -123,7 +146,7 @@ try {
   const images = new DesktopImages(host,()=>ctx.attachments);
   const attachment = await images.admit({mediaType:'image/png',data:png.split(',')[1]});
   async function albumTurn(id,name,args,content) {
-    const {sessionId}=await ctx.sessionController.create({workspaceId:ws.id,sessionId:'photo-test-'+id});
+    const {sessionId}=await ctx.sessionController.create({workspaceId:ws.id,sessionId:'photo-test-'+id,agentPreset:companionPresets.face.id});
     const {agent}=await ctx.sessionController.resolveAgent(sessionId);
     let toolCalled=false;
     program=async function*(){if(!toolCalled){toolCalled=true; yield* call(name,args);}else yield* say('相册完成。');};
