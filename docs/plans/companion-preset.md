@@ -202,4 +202,14 @@
 
 ## 执行结果
 
+- 以 `4784427` 为基线完成 1–7、9、10，按原编号交付九份顺序补丁。第 8 项在 `codex/companion-preset-c4` 独立交付。
+- Core 的预设表、作用域入口、原生提示和 `workspace.sessionStatus` 接通实时选择。没有重复登记 Emotion、Memory 根监听；一次伙伴输入只产生一次观察和情绪更新。发行补丁和检查覆盖两份组合，保留既有导出。
+- Memory、会话副本、用量及 Plan/Economy 按当前资格和来源工作；标准正文留在 DSH，工作区用量照记。切绑时导出回到原工作区。获准的回顾保留按日期读写。
+- Core 和 Plan 在旧 home 结清在途事务后写 `companion-life-home`。Desktop 写 `desktop-face-session`；Room 私聊和电视共用 `chatpet-room-face-<storageId 摘要前 24 位>-<十进制序号>`。两项旧 kind 停写。存储登记和写者测试已更新。
+- 先红后绿：旧标准首步暴露情绪工具；QQ 结清仍停旧家；普通正文进副本；旧积压被记一次失败；空白 home 切「当面」仍有 home 权限；生活记录不可读时提前换家；电视等附件时切回标准仍投递。正式用例覆盖原 QQ、Life 消息 ID 结清和换家后拒绝。
+- C2 初测缺中文身份；实装测出停用时间子项仍可发请求，已修。rc.5 两份合成 profile 均通过外部标准 POST 原字节比较、整份工具清单、实际写回、双向选择和卸载冷恢复。行为清单注明 bash 为经拍板改变。
+- `pnpm run build`、`pnpm run check:types`、`pnpm run check:arch`、`node scripts/checks/check-release.mjs` 各通过一次。分组快测 145、55、50、7、12 项，加 rc.5 原生 C2 一项，共 270 通过、0 失败。架构基线新增 0、消失 0。
+- Console 有旧指针时即提示等待交接，跨日持续显示，复用已有记录。架构第 4、10 节、产品现状和 0.10.0 发布说明草稿已更新。
+- 沙箱外跑 `node scripts/measure/companion-requests.mjs --confined`，本次嵌套 sandbox-exec 拒绝、worker 71。合并前跑行为清单、全量门禁和并行 C4 四路往返。主人在升级前做备份恢复，验收旧 ID 可续聊及一周实际体验。
+
 ## 审查结论
