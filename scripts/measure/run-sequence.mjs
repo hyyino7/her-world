@@ -18,14 +18,14 @@ export const cache = join(repo,'.cache/measure');
 const sequence = JSON.parse(readFileSync(new URL('./sequence.json',import.meta.url)));
 const actionEntries = {enable:'life',wake:'life',water:'life',review:'review',compact:'maintenance'};
 const entries = new Map(sequence.steps.map(s=>[s.id,s.action ? actionEntries[s.action] : 'qq-owner']));
-function pack(root, work, reference) {
+function pack(root, work, reference, tag) {
   const source = reference ? join(work,'reference') : repo;
   const env = {PATH:dirname(process.execPath)+':/usr/bin:/bin',HOME:work,TMPDIR:work,
     npm_config_offline:'true',npm_config_ignore_scripts:'true',XDG_CONFIG_HOME:work,CI:'true'};
   if (reference) {
     mkdirSync(source);
     const tar = join(work,'reference.tar');
-    execFileSync('/usr/bin/git',['archive','-o',tar,'v0.8.0'],{cwd:repo,env});
+    execFileSync('/usr/bin/git',['archive','-o',tar,tag],{cwd:repo,env});
     execFileSync('/usr/bin/tar',['xf',tar,'-C',source],{env});
   }
   const pnpm = process.env.npm_execpath || execFileSync('mise',['which','pnpm'],{cwd:repo,encoding:'utf8'}).trim();
@@ -80,17 +80,17 @@ function execute(env, root, confine, ports, peer, deliveries) {
   });
 }
 
-export async function experiment(action, {reference = false,confine = false} = {}) {
+export async function experiment(action, {reference = false,confine = false,tag='v0.8.0',presetChecks=false} = {}) {
   mkdirSync(cache,{recursive:true,mode:0o700});
   const output = mkdtempSync(join(cache,'experiment-'));
-  const work = join(realpathSync(tmpdir()),'her-world-cost-baseline-1b');
+  const work = join(realpathSync(tmpdir()),presetChecks ? 'her-world-preset-c2' : 'her-world-cost-baseline-1b');
   mkdirSync(work,{mode:0o700}); // Exclusive: never reuse or remove another experiment's directory.
   const dir = join(work,'run');
   console.log('测量结果',output);
   try {
-    const candidate = pack(output,work,false), original = reference && pack(output,work,true);
+    const candidate = pack(output,work,false), original = reference && pack(output,work,true,tag);
     let n = 0;
-    async function run({off,reference = false,perspective} = {}) {
+    async function run({off,reference = false,perspective,override} = {}) {
       const id = String(++n).padStart(3,'0') + '-' + (off || 'baseline');
       const dest = join(output,id), root = join(dir,'workspace'), home = join(dir,'dsh');
       mkdirSync(dest);
@@ -126,9 +126,16 @@ export async function experiment(action, {reference = false,confine = false} = {
           CHATPET_MEASURE_RUN:randomUUID(),CHATPET_MEASURE_TOKEN:capture.token};
         if (off !== undefined) env.CHATPET_MEASURE_OFF = off;
         json(join(home,'measure-run.json'),{run:env.CHATPET_MEASURE_RUN});
-        json(join(dir,'input.json'),{id,off,reference,perspective,baseURL:capture.baseURL,ports,probe:probe?.port});
+        const input={id,off,reference,perspective,presetChecks,override,baseURL:capture.baseURL,ports,probe:probe?.port};
+        json(join(dir,'input.json'),input);
         await memory.close(); // Hand this exact port to the packaged Python service.
-        try { await execute(env,root,confine,ports,peer,deliveries); }
+        try {
+          await execute(env,root,confine,ports,peer,deliveries);
+          if (presetChecks && !reference) {
+            json(join(dir,'input.json'),{...input,resumeChecks:true});
+            await execute(env,root,confine,ports,peer,deliveries);
+          }
+        }
         catch (error) {
           if (probe && existsSync(join(dir,'probe.json'))) json(join(dest,'probe.json'),JSON.parse(readFileSync(join(dir,'probe.json'))));
           throw error;
@@ -138,6 +145,13 @@ export async function experiment(action, {reference = false,confine = false} = {
           result.portProbe = JSON.parse(readFileSync(join(dir,'probe.json')));
           assert.equal(result.portProbe.port,probe.port);
           assert.equal(result.portProbe.denied,true);
+        }
+        if (presetChecks) {
+          assert.deepEqual(result.blocked,[]);
+          assert.ok(capture.posts.every(post=>post.complete && post.status===200));
+          assert.equal(capture.posts.length,result.streams.length);
+          json(join(dest,'run.json'),result);
+          return {...result,posts:capture.posts};
         }
         const {joined,errors} = reconcile(result,capture.posts);
         result.errors.push(...errors);

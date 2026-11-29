@@ -2176,6 +2176,24 @@
       "name": "C1 Room 电视等待画面时切回标准预设会拒绝投递，下次私聊另开当面",
       "l1Stage": "阶段 1",
       "families": []
+    },
+    {
+      "id": "C2-PRESET-1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-request.test.mjs",
+      "name": "C2 当面首步模型请求使用中文身份和伙伴工具",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C2-PRESET-2",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-request.native.mjs",
+      "name": "C2 rc.5 两份 profile 的最终请求、原生写入和空白会话冷恢复",
+      "l1Stage": "阶段 1",
+      "families": []
     }
   ]
 }

@@ -197,7 +197,7 @@ export function perspectiveReport(run,posts,sequence) {
   const reviewHits = review.flatMap(row=>row.hits);
   const wrongRole = expectedRoles.some(([kind,role])=>reviewHits.some(h=>h.kind===kind && h.role!==role));
   const reproduced = review.some(row=>row.hits.some(h=>h.kind==='oldRole') && hasBoth(row.hits));
-  if (meta.agentPreset!=='standard') issues.push('home 预设非 standard');
+  if (!['standard','chatpet-companion-life'].includes(meta.agentPreset)) issues.push('home 预设未知');
   const reviewIssues = [...issues], compressionIssues = [...issues];
   if (review.some(row=>!row.hits.some(hit=>hit.kind==='description'))) reviewIssues.push('缺少回顾活动工具声明');
   if (!run.evidence.review || !hasBoth(reviewHits) || wrongRole) reviewIssues.push('回顾缺少成功回执或双方原话归属');
@@ -284,7 +284,7 @@ export async function offline(runner) {
     if (group === 'lifeTools') {
       const declarations = (r, step) => r.streams.find(s=>s.step===step).tools;
       for (const step of ['life-first','life-due','life-day-two']) {
-        assert.ok(!declarations(baseline,step).includes('bash') && declarations(run,step).includes('bash'),'Life mask');
+        assert.ok(!declarations(baseline,step).includes('write') && declarations(run,step).includes('write'),'Life mask');
       }
       assert.deepEqual(declarations(run,'review'),declarations(baseline,'review'),'review mask');
     }

@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import {experiment} from './run-sequence.mjs';
+import {comparePosts} from './lib/byte-compare.mjs';
+import {companionPresets} from '../../dist/src/core/companion-presets.js';
+
+const tools = ['read','write','edit','pet_keep_photo','pet_list_photos','pet_forget_photo','pet_emotion_update',
+  'pet_memory_read','pet_memory_recall','pet_memory_remember','pet_memory_correct','pet_memory_forget',
+  'room_state','room_garden','room_photo','room_action','pet_economy_state','life_plan_read','life_plan_keep',
+  'life_plan_update','life_activity_control','life_read_segment','life_read_confirm'].sort();
+
+export async function checkCompanionRequests(confine=false) {
+  await experiment(async runner=>{
+    for(const override of [false,true]){
+      const before=await runner.run({reference:true,override});
+      const after=await runner.run({override});
+      const posts=id=>after.posts.filter(p=>p.step===id);
+      comparePosts(before.posts,posts('outside'));
+      const body=post=>JSON.parse(Buffer.from(post.raw,'base64'));
+      const standard=body(posts('outside')[0]);
+      const inside=body(posts('inside')[0]);
+      assert.deepEqual(inside.tools,standard.tools);
+      assert.deepEqual(inside.system,standard.system);
+      // 标准预设在绑定目录会额外读到该目录的 AGENTS.md。其余请求块逐项比较。
+      const localGuidance=part=>part.type==='text' && part.text.startsWith('<system-reminder>\nThe following workspace instructions') &&
+        part.text.includes('Instructions from: AGENTS.md');
+      const ordinary=inside.messages.map(message=>({...message,content:message.content.filter(part=>!localGuidance(part))}));
+      const external=standard.messages.map(message=>({...message,content:message.content.map(part=>part.type==='text' ?
+        {...part,text:part.text.replaceAll('/run/outside"','/run/workspace"')} : part)}));
+      assert.deepEqual(ordinary,external);
+      assert.match(JSON.stringify(inside),override?/SYNTHETIC_STANDARD_OVERRIDE/:/coding agent/);
+      assert.ok(!JSON.stringify(inside).includes('SYNTHETIC_一起照料灯塔'));
+      for(const {id} of Object.values(companionPresets)){
+        const turn=posts(id);
+        assert.equal(turn.length,2);
+        const running=posts('running-'+id).filter(post=>post.session===turn[0].session);
+        assert.ok(running.length>0);
+        const alarms=['plan_next','check_alarm','cancel_alarm'];
+        const activeTools=id===companionPresets.face.id ? [...tools,...alarms] : [
+          ...tools.filter(name=>!['pet_keep_photo','pet_list_photos','pet_forget_photo'].includes(name)),
+          ...alarms,'reach_out','keep_photo','list_photos','forget_photo','read_review_dialogue',
+        ];
+        for(const post of running) {
+          const request=body(post);
+          assert.doesNotMatch(JSON.stringify(request),/You are the root agent|coding agent|You are an AI agent powered by DeepSeek Harness/i);
+          assert.match(JSON.stringify(request),/你是SYNTHETIC_伙伴，主人的伙伴。/);
+          assert.deepEqual(request.tools.map(tool=>tool.name).sort(),activeTools.sort());
+        }
+        for(const post of turn){
+          const request=body(post),text=JSON.stringify(request);
+          assert.doesNotMatch(text,/You are the root agent|coding agent|You are an AI agent powered by DeepSeek Harness/i);
+          assert.match(text,/你是SYNTHETIC_伙伴，主人的伙伴。/);
+          assert.deepEqual(request.tools.map(t=>t.name).sort(),tools);
+        }
+      }
+      console.log(override?'覆盖 standard':'出厂 standard','外部 POST 字节、伙伴身份、完整工具及 write 回执通过');
+    }
+  },{reference:true,tag:'4784427',confine,presetChecks:true});
+}
+
+if(import.meta.main) {
+  assert.ok(process.argv.slice(2).every(arg=>arg==='--confined'));
+  await checkCompanionRequests(process.argv.includes('--confined'));
+}
