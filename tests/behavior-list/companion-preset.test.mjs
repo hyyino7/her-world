@@ -246,3 +246,28 @@ test('C1 渠道单独运行时保留旧 home', async t => {
   f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
   assert.equal((await f.home()).id,sessionId);
 });
+
+test('C1 运行中的 home 切到当面后撤销生活段、唤醒、主人收件和上游世界工具', async t => {
+  const f = await fixture(t,{economy:false});
+  const home = await f.home(), other = f.agent(await f.create('another-face'));
+  const identity={channel:'qq',accountId:'100',conversationType:'private',conversationId:'200',speakerId:'qq:200'};
+  const routes = createChannelHomes(home.ctx,f.host,{dataDirectory:f.repo,ownerHome:f.home,
+    identityAllowed:()=>true,ownerIdentity:()=>true,active:()=>true});
+  try {
+    await f.enable();
+    await routes.open(identity);
+    const message={id:'life-input',role:'user',source:{kind:'dsh-world-life'},content:[]};
+    const admission=()=>f.host.native.sourceTable.admit({sessionId:home.id,message}).kind;
+    const prompt=()=>home.ctx.systemPrompt.assemble({agent:home});
+    assert.match(await prompt(),/当前的自主规划投递会话/);
+    assert.equal(admission(),'accepted');
+    assert.ok(routes.allowsReply(home.id,identity));
+    home.session.append('agent-preset/selected',{agentPreset:'chatpet-companion-face'});
+    await f.emit('agent/created',{agent:other});
+    assert.deepEqual({
+      lifePrompt:(await prompt()).includes('当前的自主规划投递会话'), lifeInput:admission(),
+      ownerRoute:routes.allowsReply(home.id,identity),
+      alarmDefinitions:other.ctx.tools.definitions().filter(tool=>tool.name==='plan_next').length,
+    },{lifePrompt:false,lifeInput:'rejected',ownerRoute:false,alarmDefinitions:1});
+  } finally {routes.stop();}
+});

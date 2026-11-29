@@ -10,6 +10,7 @@ import type {NativeSourceContext} from '../core/native/conversation.js';
 import type {SourceAdapter, SourceBranch} from '../contracts/tables.js';
 import {privateDeviceDirectory} from './bridge.js';
 import {ownerReceiptsBusy} from './qq-inbox.js';
+import {isCompanionHome} from '../core/companion-foundation.js';
 import {sameHomeBinding} from '../core/home-binding.js';
 import {GUEST_PRESET} from './guest.js';
 
@@ -135,8 +136,7 @@ export function createChannelHomes(ctx: Context, host: PetCoreHost, options: Opt
   const allowed = (identity: SpeakerIdentity) => active() && !!identity.conversationType && options.identityAllowed(identity);
   const isOwner = (identity: SpeakerIdentity) => identity.conversationType === 'private' && options.ownerIdentity(identity);
   const ownerAlive = (id: string) => !!owner && owner.id === id && active()
-    && host.workspace.sessionStatus(owner.session,native.get('workspaceRegistry'))?.state === 'ready'
-    && !registry.archivedSessionIds.includes(id);
+    && isCompanionHome(ctx,host,id);
   function latestInput(id:string) {
     const agent=owner?.id===id?owner:guests.get(id)?.agent;
     const event=agent?.session.snapshotEvents().filter(event=>event.type==='user/message' && event.data.source.kind==='user').at(-1);
