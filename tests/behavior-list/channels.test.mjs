@@ -75,9 +75,11 @@ test('钱包的 world.changed 刷新不发送 QQ 主动消息',async t=>{
 
 test('3C Bridge 整理保留路由拒绝和忙时排队，空闲后处理已完成轮次',async t=>{
   const calls=[];
-  const f=await fixture(t,{channels:true,memory:true,economy:false,intervals:true,configure(services){
-    services.set('compaction',{async compactNow(agent){calls.push(agent.id);return null;}});
-  }});
+  const globalCalls=[];
+  const f=await fixture(t,{channels:true,memory:true,economy:false,intervals:true,
+    async compactNow(agent){calls.push(agent.id);return null;},
+    configure(services){services.set('compaction',{async compactNow(agent){globalCalls.push(agent.id);}});},
+  });
   const old=f.host.workspace.companionConfiguration();
   value(await f.host.services.workspace.saveCompanion(f.host.operator.request('bridge-compaction'),{
     workspaceId:'world',expectedSettings:old,settings:{...old,memorySummaryTurns:200,memorySummaryIdleMinutes:60},
@@ -112,6 +114,10 @@ test('3C Bridge 整理保留路由拒绝和忙时排队，空闲后处理已完�
   t.mock.timers.tick(1000);
   await until(()=>batch().turns===0,'Bridge 整理完成');
   assert.deepEqual(calls,[home.id]);
+  const guest=await f.begin('guest');
+  await f.end(guest);
+  assert.equal(f.host.workspace.runtime.store.get('memory-batch',guest.agent.id),undefined);
+  assert.deepEqual(globalCalls,[]);
 });
 
 test('QQ 渠道入口收件后重启不丢失且不重复送达',async t=>{
