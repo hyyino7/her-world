@@ -66,21 +66,52 @@ export const alarm = {
 export const delivered = {
   holdsHome:true,
   async seed(p, old) {
-    if (typeof old.session.append !== 'function')
-      throw new FixtureUnavailable('FIXTURE_NATIVE_ADMISSION_APPEND_UNAVAILABLE');
-    const {createUserMessage} = await p.load('dsh-llm');
+    if (typeof old.steer !== 'function')
+      throw new FixtureUnavailable('FIXTURE_NATIVE_STEER_UNAVAILABLE');
+    const store = await lifeStore(p);
     const job = planAlarm('SYNTHETIC_C4_DELIVERED', -500);
-    const message = createUserMessage({source:{kind:'dsh-world-life'}, content:[{type:'text',text:job.note}]});
-    const pending = {sessionId:old.id, messageId:message.id, sentAt:new Date().toISOString(),
-      scheduledAt:job.at, source:'plan', what:'闹钟', job:{alarm:job}};
-    // Same durable crash cut as C1: native admission exists, Life has not acknowledged it.
-    (await lifeStore(p)).update(state => {
+    // Resume a due alarm from just before its first steer. Life retains the
+    // legacy home, finds no native admission and retries the original job.
+    store.update(state => {
       delete state.greeting;
-      state.alarm = planAlarm('SYNTHETIC_C4_NEXT_ALARM', 7 * dayMs);
+      delete state.alarm;
+      state.delivering = {sessionId:old.id, messageId:randomUUID(), sentAt:job.at,
+        scheduledAt:job.at, source:'plan', what:'闹钟', job:{alarm:job},
+        planRevision:state.planRevision ?? 0, decisionRevision:state.planDecisionRevision ?? 0};
+    });
+    let pending, captureError;
+    // Life has persisted expect() before steer emits this event. Hold that
+    // receipt aside so only the native side of the delivery becomes durable.
+    const stop = p.ctx.on('agent/inbox/inserted', ({agent, message}) => {
+      if (!hasNote(message, job.note) || pending || captureError) return;
+      try {
+        assert.equal(agent.id, old.id, 'LIFE_ORIGINAL_STEER_WRONG_HOME');
+        store.update(state => {
+          assert.equal(state.delivering?.messageId, message.id, 'LIFE_INBOX_RECEIPT_MISMATCH');
+          pending = state.delivering;
+          delete state.delivering;
+          state.alarm = planAlarm('SYNTHETIC_C4_NEXT_ALARM', 7 * dayMs);
+        });
+      } catch (error) { captureError = error; } // DSH contains inbox listener errors.
+    }, {global:true});
+    try {
+      await startAndPause(p, async () => {
+        if (!pending && !captureError) await p.ctx.petLife.runtime?.deliver?.();
+        await until(() => pending || captureError, 'LIFE_ORIGINAL_STEER_TIMEOUT', 100_000);
+        if (captureError) throw captureError;
+      });
+    } finally { stop(); }
+    assert.deepEqual(pending.job.alarm, job, 'LIFE_ORIGINAL_ALARM_CHANGED');
+    assert.equal(pending.scheduledAt, job.at, 'LIFE_ORIGINAL_DEADLINE_CHANGED');
+    assert.equal(pending.source, job.source, 'LIFE_ORIGINAL_SOURCE_CHANGED');
+    assert.equal(pending.sessionId, old.id, 'LIFE_RECEIPT_WRONG_HOME');
+    const inputs = await matchingInputs(p, m => hasNote(m, job.note));
+    assert.deepEqual(inputs, [{sessionId:old.id, messageId:pending.messageId}], 'LIFE_ORIGINAL_ADMISSION_MISSING');
+    assert.equal(wakesAt(store, job.at, 'plan').length, 0, 'LIFE_ORIGINAL_ALREADY_SETTLED');
+    store.update(state => {
+      assert.equal(state.delivering, undefined, 'LIFE_DELIVERY_RECEIPT_REPLACED');
       state.delivering = pending;
     });
-    old.session.append('user/message', message);
-    assert.ok(await p.ctx.sessions.flush(old.session), 'NATIVE_ADMISSION_NOT_FLUSHED');
     return pending;
   },
   async settle(p) {
