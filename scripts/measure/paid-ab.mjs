@@ -12,23 +12,27 @@ export async function paidRuns(runner,proxy) {
   const attempts = [], {budget} = proxy;
   const sequence = JSON.parse(readFileSync(new URL('./sequence.json',import.meta.url)));
   for (const {group,round} of order) {
-    const before = budget.spent;
+    const pilot = round===1 && group==='baseline';
     for (let tryRun=1; tryRun<=2; tryRun++) {
+      const before = budget.spent;
       const result = await runner.run({off:group==='baseline'?undefined:group,proxy});
       const item = {id:result.id,group,round,tryRun,valid:result.valid,errors:result.errors,metrics:metrics(result)};
       attempts.push(item);
       runner.save('paid.json',{attempts,...summarize(attempts)});
-      if (round===1 && group==='baseline' && tryRun===1) {
+      if (budget.stopped) throw Error('额度暂停 '+budget.stopped);
+      if (result.errors.includes('unexpected-slim-projection')) throw Error('新历史发生瘦身');
+      if (pilot && !result.valid && tryRun===2) throw Error('基线第 1 轮两次尝试均无效，详见 paid.json');
+      if (pilot && result.valid) {
         const questions = sequence.steps.filter(step=>/^q\d\d$/.test(step.id));
         const sheet = questions.map((q,i)=>{
           const answer = result.answers.find(a=>a.id===q.id);
           return '## '+(i+1)+'. '+q.text+'\n\n'+(answer?.answer ?? '本遍未回答')+'\n\n主人评分（0–2）____';
         });
         writeFileSync(join(runner.output,'coherence.md'),'# 基线首遍连贯性评分\n\n'+sheet.join('\n\n')+'\n',{mode:0o600});
-        if (!withinPilot(budget.spent-before,budget.remaining)) throw Error('首遍实际开销乘 12 超出剩余额度或无法估算');
+        const cost = budget.spent-before;
+        if (item.metrics.unknownAttempts || !withinPilot(cost,budget.remaining))
+          throw Error('基线首个有效遍开销乘 12 超出剩余额度或无法估算，已花 '+budget.spent+' 元，剩余 '+budget.remaining+' 元');
       }
-      if (budget.stopped) throw Error('额度暂停 '+budget.stopped);
-      if (result.errors.includes('unexpected-slim-projection')) throw Error('新历史发生瘦身');
       if (result.valid) break;
     }
   }

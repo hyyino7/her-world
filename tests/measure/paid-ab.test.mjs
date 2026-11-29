@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
-import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {existsSync,mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -196,11 +196,47 @@ test('真实的试跑控制器从回环代理结算支出，超出外推额度�
   const reports=[];
   const runner={output,save:(_file,r)=>reports.push(r),async run() {
     assert.equal(await f.post(),200);
-    return {id:'pilot',valid:false,errors:['missing-sample'],answers:[],streams:[],evidence:{denials:0},posts:f.server.posts};
+    return {id:'pilot',valid:true,errors:[],answers:Array.from({length:10},(_,i)=>({id:'q'+String(i+1).padStart(2,'0'),answer:'SYNTHETIC_有效遍',firstQQ:1})),streams:[],evidence:{denials:0},posts:f.server.posts};
   }};
   await assert.rejects(paidRuns(runner,{budget:f.guard,key:f.key}),/超出剩余额度/);
   assert.equal(f.receipts.length,1);
   assert.ok(reports[0].byGroup.baseline.knownYuan>0);
-  assert.equal(reports[0].byGroup.baseline.invalid,1);
+  assert.equal(reports[0].byGroup.baseline.valid,1);
   assert.equal(reports[0].byGroup.retire.status,'未测');
+});
+
+test('基线重跑只用首个有效遍外推，失败花费从剩余额度扣除',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-11-26T10:00:00+08:00')});
+  const output=directory(t), tokens=[900000,130000];
+  const f=await setup(t,5,res=>res.end(scriptedSSE({text:'SYNTHETIC_输出'},'deepseek-flash')
+    .replace('"input_tokens":17','"input_tokens":'+tokens.shift())));
+  const reports=[];
+  const runner={output,save:(_name,data)=>reports.push(data),async run({off}){
+    assert.equal(off,undefined);
+    assert.equal(await f.post(),200);
+    const valid=f.receipts.length===2;
+    const answers=Array.from({length:10},(_,i)=>({id:'q'+String(i+1).padStart(2,'0'),firstQQ:10,
+      answer:valid?'SYNTHETIC_有效遍':'SYNTHETIC_作废遍'}));
+    return {id:String(f.receipts.length),valid,errors:valid?[]:['missing-summary'],answers,streams:[],evidence:{denials:0},posts:f.server.posts.slice(-1)};
+  }};
+  await assert.rejects(paidRuns(runner,{budget:f.guard}),/超出剩余额度/);
+  assert.equal(f.receipts.length,2);
+  const sheet=readFileSync(join(output,'coherence.md'),'utf8');
+  assert.equal(sheet.match(/SYNTHETIC_有效遍/g)?.length,10);
+  assert.doesNotMatch(sheet,/SYNTHETIC_作废遍/);
+  const [failed,valid]=f.server.posts;
+  assert.ok(valid.yuan*12 <= 5-valid.yuan && valid.yuan*12 > f.guard.remaining);
+  assert.equal(reports.at(-1).byGroup.baseline.knownYuan,failed.yuan+valid.yuan);
+});
+test('基线两遍都无效时保存两笔并退出，不产生评分表',async t=>{
+  const output=directory(t), f=await setup(t,10,reply), reports=[];
+  const runner={output,save:(_name,data)=>reports.push(data),async run({off}){
+    assert.equal(off,undefined);
+    await f.post();
+    return {id:String(f.receipts.length),valid:false,errors:['missing-summary'],answers:[],streams:[],evidence:{denials:0},posts:f.server.posts.slice(-1)};
+  }};
+  await assert.rejects(paidRuns(runner,{budget:f.guard}),/两次.*无效/);
+  assert.equal(f.receipts.length,2);
+  assert.equal(reports.at(-1).byGroup.baseline.invalid,2);
+  assert.equal(existsSync(join(output,'coherence.md')),false);
 });
