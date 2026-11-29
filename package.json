@@ -110,8 +110,6 @@
     "check:release": "node scripts/checks/check-release.mjs",
     "check:arch": "node scripts/arch/check.mjs",
     "measure:diff": "node scripts/measure/request-diff.mjs",
-    "measure:reconcile": "node scripts/measure/paid-ab.mjs --reconcile",
-    "measure:paid": "node scripts/measure/paid-ab.mjs",
     "metrics": "node scripts/arch/metrics.mjs",
     "test:behavior-list": "node --test tests/behavior-list/index.test.mjs && node scripts/checks/run-behavior-list.mjs",
     "verify": "node scripts/checks/verify.mjs",

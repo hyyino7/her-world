@@ -90,11 +90,11 @@ export async function experiment(action, {reference = false,confine = false} = {
   try {
     const candidate = pack(output,work,false), original = reference && pack(output,work,true);
     let n = 0;
-    async function run({off,reference = false,proxy} = {}) {
+    async function run({off,reference = false} = {}) {
       const id = String(++n).padStart(3,'0') + '-' + (off || 'baseline');
       const dest = join(output,id), root = join(dir,'workspace'), home = join(dir,'dsh');
       mkdirSync(dest);
-      const capture = await captureServer({file:join(dest,'http.jsonl'),intervalMs:sequence.requestIntervalMs,proxy,reply:proxy ? undefined : meta=>meta.reply});
+      const capture = await captureServer({file:join(dest,'http.jsonl'),intervalMs:sequence.requestIntervalMs,reply:meta=>meta.reply});
       const cleanup = new AsyncDisposableStack();
       cleanup.defer(capture.close);
       try {
@@ -105,7 +105,7 @@ export async function experiment(action, {reference = false,confine = false} = {
         });
         cleanup.defer(peer.close);
         let probe;
-        if (confine && !proxy) {
+        if (confine) {
           probe = await listenLoopback();
           cleanup.defer(probe.close);
           assert.equal((await probePort(probe.port)).code,'connected','合成探针监听不可达');
@@ -126,15 +126,12 @@ export async function experiment(action, {reference = false,confine = false} = {
           CHATPET_MEASURE_RUN:randomUUID(),CHATPET_MEASURE_TOKEN:capture.token};
         if (off !== undefined) env.CHATPET_MEASURE_OFF = off;
         json(join(home,'measure-run.json'),{run:env.CHATPET_MEASURE_RUN});
-        json(join(dir,'input.json'),{id,off,reference,baseURL:capture.baseURL,ports,probe:probe?.port,fake:!proxy});
+        json(join(dir,'input.json'),{id,off,reference,baseURL:capture.baseURL,ports,probe:probe?.port});
         await memory.close(); // Hand this exact port to the packaged Python service.
         try { await execute(env,root,confine,ports,peer,deliveries); }
         catch (error) {
           if (probe && existsSync(join(dir,'probe.json'))) json(join(dest,'probe.json'),JSON.parse(readFileSync(join(dir,'probe.json'))));
-          if (!proxy) throw error;
-          const failure = {id,valid:false,errors:[error.message],evidence:{denials:null},answers:[],ledger:[],streams:[]};
-          json(join(dest,'run.json'),failure);
-          return {...failure,posts:capture.posts};
+          throw error;
         }
         const result = JSON.parse(readFileSync(join(dir,'result.json')));
         if (probe) {

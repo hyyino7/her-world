@@ -3,8 +3,7 @@ import {once} from 'node:events';
 import {dirname,join} from 'node:path';
 import {realpathSync} from 'node:fs';
 
-// The actual model can request native filesystem/shell tools. Apply the same
-// OS confinement to the preceding fake qualification and all paid workers.
+// 受限假跑使用系统沙箱限制文件访问，只放行本遍指定的三个回环端口。
 export function workerPolicy(repo, dir, app, {capture,memory,oneBot}) {
   const ports = [capture,memory,oneBot];
   if (new Set(ports).size!==3 || ports.some(port=>!Number.isSafeInteger(port) || port<1 || port>65535))

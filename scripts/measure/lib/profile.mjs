@@ -73,7 +73,7 @@ export async function openProfile({dir, root, baseURL, off, reference, state, re
   await mount('dsh-llm-deepseek-api-key',provider.config);
   assert.deepEqual(ctx.llm.listProviders().map(p=>p.id),['deepseek-official']);
   const model = await ctx.llm.resolveModelInfo('deepseek-official','deepseek-flash');
-  assert.equal(model.context.contextWindow,1048576,'budget ceiling requires rc.5 Flash context');
+  assert.equal(model.context.contextWindow,1048576,'rc.5 Flash 上下文窗口应为 1048576 个 token');
   assert.equal(model.systemPromptUpdate,'in-history'); assert.equal(model.toolUpdate,'addition-only');
   await plugin('00-Core');
   const host = ctx.petCore, switches = [...(reference ? [] : host.native.measureOff)];
