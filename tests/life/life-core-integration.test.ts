@@ -1,5 +1,6 @@
 import test, {type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
+import {companionPresets} from '../../src/core/companion-presets.js';
 import {mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -44,7 +45,7 @@ async function fixture(t:TestContext) {
   const lifetime = new Context();
   const ctx={[Context.isolate]:lifetime[Context.isolate],fiber:lifetime.fiber,effect:lifetime.effect.bind(lifetime),
     on,get:(name:string)=>services.get(name),emit:(name:string,...args:any[])=>{void emit(name,...args);},
-    logger:()=>({warn:(...args:unknown[])=>warnings.push(args)}),agents:{get:(id:string)=>agents.get(id)},tools:{register:()=>()=>{}},
+    logger:()=>({warn:(...args:unknown[])=>warnings.push(args)}),agents:{get:(id:string)=>agents.get(id)},tools:{register:()=>()=>{},guard:()=>()=>{}},
     sessions:{flush:async(session:any)=>{flushes.push(session.id);return persist;}},
     systemPrompt:{context:(section:any)=>{contexts.add(section);return()=>contexts.delete(section);},section:(section:any)=>{sections.add(section);return()=>sections.delete(section);},
       assemble:async(context:any)=>middleware('system-prompt/assemble',[{},context],()=>[...sections.values(),...contexts.values()].map(row=>row.text(context)).filter(Boolean).join('\n\n'))},
@@ -67,7 +68,7 @@ async function fixture(t:TestContext) {
   const mountBody=()=>mount(scope=>mountLivingArea(scope,host,'body',()=>behavior,()=>{},()=>{}));
   let unmountBody=mountBody();
   const unmountLife=mount(scope=>mountLivingArea(scope,host,'plan',()=>life,()=>{},()=>{}));
-  function agent(id:string,preset='standard') {
+  function agent(id:string,preset:string=companionPresets.face.id) {
     const events:any[]=[],session={id,header:{cwd:repo,agentPreset:preset},surface:{nodes:[] as number[]},eventAt:(seq:number)=>events[seq]};
     const result={id,session,ctx,events} as unknown as Agent & {events:any[]};agents.set(id,result);return result;
   }

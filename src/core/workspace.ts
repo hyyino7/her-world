@@ -1,3 +1,4 @@
+import {companionPresets} from './companion-presets.js';
 import { constants, closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, isAbsolute, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -152,10 +153,15 @@ export class CoreWorkspace {
     if (state === 'ready' && target) return {workspaceId:target.id,path:target.path,storageId:this.storageId(),
       bootId:this.runtime.bootId,generation:this.homeGeneration};
   }
-  readCompanionHome(scope: HomeBinding): Readonly<HomeRecord> | undefined {
+  readCompanionHome(scope: HomeBinding, includeLegacy = true): Readonly<HomeRecord> | undefined {
     const current = this.homeScope();
     if (!current || !isDeepStrictEqual(scope,current)) reject('STALE_BINDING', 'Companion home binding changed');
-    const record = this.runtime.store.get<HomeRecord>('companion-home', scope.storageId);
+    const record = this.runtime.store.get<HomeRecord>('companion-life-home', scope.storageId);
+    if (!record && includeLegacy) {
+      const old = this.runtime.store.get<HomeRecord>('companion-home',scope.storageId);
+      check(old === undefined || validHome(old), 'Legacy companion home is invalid');
+      return old && {sessionId:old.sessionId};
+    }
     check(record === undefined || validHome(record), 'Companion home record is invalid');
     return record;
   }
@@ -163,7 +169,7 @@ export class CoreWorkspace {
     this.runtime.store.transaction(() => {
       if (!isDeepStrictEqual(this.readCompanionHome(scope), expected)) reject('CONFLICT', 'Companion home changed');
       check(validHome(next), 'Companion home record is invalid');
-      this.runtime.store.put('companion-home', scope.storageId, next);
+      this.runtime.store.put('companion-life-home', scope.storageId, next);
     });
   }
   private directory(target: WorkspaceTarget): string {
@@ -526,13 +532,20 @@ export class CoreWorkspace {
     const config = { ...docs.config, ...(kind === 'policy' ? { quiet: (value as AttentionPolicy).quiet } : { conversation: (value as CorePreferences).conversation }) };
     this.replace(binding, 'core.json', JSON.stringify(config, null, 2) + '\n');
   }
-  /** One workspace membership check shared by native Core, Memory, Emotion and Desktop. */
-  sessionStatus(session: NativeSessionScope, registry: NativeWorkspaceRegistry | undefined): WorkspaceStatus | null {
-    if (session.header.parentSession || session.header.origin === 'subagent' || session.header.agentPreset === 'chatpet-channel-guest') return null;
+  // 由宿主提供当前投影；离线读取者从同一份日志还原选择后显式传入。
+  currentPreset: (session: NativeSessionScope) => string | null | undefined = session => session.header.agentPreset;
+
+  sessionStatus(session: NativeSessionScope, registry: NativeWorkspaceRegistry | undefined, preset = this.currentPreset(session)): WorkspaceStatus | null {
+    if (session.header.parentSession || session.header.origin === 'subagent') return null;
     const target = preferences(this.runtime).workspace;
     if (!target || (session.header.cwd && session.header.cwd !== target.path)) return null;
     const native = registry?.get(target.id);
     if (native?.path !== target.path || !native.sessionIds.includes(session.id)) return null;
+    if (preset !== companionPresets.face.id) {
+      const scope = this.homeScope();
+      if (!scope || this.readCompanionHome(scope)?.sessionId !== session.id) return null;
+      if (this.readCompanionHome(scope,false) && preset !== companionPresets.life.id) return null;
+    }
     return this.status();
   }
   companionConfiguration(): CompanionConfiguration {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {companionPresets} from '../../src/core/companion-presets.js';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -74,7 +75,8 @@ test('recall retains same-bank history and still removes revoked or unavailable 
 async function runHistory(t: TestContext, off: string, upstreamSeries = false) {
   const {env, write} = marked(t);
   write('fixture');
-  const session = Session.create(SessionId('home'));
+  const id = SessionId('home');
+  const session = Session.create(id, [], {id, version:4, isSeeded:false, createdAt:0, agentPreset:companionPresets.life.id});
   const native = Object.assign(new CoreNative({} as CoreRuntime), {
     measureOff: measureSwitches({...env, CHATPET_MEASURE_OFF: off}, () => {}),
     tools: () => [], observeInputs: () => [], begin: async () => {}, finish() {}, finishTurn: async () => {},
@@ -82,7 +84,7 @@ async function runHistory(t: TestContext, off: string, upstreamSeries = false) {
   const events = new Map<string, Function[]>();
   let masked = false;
   const status = {state: 'ready', target: {id: 'world', path: '/fixture'}};
-  const host = {native, workspace: {status: () => status, storageId: () => 'bank'}} as unknown as PetCoreHost;
+  const host = {native, workspace: {currentPreset: () => session.header.agentPreset, status: () => status, storageId: () => 'bank'}} as unknown as PetCoreHost;
   const tools = {definitions: () => [{name: 'bash'}], register() {}, guard: () => () => {},
     restrict() { masked = true; return () => { masked = false; }; }};
   const ctx = {on(name: string, fn: Function) {
@@ -147,7 +149,7 @@ test('a changed fixed prompt preserves the decision from the native loop when se
     const flags = measureSwitches({...env, CHATPET_MEASURE_OFF: off}, () => {});
     const hooks = new Map<string, Function>();
     const ctx = {
-      get: () => ({native: {measureOff: flags}}),
+      get: () => ({native: {measureOff: flags}, workspace: {currentPreset: () => companionPresets.face.id}}),
       effect() {},
       on(name: string, listener: Function) { hooks.set(name, listener); return () => {}; },
     } as unknown as Context;

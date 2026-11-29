@@ -12,7 +12,7 @@ function fixture(t:TestContext) {
   const roots={a:join(root,'a'),b:join(root,'b')};for(const path of Object.values(roots))mkdirSync(join(path,'.chatpet'),{recursive:true});
   let binding:'a'|'b'='a',registryAvailable=true;
   const workspaces=new Map(Object.entries(roots).map(([id,path])=>[id,{path,sessionIds:[id+'1',id+'2'],attachSession:async()=>{}}]));
-  const logs=new Map(['a1','a2','b1','b2'].map(id=>[id,{header:{id,cwd:roots[id[0] as 'a'|'b']},events:[{seq:0,type:'user/message',text:id}]}]));
+  const logs=new Map(['a1','a2','b1','b2'].map(id=>[id,{header:{id,agentPreset:'chatpet-companion-face',cwd:roots[id[0] as 'a'|'b']},events:[{seq:0,type:'user/message',text:id}]}]));
   const failures=new Set<string>(),opened:string[]=[],warnings:unknown[]=[];
   let beforeRead:((id:string)=>Promise<void>)|undefined;
   const registry={get:(id:string)=>workspaces.get(id),archivedSessionIds:[] as string[]};
@@ -23,6 +23,8 @@ function fixture(t:TestContext) {
       return {header:log.header,read:async()=>{await beforeRead?.(id);return {events:structuredClone(log.events)};},close:async()=>{}};
     }}} as unknown as Context;
   const host={workspace:{status:()=>({state:'ready',target:{id:binding,path:roots[binding],title:binding}}),
+    sessionStatus:(session:{id:string; header:{cwd?:string}},view:typeof registry,preset:string)=>
+      preset==='chatpet-companion-face' && session.header.cwd===roots[binding] && view.get(binding)?.sessionIds.includes(session.id) ? {state:'ready'} : null,
     storageId:()=>binding+'-stable',
     // Both synthetic repositories are migration-ready even when the other one is bound.
     retainedWritesAllowed:(workspaceId:string,path:string,storageId:string)=>Object.entries(roots)

@@ -7,10 +7,15 @@ export function installUsageListener(ctx, host, agentFor) {
     function capture(options) {
         const { sessionId, purpose, provider, model, reasoningEffort } = options;
         const local = sessionId === 'dsh-pet' && purpose?.startsWith('chatpet-');
-        if (!local && (!sessionId || !host.native.nativeScopeFor(sessionId)))
-            return;
         const scope = host.workspace.homeScope();
         const agent = !local && sessionId ? agentFor(sessionId) : undefined;
+        if (!local && !host.native.isGuest(sessionId ?? '')) {
+            const registry = ctx.get('workspaceRegistry');
+            const member = scope && registry?.get(scope.workspaceId);
+            if (!sessionId || !member || member.path !== scope.path || !member.sessionIds.includes(sessionId)
+                || agent?.session.header.cwd && agent.session.header.cwd !== scope.path)
+                return;
+        }
         const presets = ctx.get('agentPresets');
         const preset = local ? '无会话' : agent && presets?.composedPreset(agent.ctx) || '未声明';
         const entry = local ? (purpose === 'chatpet-whisper' || purpose === 'chatpet-dream' ? purpose : 'unknown')

@@ -205,7 +205,9 @@
     },
     {
       "id": "2A5-01",
-      "categories": ["缺库不得空白替代"],
+      "categories": [
+        "缺库不得空白替代"
+      ],
       "level": "L2",
       "file": "tests/behavior-list/domains.test.mjs",
       "name": "仅挂 Economy 交易后缺库拒绝复活旧钱包",
@@ -214,7 +216,9 @@
     },
     {
       "id": "2A5-02",
-      "categories": ["缺库不得空白替代"],
+      "categories": [
+        "缺库不得空白替代"
+      ],
       "level": "L2",
       "file": "tests/behavior-list/domains.test.mjs",
       "name": "整个钱包目录丢失仍拒绝复活旧钱包",
@@ -223,7 +227,9 @@
     },
     {
       "id": "2A5-03",
-      "categories": ["缺库不得空白替代"],
+      "categories": [
+        "缺库不得空白替代"
+      ],
       "level": "L2",
       "file": "tests/behavior-list/domains.test.mjs",
       "name": "空壳钱包库保留原字节并拒绝初始化",
@@ -232,7 +238,9 @@
     },
     {
       "id": "2A5-04",
-      "categories": ["缺库不得空白替代"],
+      "categories": [
+        "缺库不得空白替代"
+      ],
       "level": "L2",
       "file": "tests/behavior-list/domains.test.mjs",
       "name": "钱包缺库时保留旧菜园和免费照料",
@@ -241,7 +249,9 @@
     },
     {
       "id": "2A5-05",
-      "categories": ["缺库不得空白替代"],
+      "categories": [
+        "缺库不得空白替代"
+      ],
       "level": "L2",
       "file": "tests/behavior-list/domains.test.mjs",
       "name": "异绑定的钱包库或证据拒绝复活旧钱包",
@@ -259,7 +269,9 @@
     },
     {
       "id": "2A5-07",
-      "categories": ["缺库不得空白替代"],
+      "categories": [
+        "缺库不得空白替代"
+      ],
       "level": "L2",
       "file": "tests/behavior-list/domains.test.mjs",
       "name": "0.5.0 完成日志挡住双目录丢失后重建钱包并保留免费照料",
@@ -342,7 +354,8 @@
         "5.8.3#8-tv/工具",
         "5.8.4#room/历史",
         "5.8.4#room/组装"
-      ]
+      ],
+      "decision": "经拍板改变（伙伴预设第 2 点）：QQ 接管和 Room 电视均没有 bash。电视继续拒绝执行所有可见工具。"
     },
     {
       "id": "M2A-03",
@@ -438,7 +451,8 @@
         "5.8.4#desktop/组装",
         "5.8.3#1/工具",
         "5.8.4#owner/组装"
-      ]
+      ],
+      "decision": "经拍板改变（伙伴预设第 2 点）：前台保留 read、write、edit，移除 bash；自主轮次仍按来源收紧。"
     },
     {
       "id": "M2A-10",
@@ -493,7 +507,8 @@
       "families": [],
       "policyCells": [
         "5.8.3#3/工具"
-      ]
+      ],
+      "decision": "经拍板改变（伙伴预设第 2 点）：前台保留 read、write、edit，移除 bash；自主轮次仍按来源收紧。"
     },
     {
       "id": "M2A-14",
@@ -519,7 +534,8 @@
       "policyCells": [
         "5.8.2#3/生命周期",
         "5.8.3#3/工具"
-      ]
+      ],
+      "decision": "经拍板改变（伙伴预设第 2 点）：前台保留 read、write、edit，移除 bash；自主轮次仍按来源收紧。"
     },
     {
       "id": "REVIEW-ROLE-01",
@@ -584,7 +600,8 @@
         "5.8.3#5/情绪",
         "5.8.3#2/工具",
         "5.8.3#2/情绪"
-      ]
+      ],
+      "decision": "经拍板改变（伙伴预设第 2 点）：前台保留 read、write、edit，移除 bash；自主轮次仍按来源收紧。"
     },
     {
       "id": "EMOTION-IDENTITY-01",
@@ -651,7 +668,8 @@
         "5.8.3#3/记忆",
         "5.8.3#4/记忆",
         "5.8.4#home/历史"
-      ]
+      ],
+      "decision": "经拍板改变（伙伴预设第 2 点）：QQ 接管和 Room 电视均没有 bash。电视继续拒绝执行所有可见工具。"
     },
     {
       "id": "M2A-23",
@@ -1593,7 +1611,9 @@
       "file": "tests/behavior-list/presentation-voice.test.mjs",
       "name": "Voice 与 Room 分别撤销时，旧录音结束且重载后只接受新识别",
       "l1Stage": "阶段 3",
-      "families": ["关闭后晚到的录音与取消"]
+      "families": [
+        "关闭后晚到的录音与取消"
+      ]
     },
     {
       "id": "3-VOICE-02",
@@ -1620,7 +1640,9 @@
       "file": "tests/behavior-list/presentation-voice.test.mjs",
       "name": "关闭 Channels 时，即使查询尚未结束也会立即取消 QQ 语音",
       "l1Stage": "阶段 3",
-      "families": ["关闭后晚到的录音与取消"]
+      "families": [
+        "关闭后晚到的录音与取消"
+      ]
     },
     {
       "id": "3-ROOM-IMAGES-01",
@@ -1794,7 +1816,9 @@
     },
     {
       "id": "3-CONSOLE-05",
-      "categories": ["同请求重试不重复生效"],
+      "categories": [
+        "同请求重试不重复生效"
+      ],
       "level": "L2",
       "file": "tests/behavior-list/console-wallet.test.mjs",
       "name": "原号查证区分已提交、同号异内容和无证据，显式放弃保留原编号",
@@ -1803,7 +1827,9 @@
     },
     {
       "id": "4-CONSOLE-01",
-      "categories": ["同请求重试不重复生效"],
+      "categories": [
+        "同请求重试不重复生效"
+      ],
       "level": "L2",
       "file": "tests/behavior-list/console-wallet.test.mjs",
       "name": "重启后持久待办按原号查证且只在显式重试时到账一次",
@@ -1821,7 +1847,9 @@
     },
     {
       "id": "3-CONSOLE-06",
-      "categories": ["效果已落盘后结算失败再重启"],
+      "categories": [
+        "效果已落盘后结算失败再重启"
+      ],
       "level": "L2",
       "file": "tests/behavior-list/console-wallet.test.mjs",
       "name": "Console 投喂只查不动，Body 部分提交只由显式同号重试续完",
@@ -1987,7 +2015,9 @@
     },
     {
       "id": "LEDGER-BINDING-01",
-      "categories": ["换目录时在途请求不写旧目录"],
+      "categories": [
+        "换目录时在途请求不写旧目录"
+      ],
       "level": "L2",
       "file": "tests/behavior-list/usage-ledger.test.mjs",
       "name": "模型调用途中换绑又返回时，两份账本都不写，漏记可从设置读回",
@@ -2037,6 +2067,204 @@
       "file": "tests/behavior-list/measure-switches.test.mjs",
       "name": "未启用测量时，请求保留本轮召回并退休旧召回和旧状态",
       "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 标准会话在绑定区内仍使用普通首步权限",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-2",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 原 QQ 凭证在过渡期旧 home 结清，换家后旧 home 失去资格",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-3",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 普通会话只保留 DSH 正文，账本照记标准预设",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-4",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 定时器不消费已失去资格的旧批处理任务",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-5",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 Desktop 显式打开旧会话被拒，新建和重启只复用当面指针",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-6",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 未提交的生活会话不能使用 home 权限，空白 home 切走后重建",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-7",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 旧生活记录无法读取时保留原 home，记录恢复后在安全点换家",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-8",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 空白生活 home 选当面后立即交还 home 专用权限",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-9",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 当面轮只观察一次、只改一次情绪，旧积压不能带入普通新正文",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-10",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 在途生活投递在旧 home 按原消息确认，安全换家只记一次送达",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-11",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 生活运行时当面可以设、查、取消同一个闹钟",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-12",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/policy-room.test.mjs",
+      "name": "C1 Room 电视等待画面时切回标准预设会拒绝投递，下次私聊另开当面",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-13",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 旧 home 等待渠道与生活都能确认，微信重试空记录允许换家",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-14",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 旧 home 在缺少任一交接端口或端口失效时保留",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-15",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 渠道单独运行时保留旧 home",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-16",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 运行中的 home 切到当面后撤销生活段、唤醒、主人收件和上游世界工具",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-17",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 当面文件工具保护已合上的日记，今天和待补写日期按原规则开放",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-18",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 渠道补复制按冷日志的当前预设排除切成标准的 guest",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-19",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 旧 home 排队的合法尾段在同一绑定换家后只复制到准入位置",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-20",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 启动时未准入的旧闹钟和回顾在旧 home 补投结清，下一次生活唤醒换家",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C2-PRESET-1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-request.test.mjs",
+      "name": "C2 当面首步模型请求使用中文身份和伙伴工具",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C2-PRESET-2",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-request.native.mjs",
+      "name": "C2 rc.5 两份 profile 的最终请求、原生写入和空白会话冷恢复",
+      "l1Stage": "阶段 1",
       "families": []
     }
   ]

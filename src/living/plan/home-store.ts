@@ -58,6 +58,7 @@ export function createHomeStore(raw: LifeStore, directory: string, workspace: Co
   }
   return {
     applyArrival,
+    readRaw: raw.read,
     refresh: () => { if (current) refresh(current); },
     sessionId: () => current?.homeSessionId,
     store: {...raw,

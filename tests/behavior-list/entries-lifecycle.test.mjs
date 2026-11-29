@@ -263,7 +263,7 @@ export async function cordisFixture(t, {crop = false, now = new Date(2026,10,15,
     async agent(sessionId='home') {
       const result = await ctx.sessionController.resolveAgent(sessionId);
       if (result.agent) return result.agent;
-      await ctx.sessionController.create({workspaceId:id,sessionId});
+      await ctx.sessionController.create({workspaceId:id,sessionId,agentPreset:'chatpet-companion-face'});
       return agents.get(sessionId);
     },
     async input(text,sessionId='home') {
@@ -379,7 +379,7 @@ if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1]))
     await old.whenIdle();
     const store = createLifeStore(f.directory, Intl.DateTimeFormat().resolvedOptions().timeZone);
     const db = f.core.workspace.runtime.store.db;
-    const record = () => f.core.workspace.runtime.store.get('companion-home',f.core.workspace.storageId());
+    const record = () => f.core.workspace.runtime.store.get('companion-life-home',f.core.workspace.storageId());
     f.registry.archivedSessionIds.push(old.id);
     const entered = Promise.withResolvers(), release = Promise.withResolvers();
     const controller = f.ctx.sessionController, create = controller.create.bind(controller);
@@ -389,7 +389,7 @@ if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1]))
       if (fail === 'native') throw Error('Synthetic native create failure');
       return create(input);
     });
-    if (fail === 'core') db.exec("CREATE TRIGGER reject_home BEFORE UPDATE ON records WHEN OLD.kind='companion-home' BEGIN SELECT RAISE(ABORT,'Synthetic Core commit failure'); END");
+    if (fail === 'core') db.exec("CREATE TRIGGER reject_home BEFORE UPDATE ON records WHEN OLD.kind='companion-life-home' BEGIN SELECT RAISE(ABORT,'Synthetic Core commit failure'); END");
     store.update(state => { state.alarm = {source:'plan',at:new Date().toISOString(),setAt:new Date().toISOString(),note:'Synthetic wake'}; });
     const {preferences} = await f.life.snapshot(f.id);
     let foreground;

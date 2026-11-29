@@ -70,6 +70,7 @@ export function createHomeStore(raw, directory, workspace, scope, changed) {
     }
     return {
         applyArrival,
+        readRaw: raw.read,
         refresh: () => { if (current)
             refresh(current); },
         sessionId: () => current?.homeSessionId,

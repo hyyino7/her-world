@@ -29,5 +29,53 @@
         plugins:
           - id: audience
             name: her-world/channel-guest
+    - id: preset-chatpet-companion-face
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: chatpet-companion-face
+        name: 当面
+        plugins:
+          - id: companion
+            name: her-world/00-Core
+            config: {companionPreset: chatpet-companion-face}
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config: {readImage: false, applyPatch: false}
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate: {compaction: true, toolResultPruner: true}
+            config:
+              - {id: compaction-basic, name: '@deepseek-ai/dsh-compaction-basic'}
+              - {id: command-compact, name: '@deepseek-ai/dsh-command-compact'}
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config: {thresholdChars: 8192, headChars: 4096, tailChars: 1024}
+    - id: preset-chatpet-companion-life
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: chatpet-companion-life
+        name: 生活
+        plugins:
+          - id: companion
+            name: her-world/00-Core
+            config: {companionPreset: chatpet-companion-life}
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config: {readImage: false, applyPatch: false}
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate: {compaction: true, toolResultPruner: true}
+            config:
+              - {id: compaction-basic, name: '@deepseek-ai/dsh-compaction-basic'}
+              - {id: command-compact, name: '@deepseek-ai/dsh-command-compact'}
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config: {thresholdChars: 8192, headChars: 4096, tailChars: 1024}
     - id: chatpet-settings
       name: her-world

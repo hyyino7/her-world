@@ -13,7 +13,7 @@ export declare class UsageEvidence {
     owner: ({ sessionId, message }: SourceInput) => UsageEntry;
     admit(sessionId: string, accepted: readonly Admission[]): void;
     beginStep(sessionId: string, accepted: readonly Admission[], signal?: AbortSignal): ((entered: boolean) => void) | undefined;
-    step(sessionId: string): "life" | "desktop" | "unknown" | "review" | "dsh" | "television" | "qq-owner" | "qq-guest" | "qq-nudge" | "wechat-owner" | "wechat-guest" | "chatpet-whisper" | "chatpet-dream" | "maintenance" | "room" | undefined;
+    step(sessionId: string): "life" | "desktop" | "unknown" | "chatpet-whisper" | "chatpet-dream" | "review" | "dsh" | "television" | "qq-owner" | "qq-guest" | "qq-nudge" | "wechat-owner" | "wechat-guest" | "maintenance" | "room" | undefined;
     end(sessionId: string): void;
 }
 export {};

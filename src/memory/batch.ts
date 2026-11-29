@@ -17,7 +17,7 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
   );
   const matches = (row: Pending) => {
     const status = host.workspace.status();
-    return status.state === 'ready' && status.target?.id === row.workspaceId && status.target.path === row.path;
+    return !!host.native.nativeScopeFor(row.sessionId) && status.state === 'ready' && status.target?.id === row.workspaceId && status.target.path === row.path;
   };
   ctx.on('session/event', (session, event) => {
     if (!host.native.memoryFor(session.id) || event.type !== 'turn/end' || event.data.reason.kind !== 'completed') return;
@@ -72,13 +72,16 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
       if(pending)await memory.capture(sources,binding);
       // Withhold a checkpoint containing withdrawn material without rejecting
       // the native chat or retrying the same unusable summary indefinitely.
+      if (!matches(row) || signal.aborted) return false;
       const decision=pending ? await memory.connection.validate({sources:sources.map(id=>({id,revision:'1'})),memories:[]},bank) : 'ineligible';
       memory.assertBinding(binding);
+      if (!matches(row) || signal.aborted) return false;
       if(decision==='unknown')throw Error('Memory summary source status unavailable');
       if(decision==='ineligible' && pending){pending=undefined;withheld='source_withdrawn_or_corrected';}
       const saved=pending && sources.length ? await memory.connection.call<{id:string}>('summary', { session_id: row.sessionId, summary_seq: pending.seq, content: pending.content,
         sources:sources.map(id=>({id,revision:'1'})) },bank) : undefined;
       memory.assertBinding(binding);
+      if (!matches(row) || signal.aborted) return false;
       if(saved?.id && pending)store.put('native-summary-memory',digest([row.sessionId,pending.seq]),saved.id);
       const latest=store.get<Pending>('memory-batch',row.sessionId)!;
       store.put('memory-batch',row.sessionId,{...latest,lastSummary:{seq:checkpoint,state:saved?.id?'joined':'withheld',reason:saved?.id?null:withheld ?? 'no_observed_sources',at:Date.now()}});

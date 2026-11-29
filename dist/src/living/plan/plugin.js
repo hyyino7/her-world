@@ -1,3 +1,6 @@
+import { createRequire } from 'node:module';
+import { companionPresets } from '../../core/companion-presets.js';
+import { closedDiaryRefusal } from '#dsh-world/life/diary';
 import { formatLocalTime } from '#dsh-world/timeContext';
 import { homeSpend } from '../../core/usage/totals.js';
 import { fail, object, requiredText } from '../../core/tables/console.js';
@@ -8,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { createLifeRuntime } from '#dsh-world/life/runtime';
 import { createLifeStore, durableWrite } from '#dsh-world/life/lifeStore';
 import { registerWorldPrompt } from '../../core/native/prompt.js';
-import { ensureCompanionHomeSession, resolveCompanionHome, resolveHomeAgent } from '../../core/companion-foundation.js';
+import { ensureCompanionHomeSession, isCompanionHome, resolveCompanionHome, resolveHomeAgent } from '../../core/companion-foundation.js';
 import { createHomeStore } from './home-store.js';
 import { defaultLifePreferences, parseLifePreferences } from './library.js';
 import { companionRecordPaths } from '../../core/record-paths.js';
@@ -26,6 +29,7 @@ import { recordGardenPause } from '../economy/garden-clock.js';
 import { lifeDirectories, readLifeControl, readLifeSettings, safeLifeFile } from './control-file.js';
 import { InFlight, LivingView, mountLivingArea, sameHomeBinding, settleCleanup, withLivingCaller } from '../index.js';
 import { lookupLifeOutlet } from '../outlets.js';
+const { lifeTools } = createRequire(import.meta.url)('#dsh-world/life/tools');
 /** The upstream fact layer is the only state writer. World owns scheduling,
  * journal and native home recovery; Core owns every model step and Memory. */
 export class CompanionLife {
@@ -60,6 +64,41 @@ export class CompanionLife {
     }
     activate() {
         const { ctx, host } = this;
+        // 上游在与 home 同预设的会话上自行登记；当面复用相同定义和同一个运行实例。
+        const alarmHost = (agent) => {
+            if (!agent || !this.running() || host.workspace.currentPreset(agent.session) !== companionPresets.face.id
+                || ctx.petWorld.sessionStatus(agent.session)?.state !== 'ready'
+                || this.native().get('workspaceRegistry')?.archivedSessionIds.includes(agent.id))
+                return;
+            return this.runtime;
+        };
+        ctx.effect(() => ctx.tools.guard(({ name, arguments: args, agent }) => {
+            if ((name !== 'write' && name !== 'edit') || !alarmHost(agent) || !this.binding)
+                return;
+            const bound = this.binding, state = bound.home.readRaw();
+            const today = formatLocalTime(new Date(), this.timeZone).slice(0, 10);
+            const open = new Set([today]);
+            if (state.review && state.review.day < today)
+                open.add(state.review.day);
+            if (state.reviewWake)
+                open.add(state.reviewWake.day);
+            return closedDiaryRefusal(name, args, bound.library.paths.diaryDir, agent?.session.header.cwd ?? bound.path, open, today, new Set(state.pendingReviews?.map(item => item.day)));
+        }));
+        const alarmTools = (runtime, current) => lifeTools({
+            notifier: { outlets: [] },
+            planNext: (input, note, validate) => runtime.planNext(input, note, () => { current(); validate?.(); }),
+            checkAlarm: () => runtime.checkAlarm(),
+            cancelAlarm: validate => runtime.cancelAlarm(() => { current(); validate?.(); }),
+        }).filter(tool => tool.name !== 'reach_out');
+        for (const [index, tool] of alarmTools().entries()) {
+            ctx.tools.register({ ...tool, execute: (args, execution) => {
+                    const runtime = alarmHost(execution.agent);
+                    const validate = () => { if (!runtime || alarmHost(execution.agent) !== runtime)
+                        throw Error('会话已离开生活工作区'); };
+                    validate();
+                    return alarmTools(runtime, validate)[index].execute(args, execution);
+                } }, { when: ({ agent }) => !!alarmHost(agent) });
+        }
         for (const dispose of registerPlanTools(ctx, host, this))
             ctx.effect(() => dispose);
         installLifeReview(ctx, host, () => {
@@ -71,9 +110,7 @@ export class CompanionLife {
                 };
         }, this.inFlight);
         registerWorldPrompt(ctx, 'chatpet.life', 34, agent => {
-            if (!this.running() || ctx.petWorld.sessionStatus(agent.session)?.state !== 'ready')
-                return '';
-            return this.runtime?.isHome(agent.id) ?
+            return this.isHome(agent.id) ?
                 '这是你当前的自主规划投递会话，不是生活状态的存储位置。收到生活唤醒时先用 life_plan_read 读取持久计划及版本，然后实际保存本次考虑结果：需要改变意图用 life_plan_update；决定继续原活动或保持等待用 life_plan_keep，不重建活动；需要暂停或取消用 life_activity_control。没有计划时也由你决定，不必等主人逐项安排；想安静等待可保存有原因的空步骤计划并将 nextConsiderAt 设为 null。口头描述、读取状态或只设闹钟都不能代替保存生活意图。经济活动先用 pet_economy_state 查看真实目录、余额与库存；收菜、出售、补种和库存餐食都由你明确选择并写入计划，成熟不会自动处理。阅读步骤先取得该步原 operationId，再用 life_read_segment 接收实际文字，读到内容后用 life_read_confirm 确认原片段，动画或购买不能冒充阅读或读懂。根据兴趣和真实状态安排有原因的完整活动，不用密集动作清单替代生活。由程序持续执行已接受活动，模型回复结束或动画结束不代表活动结束。不必为了每个小动作再唤醒。允许长时间继续、休息或没有下一安排。hold、躺在床上和下次考虑时间都不会让身体入睡；决定睡觉时用 life_plan_update 明确安排 kind=body、action=sleep，再按需要接 hold 等待。入睡要以身体回执及 asleep 状态为准；失败时查看真实原因并修订或恢复原计划，不能用“睡了”的文字代替。有限活动全部完成后若未选下次考虑时间，会给你一次接续机会；你仍可明确选择等待，不会被反复催促。plan_next 设置同一计划下次考虑时间，check_alarm 查看。需要主动联系时用 reach_out，不必每轮发言；生活事件不是用户发言。普通主人聊天无需每轮重写计划。保持现有人设、自述和记忆。' : '';
         });
         const changed = () => this.scheduleTick();
@@ -81,8 +118,8 @@ export class CompanionLife {
         this.scheduleTick();
     }
     registerSource() {
-        this.sourceRegistration = this.host.native.sourceTable.register(createLifeSourceAdapter(this.ctx, this.host, (id, message) => this.running() && this.runtime?.isHome(id) === true && message.source.kind === 'dsh-world-life'
-            && (!('facts' in message.source) || this.runtime.acceptsFactMessage(id, message))));
+        this.sourceRegistration = this.host.native.sourceTable.register(createLifeSourceAdapter(this.ctx, this.host, (id, message) => this.isHome(id) && message.source.kind === 'dsh-world-life'
+            && (!('facts' in message.source) || this.runtime?.acceptsFactMessage(id, message) === true)));
     }
     /** Domain changes and native alarms wake Life; an idle world needs no pump. */
     noticeDomainChange(scope, sourceCurrent) {
@@ -179,7 +216,7 @@ export class CompanionLife {
         const enabled = saved?.enabled ?? false;
         return { enabled, restoreElapsed: enabled, ...(saved?.pauses && { pauses: saved.pauses }) };
     }
-    isHome(id) { return this.running() && this.runtime?.isHome(id) === true; }
+    isHome(id) { return this.running() && this.runtime?.isHome(id) === true && isCompanionHome(this.ctx, this.host, id); }
     homeSessionId() { return this.running() ? this.runtime?.snapshot().homeSessionId : undefined; }
     publishRest() { lookupLifeOutlet(this.ctx, this.host, 'desktop')?.restore(); }
     directory(root) {
@@ -261,7 +298,7 @@ export class CompanionLife {
             return;
         // Foreground Room and Life share Core's single-flight opener. Its moveIn
         // records World's pending arrival, so reusing this home does not skip it.
-        await resolveCompanionHome(this.ctx, this.host, this.preset);
+        const opened = await resolveCompanionHome(this.ctx, this.host);
         if (!canStart())
             return;
         const { store } = bound.home;
@@ -269,8 +306,31 @@ export class CompanionLife {
         const canWrite = () => (this.runtime === runtime || this.drainingRuntime === runtime) && this.isCurrentBinding(bound);
         const member = (id) => active() && this.current()?.sessionIds.includes(id) === true
             && !native.get('workspaceRegistry')?.archivedSessionIds.includes(id) && !host.native.isGuest(id);
+        const currentPreset = () => {
+            if (host.workspace.readCompanionHome(bound.scope, false))
+                return companionPresets.life.id;
+            const id = host.workspace.readCompanionHome(bound.scope)?.sessionId;
+            const session = id && this.ctx.sessions.get(id);
+            return session && host.workspace.currentPreset(session) || companionPresets.life.id;
+        };
+        const eligible = (id) => {
+            const session = this.ctx.sessions.get(id) ?? (opened.id === id ? opened.session : undefined);
+            return !!session && this.ctx.petWorld.sessionStatus(session)?.state === 'ready';
+        };
+        let recoveringAtStartup;
         const runtime = createLifeRuntime({
             ctx: this.ctx, store: { ...store,
+                read: () => {
+                    const state = store.read(), pending = state.delivering;
+                    if (pending && !host.workspace.readCompanionHome(bound.scope, false)) {
+                        const { job } = pending;
+                        // neverRan 把同一个任务对象放回日程；定时器在 start 返回后才打开 home。
+                        if (('alarm' in job && job.alarm.source === 'plan') || 'review' in job)
+                            recoveringAtStartup = id => id === pending.sessionId && (state.delivering === pending
+                                || ('alarm' in job ? state.alarm === job.alarm : state.review === job.review));
+                    }
+                    return state;
+                },
                 write: state => {
                     if (!canWrite())
                         throw Error('生活工作区或执行通道已变化');
@@ -279,7 +339,7 @@ export class CompanionLife {
                 appendWake: wake => { if (canWrite())
                     store.appendWake(wake); },
             },
-            config: { worldId: this.host.workspace.storageId(), agentPreset: this.preset, timeZone: this.timeZone, companionName: this.host.workspace.runtime.identity().displayName },
+            config: { worldId: this.host.workspace.storageId(), get agentPreset() { return currentPreset(); }, timeZone: this.timeZone, companionName: this.host.workspace.runtime.identity().displayName },
             names: { get companion() { return host.workspace.runtime.identity().displayName; }, partner: '主人' },
             options: { worldDir: bound.directory, roomDir: bound.path, diaryDir: bound.library.paths.diaryDir, selfFile: bound.library.paths.selfFile, timeZone: this.timeZone,
                 schedule: () => this.preferences, alarmFile: REVIEW_ALARM_FILE },
@@ -306,7 +366,7 @@ export class CompanionLife {
                     host.native.requestReviewCompaction(id);
             },
             inWorkspace: id => canWrite()
-                && this.current()?.sessionIds.includes(id) === true && !host.native.isGuest(id),
+                && eligible(id) && !host.native.isGuest(id),
             alarmContext: () => [this.living.get('body')?.promptLine(bound.id), bound.plan.summary()].filter(Boolean).join('\n'),
             hasCurrentPlan: () => !!bound.plan.read().plan,
             requirePlanningDecision: true,
@@ -397,6 +457,14 @@ export class CompanionLife {
                 resolveAgent: async (id) => {
                     if (!active())
                         throw Error('生活工作区已切换');
+                    if (!host.workspace.readCompanionHome(bound.scope, false) && !recoveringAtStartup?.(id)) {
+                        const selected = await ensureCompanionHomeSession(this.ctx, host, bound.scope);
+                        if (!active())
+                            throw Error('生活工作区已切换');
+                        // 交接后走上游新家分支，让它释放旧工具、迎接和命名。
+                        if (selected !== id)
+                            return;
+                    }
                     const agent = await resolveHomeAgent(this.ctx, host, bound.scope, id);
                     if (!active() || agent && !member(id))
                         throw Error('生活工作区已切换');
@@ -899,7 +967,7 @@ export function lifeConsoleOperations(life) {
 }
 export function apply(ctx, config = {}) {
     const host = ctx.petCore;
-    return mountLivingArea(ctx, host, 'plan', view => new CompanionLife(ctx, host, config.agentPreset ?? 'standard', view), (life, view) => {
+    return mountLivingArea(ctx, host, 'plan', view => new CompanionLife(ctx, host, companionPresets.life.id, view), (life, view) => {
         life.activate();
         ctx.provide('petLife', life);
         ctx.effect(() => host.native.consoleOperations.register('life', lifeConsoleOperations(life), ctx).revoke);
@@ -920,10 +988,19 @@ export function apply(ctx, config = {}) {
         if (!ports.scopeFor(ctx, 'petLife'))
             return;
         const isHome = (id) => view.lookup('plan')?.value === life && life.isHome(id);
+        const transactions = ports.register('lifeTransactionsBusy', scope => {
+            if (view.lookup('plan')?.value !== life || !sameHomeBinding(host.workspace.homeScope(), scope))
+                return true;
+            const { lifeDirectory } = companionRecordPaths(scope.path);
+            if (!safeLifeFile(join(lifeDirectory, 'life.json')))
+                return false;
+            const state = createLifeStore(lifeDirectory, life.timeZone).read();
+            return state.version !== 1 || Boolean(state.delivering || state.planningWake || state.reviewWake || state.factAcknowledgement);
+        });
         const album = ports.register('lifeOwnsAlbum', isHome);
         const review = ports.register('isRunningLifeHome', isHome);
         const arrival = ports.register('applyHomeArrival', (scope, sessionId) => view.lookup('plan')?.value === life && life.applyHomeArrival(scope, sessionId));
-        return () => settleCleanup(album.revoke, review.revoke, arrival.revoke);
+        return () => settleCleanup(transactions.revoke, album.revoke, review.revoke, arrival.revoke);
     });
 }
 //# sourceMappingURL=plugin.js.map

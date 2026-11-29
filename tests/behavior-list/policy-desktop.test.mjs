@@ -25,7 +25,9 @@ test('Desktop 聊天复用 owner 权限、组装和 Memory，新建前先保存�
   assert.deepEqual(active.prompt.contexts.map(row=>row.name),ownerContexts);
   assert.deepEqual(f.schemas(active),ownerTools);
   assert.ok(f.schemas(active).includes('pet_memory_recall'));
-  assert.equal(await f.tool(active,'bash',{}),'bash');
+  assert.ok(!f.schemas(active).includes('bash'));
+  assert.ok(['read','write','edit'].every(name=>f.schemas(active).includes(name)));
+  await assert.rejects(f.tool(active,'bash',{}),/不可用/);
   await f.end(active,'completed',footer('Desktop owner'));
   await assertEmotion(f,'Desktop owner');
   assertObservation(f,sessionId,message.id,'owner_statement','owner');

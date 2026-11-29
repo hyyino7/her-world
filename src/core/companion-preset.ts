@@ -1,0 +1,30 @@
+import type {Context} from '@deepseek-ai/cordis';
+import type {Agent} from '@deepseek-ai/dsh-agent';
+import {PERSONA_PREFIX_SECTION} from '@deepseek-ai/dsh-system-prompt';
+import type {CompanionPresetId} from './companion-presets.js';
+import type {} from './plugin.js';
+
+export function installCompanionPreset(ctx: Context, id: CompanionPresetId) {
+  // 根监听接收后代作用域的事件。这里仅挂属于这份组合的身份和启动检查。
+  const admitted = (agent?: Agent) => {
+    const core = ctx.get('petCore');
+    return agent && core && core.workspace.currentPreset(agent.session) === id
+      && ctx.get('petWorld')?.sessionStatus(agent.session)?.state === 'ready';
+  };
+  ctx.systemPrompt.section({name:'harness:identity',order:ctx.systemPrompt.getSectionOrder('HARNESS_IDENTITY'),text:''});
+  ctx.inject(['petCore'], scope => {
+    scope.systemPrompt.section({
+      name:PERSONA_PREFIX_SECTION, order:scope.systemPrompt.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX'), interpolate:false,
+      text:({agent}) => {
+        if (!admitted(agent)) return '';
+        const name = scope.petCore.workspace.runtime.identity().displayName;
+        return name ? `你是${name}，主人的伙伴。` : '你是主人的伙伴。';
+      },
+    });
+  });
+  ctx.on('agent/pre-step', async ({agent,step},next) => {
+    if (step > 1 && !admitted(agent)) return {kind:'reject'};
+    if (!admitted(agent)) throw Error('这是伙伴预设，请在伙伴工作区使用，或切回标准预设');
+    return next();
+  },{prepend:true});
+}

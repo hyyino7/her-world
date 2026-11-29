@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {companionPresets} from '../../src/core/companion-presets.js';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -22,7 +23,7 @@ test('the bound Desktop starts the work chain only after its saved threshold and
     displayName:'Fish', character:'A test companion.' });
   const ok = <T>(r: Result<T>) => { if (!r.ok) assert.fail(r.error.message); return r.value; };
   const request = (id: string) => host.operator.request(id);
-  const session: NativeSession = { id:'chat', header:{cwd:repo}, snapshotEvents:()=>[] };
+  const session: NativeSession = { id:'chat', header:{cwd:repo,agentPreset:companionPresets.face.id}, snapshotEvents:()=>[] };
   let publish!: (s: NativeSession, e: NativeEvent) => void;
   let notify!: (operation: string) => void;
   let dispose!: () => void;

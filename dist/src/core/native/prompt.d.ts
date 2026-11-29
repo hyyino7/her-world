@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { type ContextFormed } from '@deepseek-ai/dsh-llm';
 import type { Session } from '@deepseek-ai/dsh-session';
+import { type CompanionPresetId } from '../companion-presets.js';
 declare module '@deepseek-ai/dsh-llm' {
     interface MessageSourceMap {
         'runtime-context': {
@@ -26,10 +27,11 @@ export declare function retireLegacyPrompt(session: Session, turn: number, step:
  */
 export interface WorldPromptRegistration {
     (): void;
+    readonly presets: readonly CompanionPresetId[];
     /** Share the same per-Agent section map across native preset waterfalls. */
     attach(scope: Context): void;
 }
-export declare function registerWorldPrompt(ctx: Context, name: string, order: number, read: (agent: Agent) => string, prepare?: (agent: Agent) => Promise<void>, admit?: (agent: Agent) => Promise<void>, dynamic?: boolean): WorldPromptRegistration;
+export declare function registerWorldPrompt(ctx: Context, name: string, order: number, read: (agent: Agent) => string, prepare?: (agent: Agent) => Promise<void>, admit?: (agent: Agent) => Promise<void>, dynamic?: boolean, presets?: readonly CompanionPresetId[]): WorldPromptRegistration;
 /** DSH owns durable tail snapshots and admission. Operational data is never
  * rendered into the leading system prompt. */
 export declare function registerWorldContext(ctx: Context, name: string, order: number, read: (agent: Agent) => string, prepare?: (agent: Agent) => Promise<void>): WorldPromptRegistration;

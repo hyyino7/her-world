@@ -14,7 +14,7 @@ declare module '@deepseek-ai/cordis' {
 const desktopPolicies: readonly SessionPolicyRow[] = [
   {
     row: 7, branch: 'desktop-chat', trustedActor: '无渠道身份的主人输入',
-    selectionKey: '按存储绑定选择未归档的原生会话', historyScope: '所选原生会话的历史', preset: 'DSH 默认预设',
+    selectionKey: '按存储绑定选择未归档的原生会话', historyScope: '所选原生会话的历史', preset: '当面',
     lifecycle: '按请求去重；停止走原生取消；受管轮次首步前恢复图片', bindingCheck: '工作区、路径、存储和窗口代次',
     inherits: 1,
     tools: {description: '沿用第 1 行的主人工具权限', behaviorIds: ['M2A-09']},

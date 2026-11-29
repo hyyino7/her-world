@@ -1,3 +1,6 @@
+import type {Agent} from '@deepseek-ai/dsh-agent';
+import {installCompanionPreset} from './companion-preset.js';
+import {companionPresetIds, type CompanionPresetId, recordedPreset} from './companion-presets.js';
 import { installNativeTranscripts } from './native/transcripts.js';
 import { createWorldService, type PetWorld } from '../world/service.js';
 import type { Context } from '@deepseek-ai/cordis';
@@ -7,7 +10,7 @@ import { registerAlbumTools } from './album-tools.js';
 
 export const name = '00-Core';
 export const inject = ['agents', 'agentLoop', 'sessions', 'sessionPersistence', 'systemPrompt', 'tools'];
-export type Config = CoreConfig;
+export type Config = CoreConfig | {companionPreset: CompanionPresetId};
 declare module '@deepseek-ai/cordis' {
   interface Context { petCore: PetCoreHost; petWorld: PetWorld }
   interface Events {
@@ -16,8 +19,19 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 export async function apply(ctx: Context, config: Config): Promise<void> {
+  if ('companionPreset' in config) {
+    if (!companionPresetIds.includes(config.companionPreset)) throw Error('伙伴预设 ID 无效');
+    return installCompanionPreset(ctx,config.companionPreset);
+  }
   // No profile/account discovery or implicit installation. Paths and model route are host config.
   const host = createCore(config);
+  host.workspace.currentPreset = session => {
+    const presets = (ctx as unknown as {get(name: 'agentPresets'): {
+      presetForSession?(s: typeof session): string | null;
+    } | undefined}).get('agentPresets');
+    if (presets?.presetForSession) return presets.presetForSession(session);
+    return recordedPreset(session.header,(session as Agent['session']).snapshotEvents());
+  };
   host.native.setMemoryEnabledForNewSessions(false);
   // Startup only inspects the saved binding. Missing documents are prepared by
   // the owner's explicit initialization action, never restored by a restart.
@@ -42,7 +56,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     registerAlbumTools(ctx,host,agent => {
       const status = host.workspace.status();
       if (status.state !== 'ready' || !status.target ||
-        agent.session.header.agentPreset === 'chatpet-channel-guest' || ports.get('watchingTelevision')?.(agent.id) ||
+        ports.get('watchingTelevision')?.(agent.id) ||
         world.sessionStatus(agent.session)?.state !== 'ready' || ports.get('lifeOwnsAlbum')?.(agent.id)) return;
       return host.records.getLibrary(status.target.id).photoTools;
     });
@@ -52,9 +66,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const runtime = host.workspace.runtime;
     const isBound = () => host.workspace.status().state === 'ready';
     const statuses = runtime.capabilityStatuses;
-    statuses['core.conversation'] = () => isBound()
-      ? {state:'ready', reason:'Native DSH owns ordinary conversation execution', supportedOperations:['native-chat']}
-      : {state:'unavailable', reason:'Bind a workspace to use the companion', supportedOperations:[]};
+    statuses['core.conversation'] = () => {
+      if (!isBound()) return {state:'unavailable', reason:'Bind a workspace to use the companion', supportedOperations:[]};
+      const scope=host.workspace.homeScope();
+      const legacy=scope && !host.workspace.readCompanionHome(scope,false) && host.workspace.readCompanionHome(scope);
+      return {state:'ready', reason:legacy ? 'legacy-home-awaiting-handover' : 'Native DSH owns ordinary conversation execution',
+        supportedOperations:['native-chat']};
+    };
     const memoryStatus = statuses['memory.lifecycle'];
     if (memoryStatus) statuses['memory.lifecycle'] = () => {
       const status = memoryStatus();

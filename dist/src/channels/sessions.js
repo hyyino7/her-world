@@ -3,6 +3,9 @@ import { realpathSync } from 'node:fs';
 import { speakerIdentity, conversationKey } from '#dsh-world/ecosystem/shared/identity';
 import { createChannelSessions } from '#dsh-world/ecosystem/shared/sessions';
 import { privateDeviceDirectory } from './bridge.js';
+import { ownerReceiptsBusy } from './qq-inbox.js';
+import { isCompanionHome } from '../core/companion-foundation.js';
+import { sameHomeBinding } from '../core/home-binding.js';
 import { GUEST_PRESET } from './guest.js';
 const keyFor = (identity) => JSON.stringify([conversationKey(identity), identity.conversationType === 'private' ? identity.speakerId : null]);
 const shipment = (identity) => JSON.stringify([keyFor(identity), identity.speakerId, identity.platformMessageId ?? null]);
@@ -99,8 +102,7 @@ export function createChannelHomes(ctx, host, options) {
     const allowed = (identity) => active() && !!identity.conversationType && options.identityAllowed(identity);
     const isOwner = (identity) => identity.conversationType === 'private' && options.ownerIdentity(identity);
     const ownerAlive = (id) => !!owner && owner.id === id && active()
-        && host.workspace.sessionStatus(owner.session, native.get('workspaceRegistry'))?.state === 'ready'
-        && !registry.archivedSessionIds.includes(id);
+        && isCompanionHome(ctx, host, id);
     function latestInput(id) {
         const agent = owner?.id === id ? owner : guests.get(id)?.agent;
         const event = agent?.session.snapshotEvents().filter(event => event.type === 'user/message' && event.data.source.kind === 'user').at(-1);
@@ -172,6 +174,8 @@ export function createChannelHomes(ctx, host, options) {
                 return isOwner(identity) ? 'owner' : 'guest';
         },
     }));
+    const ports = host.native.companionPorts;
+    const receipts = ports.scopeFor(ctx, 'petChannels') && ports.register('ownerReceiptsBusy', scope => ownerReceiptsBusy(host.workspace.runtime.store, scope.storageId, ctx, () => active() && sameHomeBinding(host.workspace.homeScope(), scope)));
     const cleared = ctx.on('session/event', (session, event) => {
         if (event.type === 'turn/end')
             accepted.delete(session.id);
@@ -279,6 +283,7 @@ export function createChannelHomes(ctx, host, options) {
                 return;
             stopped = true;
             void registration.revoke();
+            void receipts?.revoke();
             for (const router of routes.values())
                 router.stop();
             for (const { agent } of guests.values())

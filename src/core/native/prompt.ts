@@ -4,6 +4,7 @@ import { createSystemMessage, createUserMessage, type ContextFormed } from '@dee
 import type { Session } from '@deepseek-ai/dsh-session';
 import { joinContextSections } from '@deepseek-ai/dsh-system-prompt';
 import { reassembleOnChange } from '#dsh-world/worldScope';
+import { companionPresetIds, type CompanionPresetId } from '../companion-presets.js';
 import { INTERACTION_CONTEXT } from '../interaction-presentation.js';
 
 // dsh-agent-loop supplies this upstream message source at runtime.
@@ -92,6 +93,7 @@ export function retireLegacyPrompt(session: Session, turn: number, step: number,
  */
 export interface WorldPromptRegistration {
   (): void;
+  readonly presets: readonly CompanionPresetId[];
   /** Share the same per-Agent section map across native preset waterfalls. */
   attach(scope: Context): void;
 }
@@ -101,10 +103,13 @@ export function registerWorldPrompt(
   prepare?: (agent: Agent) => Promise<void>,
   admit?: (agent: Agent) => Promise<void>,
   dynamic = false,
+  presets: readonly CompanionPresetId[] = companionPresetIds,
 ): WorldPromptRegistration {
   const entries = new Map<Agent, { text: string; dispose: () => void }>();
   function sync(agent: Agent): boolean {
-    const text = read(agent);
+    const selected = ctx.get('petCore')?.workspace.currentPreset(agent.session);
+    const companion = companionPresetIds.find(id=>id===selected);
+    const text = companion && !presets.includes(companion) ? '' : read(agent);
     if(dynamic) {
       let values=dynamicValues.get(agent);
       if(!values)dynamicValues.set(agent,values=new Map());
@@ -177,7 +182,7 @@ export function registerWorldPrompt(
       if (!dynamic) restart.set(agent, Symbol());
     }
     entries.clear();
-  }, {attach});
+  }, {attach, presets});
   attach(ctx);
   ctx.effect(() => dispose);
   return dispose;

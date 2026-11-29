@@ -103,4 +103,5 @@ interface NativeQQ {
 /** Reads only the originally captured native session, including archived logs.
  * It never resolves/creates a home merely to prove whether input was admitted. */
 export declare function probeQQAdmission(native: NativeQQ, submission: QQSubmission, active: () => boolean): Promise<'admitted' | 'absent' | 'unknown'>;
+export declare function ownerReceiptsBusy(store: Pick<CoreStore, 'all'>, storageId: string, native: NativeQQ, active: () => boolean): Promise<() => boolean>;
 export {};

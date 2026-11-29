@@ -146,3 +146,28 @@ export async function probeQQAdmission(native:NativeQQ,submission:QQSubmission,a
   if(agent && (agent.status!=='idle' || [...agent.inbox.nextStep,...agent.inbox.nextTurn].some(item=>item.id===submission.message.id)))return 'unknown';
   return 'absent';
 }
+
+type Receipt = QQReceived | QQBatch | {kind?:undefined; state?:string; owner?:boolean; storageId?:string} | null;
+
+// 只读原投递日志。消费方仍按同一条凭证结清；候选创建期间新增的收件也必须在提交前可见。
+export async function ownerReceiptsBusy(store: Pick<CoreStore,'all'>, storageId: string, native: NativeQQ, active: () => boolean) {
+  const pending = () => store.all<Receipt>(kind).filter(row => {
+    if (row === null || row.storageId && row.storageId !== storageId || row.owner === false) return false;
+    if (row.kind === 'qq-input' || row.kind === 'qq-batch') return row.state !== 'admitted' && row.state !== 'ignored';
+    return row.state !== 'done';
+  });
+  const confirmed = new Map<string,QQBatch>();
+  for (const batch of pending()) {
+    if (batch?.kind === 'qq-batch' && batch.owner && batch.submission
+      && await probeQQAdmission(native,batch.submission,active) === 'admitted') confirmed.set(batch.key,batch);
+  }
+  return () => !active() || pending().some(row => {
+    if (row?.kind === 'qq-batch') {
+      const proof = confirmed.get(row.key);
+      return !proof || digest(proof.submission) !== digest(row.submission) || digest(proof.inputs) !== digest(row.inputs);
+    }
+    if (row?.kind === 'qq-input' && row.state === 'batched' && row.batchId)
+      return !confirmed.get(row.batchId)?.inputs.includes(row.key);
+    return true;
+  });
+}

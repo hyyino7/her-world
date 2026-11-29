@@ -1,3 +1,4 @@
+import {companionPresets,recordedPreset} from '../core/companion-presets.js';
 import { randomUUID } from 'node:crypto';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 
@@ -11,17 +12,18 @@ export interface NativeEvent {
   data: { turn?: number; step?: number; message?: Message; interrupted?: boolean; reason?: { kind: string }; name?: string } & Message;
 }
 export interface NativeSession {
-  id: string; header: { cwd: string; parentSession?: unknown; origin?: string }; snapshotEvents(): NativeEvent[];
+  id: string; header: { cwd: string; agentPreset?:string; parentSession?: unknown; origin?: string }; snapshotEvents(): NativeEvent[];
 }
 interface NativeAgent {
   status: string; session: NativeSession;
   followup(message: ReturnType<typeof createUserMessage>): void;
 }
 export interface NativeDesktopHost {
+  isFace?(session: NativeSession): boolean;
   prepareWorkspace?(): Promise<void>;
   admitImage?(image: {data:string;mediaType:string}): Promise<ReturnType<typeof createUserMessage>['content']>;
   sessionController: {
-    create(req: { workspaceId: string; sessionId: string }): Promise<{ sessionId: string }>;
+    create(req: { workspaceId: string; sessionId: string; agentPreset:string }): Promise<{ sessionId: string }>;
     resolveAgent(id: string): Promise<{ agent?: NativeAgent; error?: Error }>;
     cancel(req: { sessionId: string }): { accepted: boolean };
   };
@@ -143,6 +145,17 @@ export class Conversation {
       if (!ws.sessionIds.includes(input.sessionId) || n.workspaceRegistry.archivedSessionIds.includes(input.sessionId)) throw Error('该会话不属于当前工作区或已归档');
       id = input.sessionId; associate = true;
     }
+    const face = (session:NativeSession) => n.isFace ? n.isFace(session)
+      : recordedPreset(session.header,session.snapshotEvents()) === companionPresets.face.id;
+    if (id) {
+      const {agent,error}=await n.sessionController.resolveAgent(id);
+      this.current(binding,revision,id);
+      if (error || !agent) throw error ?? Error('桌宠会话无法打开');
+      if (!face(agent.session)) {
+        if (action !== 'open' || input.sessionId) throw Error('桌宠只能打开当面会话');
+        id=undefined;
+      }
+    }
     if (action !== 'open' && (!id || id !== input.sessionId)) throw Error('会话已改变，请重新打开小窗');
     if (action === 'new' && id) {
       if (this.snapshot().generating || n.agents.get(id)?.status === 'running') throw Error('请先停止或等回复完成');
@@ -150,13 +163,14 @@ export class Conversation {
       if (session) {
         const saved = await n.sessions.flush(session);
         this.current(binding, revision, id);
+        if (!face(session)) throw Error('桌宠只能打开当面会话');
         if (saved === false) throw Error('会话记录暂未保存，请稍后再新建会话');
       }
       await n.workspaceRegistry.archiveSession(id);
       this.current(binding, revision); id = undefined;
     }
     if (!id) {
-      id = (await n.sessionController.create({ workspaceId: binding.id, sessionId: 'chatpet-' + randomUUID() })).sessionId;
+      id = (await n.sessionController.create({ workspaceId: binding.id, sessionId: 'chatpet-' + randomUUID(), agentPreset:companionPresets.face.id })).sessionId;
       this.current(binding, revision, id); associate = true;
     }
     const { agent, error } = await n.sessionController.resolveAgent(id);
@@ -164,6 +178,7 @@ export class Conversation {
     if (error) throw error;
     if (!agent || agent.session.id !== id || agent.session.header.cwd !== binding.path)
       throw Error('当前会话不属于绑定工作区');
+    if (!face(agent.session)) throw Error('桌宠只能打开当面会话');
     if (associate) this.save(key, id);
     if (this.active?.id !== id) { this.attempt = undefined; this.pending = false; this.stoppedText.clear(); }
     this.active = { id, binding, session: agent.session };
@@ -178,6 +193,7 @@ export class Conversation {
           const content = input.image ? await n.admitImage?.(input.image) : [];
           if (input.image && !content) throw Error('原生图片附件服务暂不可用');
           this.current(binding, revision, id);
+          if (!face(agent.session)) throw Error('桌宠只能打开当面会话');
           const message = createUserMessage({ content: [...(text ? [{ type: 'text' as const, text }] : []), ...(content ?? [])], source: { kind: 'user', rpcId: input.requestId } });
           this.claimUsage?.(id, message.id);
           agent.followup(message);

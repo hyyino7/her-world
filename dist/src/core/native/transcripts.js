@@ -2,6 +2,7 @@ import { constants, closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, open
 import { join, relative, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { companionPresets, recordedPreset } from '../companion-presets.js';
 import { sameHomeBinding } from '../home-binding.js';
 import { reject } from '../storage.js';
 const equal = isDeepStrictEqual;
@@ -34,8 +35,9 @@ export class NativeTranscripts {
             // Membership was already checked on the native event. The optional
             // workspace service may unload before Core's final persistence barrier.
             const unavailable = async (_id) => { throw Error('Native workspace mutations are unavailable during shutdown'); };
-            return { target: status.target, workspace: { path: status.target.path, sessionIds: this.last.sessionIds, attachSession: unavailable },
-                registry: { get: () => undefined, archivedSessionIds: this.last.archived, archiveSession: unavailable } };
+            const workspaceSnapshot = { path: status.target.path, sessionIds: this.last.sessionIds, attachSession: unavailable };
+            return { target: status.target, workspace: workspaceSnapshot,
+                registry: { get: (id) => id === status.target.id ? workspaceSnapshot : undefined, archivedSessionIds: this.last.archived, archiveSession: unavailable } };
         }
         if (!workspace || workspace.path !== status.target.path)
             throw Error('Native workspace binding changed');
@@ -174,7 +176,7 @@ export class NativeTranscripts {
         }
         const found = this.channelScope(session.id, registry, target.path);
         if (found && session.header.cwd === found.scope.directory && !session.header.parentSession
-            && session.header.agentPreset === 'chatpet-channel-guest')
+            && this.host.workspace.currentPreset(session) === 'chatpet-channel-guest')
             this.schedule(session.id);
     }
     async restoreCopy(copy, workspace, path, registry, validate = () => { }) {
@@ -283,13 +285,21 @@ export class NativeTranscripts {
         const workspace = channel?.workspace ?? ownerWorkspace;
         if (!workspace.sessionIds.includes(sessionId))
             return;
+        const live = this.native().sessions.get(sessionId);
+        // A pending write belongs to the originating binding. A live old home
+        // authorizes only the prefix it had already produced on that binding.
+        const preset = live ? this.host.workspace.currentPreset(live) : companionPresets.face.id;
+        const session = live ?? { id: sessionId, header: { cwd: target.path } };
+        if (!channel && this.host.workspace.sessionStatus(session, registry, preset)?.state !== 'ready')
+            return;
+        const admitted = channel ? undefined : { preset, end: live?.seq };
         const stat = lstatSync(target.path);
         if (!stat.isDirectory() || stat.isSymbolicLink())
             throw Error('Native transcript workspace root changed');
         const managed = lstatSync(join(target.path, '.chatpet'));
         if (!managed.isDirectory() || managed.isSymbolicLink())
             throw Error('Native transcript managed directory changed');
-        return { sessionId, root: target.path, workspaceId: target.id, storageId: this.host.workspace.storageId(), cwd: channel?.scope.directory ?? target.path,
+        return { sessionId, admitted, root: target.path, workspaceId: target.id, storageId: this.host.workspace.storageId(), cwd: channel?.scope.directory ?? target.path,
             dev: stat.dev, ino: stat.ino, managedDev: managed.dev, managedIno: managed.ino, archived: registry.archivedSessionIds.includes(sessionId),
             ...(channel ? { channel: { directory: channel.scope.relativeDirectory, prefix: channel.scope.prefix } } : {}) };
     }
@@ -331,8 +341,28 @@ export class NativeTranscripts {
                 return; // Native child sessions are intentionally not portable owner logs.
             if (reader.header.cwd !== cwd || scope.channel && reader.header.agentPreset !== 'chatpet-channel-guest')
                 throw Error('Native transcript session scope changed');
-            const events = (await reader.read()).events;
+            let events = (await reader.read()).events;
             requireWritable();
+            const preset = recordedPreset(reader.header, events);
+            if (scope.channel && preset !== 'chatpet-channel-guest')
+                return;
+            if (scope.admitted) {
+                const current = this.host.workspace.status().target;
+                let prefixOnly = true;
+                if (current?.id === workspaceId && current.path === root && this.host.workspace.storageId() === storageId) {
+                    const registry = this.native().get('workspaceRegistry');
+                    const captured = { get: (id) => id === workspaceId ? { path: root, sessionIds: [sessionId] } : undefined };
+                    prefixOnly = this.host.workspace.sessionStatus({ id: sessionId, header: reader.header }, registry ?? captured, preset)?.state !== 'ready';
+                    if (prefixOnly && scope.admitted.end === undefined)
+                        return;
+                }
+                if (prefixOnly) {
+                    if (scope.admitted.end !== undefined)
+                        events = events.slice(0, scope.admitted.end);
+                    if (recordedPreset(reader.header, events) !== scope.admitted.preset || reader.header.origin === 'subagent')
+                        return;
+                }
+            }
             const file = join(this.validateScope(scope), key(sessionId));
             if (existsSync(file)) {
                 const previous = this.read(file);

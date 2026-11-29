@@ -4,6 +4,7 @@ import {readFileSync, existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {parse} from 'yaml';
+import {companionPresets} from '../../dist/src/core/companion-presets.js';
 import semver from 'semver';
 
 export function checkBundleExports(root, manifest) {
@@ -21,7 +22,26 @@ export function checkBundleExports(root, manifest) {
     assert.equal(typeof target, 'string', 'Missing export for bundle entry ' + name);
     assert.equal(require.resolve(name), resolve(root, target), 'Incorrect export target for ' + name);
   }
+  const companionRows = new Set();
+  for (const {id,name} of Object.values(companionPresets)) {
+    const row = entries.get('preset-'+id);
+    assert.equal(row?.name,'@deepseek-ai/dsh-agent-preset');
+    assert.equal(row.config.id,id);
+    assert.equal(row.config.name,name);
+    const [persona,time,fs,compact] = row.config.plugins;
+    assert.deepEqual(row.config.plugins.map(p=>p.id),['companion','time-context','tool-fs','compaction']);
+    checkEntry(persona,'./00-Core');
+    assert.deepEqual(persona.config,{companionPreset:id});
+    assert.deepEqual(time,{id:'time-context',name:'@deepseek-ai/dsh-time-context'});
+    assert.deepEqual(fs,{id:'tool-fs',name:'@deepseek-ai/dsh-tool-fs',config:{readImage:false,applyPatch:false}});
+    assert.deepEqual(compact,{id:'compaction',name:'cordis:group',group:true,isolate:{compaction:true,toolResultPruner:true},
+      config:[{id:'compaction-basic',name:'@deepseek-ai/dsh-compaction-basic'},
+        {id:'command-compact',name:'@deepseek-ai/dsh-command-compact'},
+        {id:'tool-result-pruner',name:'@deepseek-ai/dsh-compaction-tool-result-pruner',config:{thresholdChars:8192,headChars:4096,tailChars:1024}}]});
+    companionRows.add(row);
+  }
   for (const row of rows) {
+    if (companionRows.has(row)) continue;
     if (row.id === 'chatpet-channel-preset') continue;
     checkEntry(row, row.id === 'chatpet-settings' ? '.' : `./${row.id}`);
   }

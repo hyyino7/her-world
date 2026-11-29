@@ -525,14 +525,14 @@ export function apply(ctx:Context) {
       return directory ? [directory, economyAdoptionPath(resolve(directory, '../../..'))] : undefined;
     },stop=>{stopAccess=stop;});
     const scope=(agent?:Agent)=>{
-      if(!agent || agent.session.header.agentPreset==='chatpet-channel-guest' || host.native.isGuest(agent.id) || !host.native.manages(agent.id))return;
+      if(!agent || host.native.isGuest(agent.id))return;
       const bound=ctx.petWorld.sessionStatus(agent.session),current=host.workspace.status();
       if(bound?.state!=='ready'||current.state!=='ready'||!current.target||bound.target?.id!==current.target.id)return;
       return current.target.id;
     };
     const output={schema:{type:'string' as const},render:(_:unknown,value:string)=>[{type:'text' as const,text:value}]};
     const stateTool=defineTool({name:economyStateToolDeclaration.name,description:'读取同一伙伴的真实钱包、库存、商店目录、读物与书签、待确认消费及近期流水。基础餐食和饮水免费。种植、收获、出售和消费由你明确选择并写入持久生活计划，不会自动派工、发工资或凭文字增加物品。',parameters:stateParameters,output,
-      execute:async(args,exec)=>{const id=scope(exec.agent);check(id,'Economy requires an admitted owner conversation');
+      execute:async(args,exec)=>{const id=scope(exec.agent);check(id && exec.agent && host.native.manages(exec.agent.id),'Economy requires an admitted owner conversation');
         const validate=()=>{exec.signal.throwIfAborted();check(scope(exec.agent)===id,'Economy conversation admission changed');host.native.validate(exec.agent!.id);};
         if(args.factIds){check(args.factIds.length>=1&&args.factIds.length<=16,'Expected 1–16 fact IDs');validate();
           const facts=await service.readFacts(id,args.factIds);validate();return JSON.stringify({facts});}

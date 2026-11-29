@@ -47,10 +47,13 @@ test('QQ 主人私聊进 home，同一收件可重查且不能授权另一消息
   assert.equal(accept({...message,id:'another-native-message'}),false);
   const active=await f.begin(home.id,message);
   assert.equal(f.host.native.isAutonomous(home.id),false);
-  assert.ok(f.schemas(active).includes('bash'));
-  assert.equal(await f.tool(active,'bash',{}),'bash');
+  assert.ok(!f.schemas(active).includes('bash'));
+  assert.ok(['read','write','edit'].every(name=>f.schemas(active).includes(name)));
+  await assert.rejects(f.tool(active,'bash',{}),/不可用/);
   await f.step(active);
-  assert.equal(await f.tool(active,'bash',{}),'bash');
+  assert.ok(!f.schemas(active).includes('bash'));
+  assert.ok(['read','write','edit'].every(name=>f.schemas(active).includes(name)));
+  await assert.rejects(f.tool(active,'bash',{}),/不可用/);
   await f.end(active,'completed',footer('QQ owner'));
   assert.equal(accept(message),false,'turn/end 清除收件授权');
   await until(()=>transport.sent.length===1,'QQ 回复送达');
@@ -209,7 +212,8 @@ test('QQ 真实收件在 Life 后续步接管，回顾日记和 Memory 来源跨
   assert.ok(!home.inbox.nextTurn.some(row=>row.id===message.id));
   await f.step(life,[message]);
   assert.equal(f.host.native.isAutonomous(home.id),false);
-  assert.equal(await f.tool(life,'bash',{}),'bash');
+  assert.ok(f.schemas(life).includes('edit'));
+  await assert.rejects(f.tool(life,'bash',{}),/不可用/);
   await f.end(life);
   await until(()=>transport.sent.length===1);
   assert.equal(home.session.snapshotEvents().filter(event=>event.type==='turn/start').length,1);

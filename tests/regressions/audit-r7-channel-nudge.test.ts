@@ -18,11 +18,13 @@ function fixture(guest=false,group=false) {
   let active=true,permit=true,storageId='bank-a',guestHook:any;
   const native=new CoreNative({} as any);
   native.resolveNativeScope=()=>({workspaceId:'owner',path:directory,storageId,guest});
-  const host={native,workspace:{runtime:native.runtime,sessionStatus:()=>({state:'ready'})}} as unknown as PetCoreHost;
+  const host={native,workspace:{runtime:native.runtime,
+    status:()=>({state:'ready',target:{id:'owner-ws',path:directory}}),homeScope:()=>({storageId}),
+    currentPreset:()=> 'chatpet-companion-life',readCompanionHome:()=>({sessionId:'owner'}),sessionStatus:()=>({state:'ready'})}} as unknown as PetCoreHost;
   const registry={get:(id:string)=>workspaces.get(id),archivedSessionIds:[] as string[],async create(path:string){const previous=[...workspaces.values()].find(w=>w.path===path);if(previous)return previous;const w={id:'guest-ws',path,sessionIds:[] as string[]};workspaces.set(w.id,w);return w;}};
   const ctx:any={on(name:string,fn:Function){if(name==='agent/pre-step')guestHook=fn;else listeners.add(fn);return()=>listeners.delete(fn);},
     tools:{restrict(){}},systemPrompt:{section(){},getSectionOrder(){return 1;},suppressRuntimeContext(){}},inject(){},
-    sessions:{flush:async()=>{}},get(name:string){return {workspaceRegistry:registry,agentPresets:{composedPreset:()=>GUEST_PRESET},sessionController:{
+    sessions:{get:(id:string)=>agents.get(id)?.session,flush:async()=>{}},get(name:string){return {workspaceRegistry:registry,agentPresets:{composedPreset:()=>GUEST_PRESET},sessionController:{
       async create({sessionId,workspaceId,agentPreset}:any){const w=workspaces.get(workspaceId);w.sessionIds.push(sessionId);makeAgent(sessionId,w.path,agentPreset);return {sessionId};},
       async resolveAgent(id:string){return {agent:agents.get(id)};},async rename(){}},petTranscripts:{async registerChannelWorkspace(){}},petCore:host}[name];}};
   const emit=(agent:any,type:string,data:any)=>{const event={type,data};agent.events.push(event);for(const fn of listeners)fn(agent.session,event);};
@@ -33,7 +35,8 @@ function fixture(guest=false,group=false) {
         emit(agent,'assistant/message',{message:{content:[{type:'text',text:message.source.kind==='user'?agent.firstReply:'nudge answer'}]},stream:[]});
         emit(agent,'turn/end',{turn:1,reason:{kind:'completed'}});},firstReply:''};agents.set(id,agent);return agent;
   }
-  const owner=makeAgent('owner');
+  workspaces.set('owner-ws',{id:'owner-ws',path:directory,sessionIds:['owner']});
+  const owner=makeAgent('owner',directory,'chatpet-companion-life');
   const homes=createChannelHomes(ctx,host,{dataDirectory:join(directory,'.chatpet/data/channels'),ownerHome:async()=>owner,
     active:()=>active,identityAllowed:()=>permit,ownerIdentity:id=>!guest && id.speakerId==='qq:owner'});
   const identity={channel:'qq' as const,accountId:'one',conversationId:group?'group':'private',conversationType:group?'group' as const:'private' as const,
@@ -166,7 +169,7 @@ for(const authorized of [true,false])test(`R7-02: actual Core pre-step ${authori
       :{kind:'rejected',reason:'missing grant'}});
   native.observeInputs=()=>[];
   native.begin=async()=>{begins++;throw Error('Guest retry must not start autonomous owner work');};
-  const host={native,workspace:{status:()=>status,storageId:()=>'bank'}} as unknown as PetCoreHost;
+  const host={native,workspace:{currentPreset:()=>agent.session.header.agentPreset,status:()=>status,storageId:()=>'bank'}} as unknown as PetCoreHost;
   const ctx={on(name:string,fn:Function){handlers.set(name,[...(handlers.get(name)??[]),fn]);return()=>{};},effect(){},get(){return undefined;},
     tools:{definitions:()=>[],register:()=>()=>{},guard:()=>()=>{}},agents:new Map([[agent.id,agent]]),
     logger:()=>({debug(){},warn(){}})} as unknown as Context;

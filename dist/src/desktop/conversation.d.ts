@@ -29,6 +29,7 @@ export interface NativeSession {
     id: string;
     header: {
         cwd: string;
+        agentPreset?: string;
         parentSession?: unknown;
         origin?: string;
     };
@@ -40,6 +41,7 @@ interface NativeAgent {
     followup(message: ReturnType<typeof createUserMessage>): void;
 }
 export interface NativeDesktopHost {
+    isFace?(session: NativeSession): boolean;
     prepareWorkspace?(): Promise<void>;
     admitImage?(image: {
         data: string;
@@ -49,6 +51,7 @@ export interface NativeDesktopHost {
         create(req: {
             workspaceId: string;
             sessionId: string;
+            agentPreset: string;
         }): Promise<{
             sessionId: string;
         }>;

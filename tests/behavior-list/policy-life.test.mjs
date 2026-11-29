@@ -38,7 +38,7 @@ test('Life 自主工具调用达到次数上限',async t=>{
 test('新增后台来源的工具限制在首步组装模型 schema 前生效',async t=>{
   const f=await fixture(t,{policy:true,life:false,economy:false});
   const baseline=await f.begin();
-  assert.ok(baseline.prompt.tools.some(tool=>tool.name==='bash'));
+  assert.ok(baseline.prompt.tools.some(tool=>tool.name==='write'));
   await f.end(baseline);
 
   const kind='synthetic-background';
@@ -55,7 +55,7 @@ test('新增后台来源的工具限制在首步组装模型 schema 前生效',a
   baseline.agent.followup(message);
   const active=await f.begin(baseline.agent.id,message);
   const names=active.prompt.tools.map(tool=>tool.name);
-  assert.ok(!names.includes('bash'),'首步组装发送给模型的 schema 已屏蔽 bash');
+  assert.ok(!names.includes('write'),'首步组装发送给模型的 schema 已屏蔽 write');
   assert.ok(names.includes('read'));
   await f.end(active);
 });
@@ -78,10 +78,13 @@ test('主人原生 steering 在 Life 后续步解除工具和自主限额',async
   assert.equal(f.host.native.isAutonomous(home.id),true,'入队先解除工具继承限制');
   await f.step(active,[home.inbox.nextStep.find(row=>row.id===owner.id)]);
   assert.equal(f.host.native.isAutonomous(home.id),false,'接管发生在同一轮的第二步');
-  assert.ok(f.schemas(active).includes('bash'));
-  assert.equal(await f.tool(active,'bash',{}),'bash');
+  assert.ok(!f.schemas(active).includes('bash'));
+  assert.ok(['read','write','edit'].every(name=>f.schemas(active).includes(name)));
+  await assert.rejects(f.tool(active,'bash',{}),/不可用/);
   await f.step(active);
-  assert.equal(await f.tool(active,'bash',{}),'bash');
+  assert.ok(!f.schemas(active).includes('bash'));
+  assert.ok(['read','write','edit'].every(name=>f.schemas(active).includes(name)));
+  await assert.rejects(f.tool(active,'bash',{}),/不可用/);
   await f.end(active);
 });
 

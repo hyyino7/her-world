@@ -10,6 +10,8 @@ export class CompanionPorts {
         lifeOwnsAlbum: new RegistrationTable(),
         watchingTelevision: new RegistrationTable(),
         isRunningLifeHome: new RegistrationTable(),
+        lifeTransactionsBusy: new RegistrationTable(),
+        ownerReceiptsBusy: new RegistrationTable(),
         applyHomeArrival: new RegistrationTable(),
     };
     bind(ctx, ownerScope) {

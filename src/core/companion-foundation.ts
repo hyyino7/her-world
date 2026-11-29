@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { join } from 'node:path';
 import { createHome } from '#dsh-world/life/home';
+import {checkCompanionComposition,companionPresets} from './companion-presets.js';
 import { Faults } from '#dsh-world/faults';
 import { renderTemplate } from '#dsh-world/worldPrompt';
 import type { PetCoreHost } from './index.js';
@@ -50,7 +51,10 @@ function recordedHome(host: PetCoreHost): string | undefined {
 /** Foreground home identity does not imply that autonomous Life is enabled. */
 export function isCompanionHome(ctx: Context, host: PetCoreHost, sessionId: string): boolean {
   const current = workspace(ctx,host);
-  return !!current && current.target.sessionIds.includes(sessionId)
+  const session = ctx.sessions.get(sessionId as Agent['id']);
+  const scope = host.workspace.homeScope();
+  if (!session || !scope || host.workspace.readCompanionHome(scope,false) && host.workspace.currentPreset(session) !== companionPresets.life.id) return false;
+  return !!current && host.workspace.sessionStatus(session,current.registry)?.state === 'ready' && current.target.sessionIds.includes(sessionId)
     && !current.registry.archivedSessionIds.includes(sessionId) && !host.native.isGuest(sessionId) && recordedHome(host) === sessionId;
 }
 
@@ -70,7 +74,7 @@ function controller(ctx: Context) {
   check(value, 'Native session controller is unavailable');
   return value;
 }
-export async function resolveHomeAgent(ctx: Context, host: PetCoreHost, scope: HomeBinding, id: string) {
+async function inspectHomeAgent(ctx: Context, host: PetCoreHost, scope: HomeBinding, id: string) {
   const before = currentHomeWorkspace(ctx,host,scope);
   if (before.registry.archivedSessionIds.includes(id)) return;
   check(before.target.sessionIds.includes(id) && !host.native.isGuest(id), 'Companion home does not belong to the workspace');
@@ -78,28 +82,73 @@ export async function resolveHomeAgent(ctx: Context, host: PetCoreHost, scope: H
   const after = currentHomeWorkspace(ctx,host,scope);
   if (after.registry.archivedSessionIds.includes(id) || !result.agent && result.error?.code === 'session/not-found') return;
   check(!result.error && result.agent?.id === id && !host.native.isGuest(id)
-    && host.workspace.sessionStatus(result.agent.session,after.registry)?.state === 'ready', 'Companion home is unavailable');
+    && after.target.sessionIds.includes(id) && result.agent.session.header.cwd === scope.path
+    && !result.agent.session.header.parentSession && result.agent.session.header.origin !== 'subagent', 'Companion home is unavailable');
   return result.agent;
 }
+export async function resolveHomeAgent(ctx: Context, host: PetCoreHost, scope: HomeBinding, id: string) {
+  const agent = await inspectHomeAgent(ctx,host,scope,id);
+  if (!agent || recordedHome(host) !== id) return;
+  if (host.workspace.readCompanionHome(scope,false)) {
+    if (host.workspace.currentPreset(agent.session) !== companionPresets.life.id) return;
+    checkCompanionComposition(ctx,agent,companionPresets.life.id);
+  }
+  return agent;
+}
+
+async function legacyBusyCheck(host: PetCoreHost, scope: HomeBinding, agent?: Agent) {
+  const ports = host.native.companionPorts;
+  const life = ports.get('lifeTransactionsBusy'), channels = ports.get('ownerReceiptsBusy');
+  try {
+    const receiptsBusy = await channels?.(scope);
+    return () => {
+      try {
+        return !life || !channels || ports.get('lifeTransactionsBusy') !== life || ports.get('ownerReceiptsBusy') !== channels
+          || life(scope) !== false || receiptsBusy?.() !== false
+          || !!agent && (agent.status !== 'idle' || agent.inbox.nextStep.length > 0 || agent.inbox.nextTurn.length > 0);
+      } catch { return true; }
+    };
+  } catch { return () => true; }
+}
+
 function offerArrival(host: PetCoreHost, scope: HomeBinding, sessionId: string) {
   if (host.workspace.readCompanionHome(scope)?.arrivalPending)
     host.native.companionPorts.get('applyHomeArrival')?.(scope,sessionId);
 }
-export function ensureCompanionHomeSession(ctx: Context, host: PetCoreHost, scope: HomeBinding, preset: string): Promise<string> {
+export function ensureCompanionHomeSession(ctx: Context, host: PetCoreHost, scope: HomeBinding, _preset?: string): Promise<string> {
   currentHomeWorkspace(ctx,host,scope);
   let state = openings.get(host);
   if (!state || state.generation !== scope.generation) openings.set(host,state = {generation:scope.generation});
   const flight = state;
   return flight.promise ??= Promise.resolve().then(async () => {
     const old = host.workspace.readCompanionHome(scope);
-    if (old && await resolveHomeAgent(ctx,host,scope,old.sessionId)) return old.sessionId;
+    const legacy = old && !host.workspace.readCompanionHome(scope,false);
+    const previous = old && await resolveHomeAgent(ctx,host,scope,old.sessionId);
+    const busy = legacy && await legacyBusyCheck(host,scope,previous);
+    const retain = () => {
+      if (busy && busy()) {
+        check(previous, '旧生活会话仍有未结事务，请恢复原会话后重试');
+        return true;
+      }
+      return !!previous && !legacy;
+    };
+    if (retain()) return old!.sessionId;
+    const preset = companionPresets.life.id;
+    const candidate = async (id:string) => {
+      const agent = await inspectHomeAgent(ctx,host,scope,id);
+      if (!agent || host.workspace.currentPreset(agent.session) !== preset) return false;
+      checkCompanionComposition(ctx,agent,preset);
+      return true;
+    };
     let sessionId = flight.candidate;
-    if (!sessionId || !await resolveHomeAgent(ctx,host,scope,sessionId)) {
+    if (!sessionId || !await candidate(sessionId)) {
       currentHomeWorkspace(ctx,host,scope);
       sessionId = (await controller(ctx).create({workspaceId:scope.workspaceId,agentPreset:preset})).sessionId;
       flight.candidate = sessionId;
-      check(await resolveHomeAgent(ctx,host,scope,sessionId),'New companion home is unavailable');
+      check(await candidate(sessionId),'New companion home is unavailable');
     }
+    currentHomeWorkspace(ctx,host,scope);
+    if (retain()) return old!.sessionId;
     host.workspace.writeCompanionHome(scope,old,{sessionId,arrivalPending:true});
     flight.candidate = undefined;
     offerArrival(host,scope,sessionId);
@@ -108,7 +157,7 @@ export function ensureCompanionHomeSession(ctx: Context, host: PetCoreHost, scop
 }
 
 /** Reuse World's recorded native home without starting its schedules or wakeups. */
-export async function resolveCompanionHome(ctx: Context, host: PetCoreHost, preset?: string): Promise<Agent> {
+export async function resolveCompanionHome(ctx: Context, host: PetCoreHost, _preset?: string): Promise<Agent> {
   ctx = owners.get(host) ?? ctx;
   const scope = host.workspace.homeScope();
   check(scope, 'Bind the companion workspace before opening its home');
@@ -121,12 +170,12 @@ export async function resolveCompanionHome(ctx: Context, host: PetCoreHost, pres
     const active = () => host.workspace.homeScope()?.generation === scope.generation;
     const member = (session: Agent['session']) => active() && !selected().registry.archivedSessionIds.includes(session.id)
       && !host.native.isGuest(session.id) && host.workspace.sessionStatus(session,selected().registry)?.state === 'ready';
-    const selectedPreset = preset || native.get('agentPresets')?.composedPreset(ctx) || 'standard';
+    const selectedPreset = companionPresets.life.id;
     const logger = ctx.logger('chatpet-home');
     const home = createHome({roomDir:bound.path, agentPreset:selectedPreset,
       get title() {const name=host.workspace.runtime.identity().displayName; return name ? name + '的家' : '伙伴的家';}, roomTitle:bound.path,
       faults:new Faults(), logger, stopped:() => !active(),
-      current:() => host.workspace.readCompanionHome(scope)?.sessionId,
+      current:() => host.workspace.readCompanionHome(scope,false)?.sessionId,
       moveIn:() => {}, // The shared creator commits before upstream opens the new Agent.
       opened:agent => {check(member(agent.session),'Companion home left its workspace');offerArrival(host,scope,agent.id);},
       inWorld:member,
@@ -162,7 +211,7 @@ export function installCompanionFoundation(ctx: Context, host: PetCoreHost, worl
   const prepared = new WeakMap<Agent,{workspaceId:string; text:string}>();
   const getScope = () => companionWritingScope(ctx,host);
   const stopScope = host.native.companionPorts.bind(ctx, agent => {
-    if (agent.session.header.agentPreset === 'chatpet-channel-guest' || host.native.isGuest(agent.id)
+    if (host.native.isGuest(agent.id)
       || world.sessionStatus(agent.session)?.state !== 'ready') return;
     const current = workspace(ctx,host), scope = getScope();
     if (!current || !scope || !scope.sessionIds.includes(agent.id) || current.registry.archivedSessionIds.includes(agent.id)) return;
