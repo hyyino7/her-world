@@ -258,6 +258,13 @@
 
 复查时新记下一条限制，交主人知悉：主人在 DSH 里停用 `60-Channels` 或 `40-Life` 时，对应的端口不会登记，home 会一直留在旧会话（按「判断不了就不换」）；Console 会显示交接状态。另外，0.9.0 留下的、没有归属的微信 `started` 记录也会让交接一直等着。
 
+### 第二轮必须修（2026-11-29，C4 发现）
+
+7. **返工第 3 条让 Life 在补投旧 home 的在途凭证时换了家。** 带正式 0.6.0 原包跑完整 C4（`.cache/downgrade-roundtrip/run-gnRfV2/result.json`，候选 `e48c747`）：通过 183，失败 4，未适用 9；正式原包指纹比对通过。0.6.0、0.9.0 两条基准都在两个场景失败：`delivered-unsettled.seed`（`LIFE_ORIGINAL_STEER_WRONG_HOME`）和 `diary-before-completion.seed`（`REVIEW_USED_WRONG_HOME`），后续降级、再升级各项因此「未适用」。返工前的 `e5f06ee` 上同样的场景是通过的。
+   - 两个场景都在候选版启动前，在 `life.json` 写好指向旧 home 的 `delivering` 或 `reviewWake`（`scripts/checks/lib/c4-scenario-life.mjs:75-81,141-149`）。候选版 Life 恢复这份凭证、准备补投时，会调 `resolveAgent`；返工新加的 `ensureCompanionHomeSession` 在这里重查安全点（`src/living/plan/plugin.ts:404-409`）。这时 Life 端口（`src/living/plan/plugin.ts:849-855`）从磁盘读到的已经不是在途状态，于是放行换家，原凭证被投到了新 home。这违反方案 5「已投递的凭证只由原消费者结清」和补充决定「旧 home 换掉之前仍算她」。
+   - 要求：Life 正在投递、补投或回顾时（含运行时内存里的在途投递，以及磁盘还没写回的那一段），Life 端口必须报「忙」，或者 `resolveAgent` 在这些时候不重查安全点。修在判定第一次出错的地方，并补一条不依赖 C4 的回归测试：旧 home 带 `delivering`、`reviewWake` 两种凭证时，候选版 Life 补投和回顾都落在旧 home，结清之后下一次唤醒才换家。原来那条「只靠 Life 唤醒换家」的测试要继续通过。
+   - 这是「旧 home 在途凭证由原会话结清」这个不变量第二次失守（第一次是第 2、3 条）。合并时按规则把这两轮记进 `docs/product.md` 的「故障家族」，并做提前复盘。
+
 ### 主人拍板（2026-11-29，「全部按推荐」，由写方案的会话转达）
 
 - **C4 门禁**：发布工作流不动。把「候选提交的 C4 回执 `exitCode 0`」列为发布前必须在本机完成的一步，已写进 `docs/development.md` 的「C4 插件降级往返」。
