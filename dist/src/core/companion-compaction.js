@@ -2,6 +2,30 @@
 // Copyright (c) 2026 DeepSeek, MIT. See THIRD_PARTY_NOTICES.md.
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic';
 import { BlockAssembler, LlmError, contentHasImage } from '@deepseek-ai/dsh-llm';
+import { digest } from './storage.js';
+import { sameHomeBinding } from './home-binding.js';
+export const COMPANION_TEMPLATE = 'companion-1';
+const receiptKind = 'companion-compaction-template';
+export function companionSummaryText(parts) {
+    return parts.filter(part => part.type === 'text').map(part => part.text).join('\n');
+}
+export function readCompanionTemplate(store, sessionId, compactionId, content) {
+    const receipt = store.get(receiptKind, digest([sessionId, compactionId]));
+    if (receipt?.template === COMPANION_TEMPLATE && receipt.contentDigest === digest(content))
+        return COMPANION_TEMPLATE;
+}
+function openTransaction(session) {
+    const ended = new Set();
+    const events = session.snapshotEvents();
+    for (let i = events.length - 1; i >= 0; i--) {
+        const event = events[i];
+        if (event.type === 'compaction/end')
+            ended.add(event.data.compactionId);
+        if (event.type === 'compaction/start' && !ended.has(event.data.compactionId))
+            return event.data.compactionId;
+    }
+    throw Error('Missing open compaction transaction');
+}
 const instruction = `现在请把上面的对话整理成一份接续记录，让之后的我能接着聊下去，不丢掉要紧的事。
 
 按下面的结构输出 Markdown：每一节都保留，按顺序；用简短条目，不写大段；某一节没有内容就写「（无）」。
@@ -32,6 +56,12 @@ const instruction = `现在请把上面的对话整理成一份接续记录，�
 - 如果上面已经有 <compacted-summary> 块，那是之前的记录：仍然成立的保留，过时的删掉，把新内容并进同一份记录，结构不变。`;
 export class CompanionCompactionEngine extends BasicCompactionEngine {
     async summarize(input, agent, signal) {
+        const compactionId = openTransaction(agent.session);
+        const core = this.ctx.get('petCore');
+        const world = this.ctx.get('petWorld');
+        const binding = core?.workspace.homeScope();
+        if (!core || !binding || world?.sessionStatus(agent.session)?.state !== 'ready')
+            throw Error('伙伴压缩缺少有效的工作区绑定');
         const latest = agent.session.requestHeader()?.config;
         const fallback = agent.options.provider && agent.options.model
             ? { provider: agent.options.provider, model: agent.options.model } : undefined;
@@ -66,6 +96,11 @@ export class CompanionCompactionEngine extends BasicCompactionEngine {
         const summary = rawOutput.filter(block => block.type === 'text');
         if (!summary.some(block => block.text.trim()))
             throw Error('summarization produced no text summary content');
+        signal?.throwIfAborted();
+        if (!sameHomeBinding(core.workspace.homeScope(), binding) || world.sessionStatus(agent.session)?.state !== 'ready')
+            throw Error('伙伴压缩期间工作区已切换');
+        const store = core.workspace.runtime.store;
+        store.transaction(() => store.put(receiptKind, digest([agent.session.id, compactionId]), { template: COMPANION_TEMPLATE, contentDigest: digest(companionSummaryText(summary)) }));
         return { summary, rawOutput, llmStreamCall: true, provider: target.provider, model: target.model, maxTokens,
             ...(assembler.usage === undefined ? {} : { usage: assembler.usage }) };
     }

@@ -2,7 +2,35 @@
 // Copyright (c) 2026 DeepSeek, MIT. See THIRD_PARTY_NOTICES.md.
 import {BasicCompactionEngine} from '@deepseek-ai/dsh-compaction-basic';
 import type {Agent} from '@deepseek-ai/dsh-agent';
-import {BlockAssembler, LlmError, contentHasImage, type GenerateOptions, type Message, type ToolSchema} from '@deepseek-ai/dsh-llm';
+import {BlockAssembler, LlmError, contentHasImage, type ContentBlock, type GenerateOptions, type Message, type ToolSchema} from '@deepseek-ai/dsh-llm';
+
+import {digest, type CoreStore} from './storage.js';
+import {sameHomeBinding} from './home-binding.js';
+import type {} from './plugin.js';
+
+export const COMPANION_TEMPLATE = 'companion-1';
+const receiptKind = 'companion-compaction-template';
+interface TemplateReceipt {template: string; contentDigest: string}
+
+export function companionSummaryText(parts: readonly ContentBlock[]) {
+  return parts.filter(part => part.type === 'text').map(part => part.text).join('\n');
+}
+
+export function readCompanionTemplate(store: CoreStore, sessionId: string, compactionId: string, content: string) {
+  const receipt = store.get<TemplateReceipt>(receiptKind, digest([sessionId, compactionId]));
+  if (receipt?.template === COMPANION_TEMPLATE && receipt.contentDigest === digest(content)) return COMPANION_TEMPLATE;
+}
+
+function openTransaction(session: Agent['session']) {
+  const ended = new Set<string>();
+  const events = session.snapshotEvents();
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event.type === 'compaction/end') ended.add(event.data.compactionId);
+    if (event.type === 'compaction/start' && !ended.has(event.data.compactionId)) return event.data.compactionId;
+  }
+  throw Error('Missing open compaction transaction');
+}
 
 const instruction = `现在请把上面的对话整理成一份接续记录，让之后的我能接着聊下去，不丢掉要紧的事。
 
@@ -39,6 +67,11 @@ export class CompanionCompactionEngine extends BasicCompactionEngine {
     agent: Agent,
     signal?: AbortSignal,
   ) {
+    const compactionId = openTransaction(agent.session);
+    const core = this.ctx.get('petCore');
+    const world = this.ctx.get('petWorld');
+    const binding = core?.workspace.homeScope();
+    if (!core || !binding || world?.sessionStatus(agent.session)?.state !== 'ready') throw Error('伙伴压缩缺少有效的工作区绑定');
     const latest = agent.session.requestHeader()?.config;
     const fallback = agent.options.provider && agent.options.model
       ? {provider: agent.options.provider, model: agent.options.model} : undefined;
@@ -69,6 +102,12 @@ export class CompanionCompactionEngine extends BasicCompactionEngine {
     if (contentHasImage(rawOutput)) throw new LlmError('compaction summary cannot contain image output', 'UNSUPPORTED_CONTENT');
     const summary = rawOutput.filter(block => block.type === 'text');
     if (!summary.some(block => block.text.trim())) throw Error('summarization produced no text summary content');
+    signal?.throwIfAborted();
+    if (!sameHomeBinding(core.workspace.homeScope(), binding) || world.sessionStatus(agent.session)?.state !== 'ready')
+      throw Error('伙伴压缩期间工作区已切换');
+    const store = core.workspace.runtime.store;
+    store.transaction(() => store.put(receiptKind, digest([agent.session.id, compactionId]),
+      {template: COMPANION_TEMPLATE, contentDigest: digest(companionSummaryText(summary))}));
     return {summary, rawOutput, llmStreamCall: true as const, provider: target.provider, model: target.model, maxTokens,
       ...(assembler.usage === undefined ? {} : {usage: assembler.usage})};
   }
