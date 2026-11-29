@@ -199,7 +199,7 @@ Room 直接使用 DSH 的工具与 `webServer`，窗口默认使用 DSH 自带�
 
 [逐笔覆盖与 Life 旧算法对账](../tests/core/usage-coverage.test.ts)用假适配器的实际调用核对每行的入口、预设和用途，未声明入口的已准入调用会报警。[内容隔离与写失败](../tests/core/usage-ledger.test.ts)核对列名、标识、主库和旁文件的字节，验证计量失败时聊天可以继续。[设置读口与绑定](../tests/behavior-list/usage-ledger.test.mjs)覆盖换绑、漏记、跨日、预算送达及渠道停写。[汇总测试](../tests/core/usage-totals.test.ts)核对近 30 天逐日金额和重建后的 home 读数。
 
-「请求差异」和连贯性抽查在[大模型使用 1b](product.md#大模型使用-1b-观测和基线)建立基线，供独立个体对比。原 1c 以后的检查由[独立个体检查清单](#individual-checks)取代。
+「请求差异」在[大模型使用 1b](product.md#大模型使用-1b-观测和基线)提供可复跑的离线报告；成本和连贯性按主人的实际体验判断，不建付费基线。原 1c 以后的检查由[独立个体检查清单](#individual-checks)取代。
 
 <a id="room-extension-checks"></a>
 
