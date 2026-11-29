@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {difference, perspectiveReport, report} from '../../scripts/measure/request-diff.mjs';
 const [a,b,c] = JSON.parse(readFileSync(new URL('../../scripts/measure/fixtures/requests.json',import.meta.url)));
 test('区分正常追加、工具撤销、请求截短和扩展字段变化', () => {
@@ -124,4 +129,59 @@ test('一笔回顾命中全部证据，另一笔写错任一角色仍判无效',
     assert.equal(result.review.status,'本遍无效');
     assert.ok(result.review.errors.includes('回顾缺少成功回执或双方原话归属'));
   }
+});
+
+test('perspective.json 在成功、未跑完和启动失败时均记录测量范围的工作树状态', async t => {
+  const root = mkdtempSync(join(tmpdir(),'perspective-source-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const git = (...args)=>execFileSync('git',args,{cwd:root});
+  const write = (file,text)=>writeFileSync(join(root,file),text);
+  const output = join(root,'.cache');
+  for (const dir of ['scripts/measure/lib','dist/src','docs/plans','.cache/capture']) {
+    mkdirSync(join(root,dir),{recursive:true});
+  }
+  for (const file of ['request-diff.mjs','lib/byte-compare.mjs','sequence.json']) {
+    copyFileSync(new URL('../../scripts/measure/'+file,import.meta.url),join(root,'scripts/measure',file));
+  }
+  write('package.json',JSON.stringify({files:['dist/src','!dist/src/**/*.js.map']}));
+  write('dist/src/plugin.js','// base\n');
+  write('docs/plans/sample.md','base\n');
+  git('init','-q');
+  git('add','.');
+  git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','-c','core.hooksPath=/dev/null',
+    'commit','--no-gpg-sign','-qm','fixture');
+  write('docs/plans/sample.md','review\n');
+  write('dist/src/plugin.js.map','{}');
+
+  const {perspective} = await import(pathToFileURL(join(root,'scripts/measure/request-diff.mjs')));
+  const {run,posts} = perspectiveSample();
+  write('.cache/capture/http.jsonl',posts.map(post=>JSON.stringify(post)).join('\n')+'\n');
+  const runner = {output,run:()=>({...run,id:'capture',posts}),
+    save:(file,value)=>writeFileSync(join(output,file),JSON.stringify(value))};
+  const saved = ()=>JSON.parse(readFileSync(join(output,'perspective.json')));
+  await perspective(runner);
+  const head = git('rev-parse','HEAD').toString().trim();
+  assert.equal(saved().sourceHead,head);
+  assert.equal(saved().cleanTree,true);
+  assert.equal(saved().diffSha256,undefined);
+
+  write('scripts/measure/probe.mjs','// probe\n');
+  await perspective(runner);
+  assert.equal(saved().cleanTree,false);
+  assert.equal(saved().diffSha256,createHash('sha256').update(git('diff','HEAD','--','scripts/measure')).digest('hex'));
+  git('add','scripts/measure/probe.mjs');
+  write('dist/src/plugin.js','// candidate\n');
+  const diff = git('diff','HEAD','--','dist/src/plugin.js','scripts/measure/probe.mjs');
+  const fingerprint = createHash('sha256').update(diff).digest('hex');
+  run.errors.push('q02 timeout');
+  await assert.rejects(perspective(runner),{code:'ERR_ASSERTION'});
+  assert.deepEqual(saved().review,{status:'本遍无效',errors:['q02 timeout']});
+  assert.equal(saved().cleanTree,false);
+  assert.equal(saved().diffSha256,fingerprint);
+
+  await assert.rejects(perspective({...runner,run:()=>{throw Error('worker failed');}}),/worker failed/);
+  assert.equal(saved().sourceHead,head);
+  assert.equal(saved().cleanTree,false);
+  assert.equal(saved().diffSha256,fingerprint);
+  assert.deepEqual(saved().compaction,{status:'本遍无效',errors:['worker failed']});
 });

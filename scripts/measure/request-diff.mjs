@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {join} from 'node:path';
 import {readFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
@@ -226,21 +227,42 @@ export function perspectiveReport(run,posts,sequence) {
     total:{logical:run.joined.length,http:posts.length,logicalInspected:new Set(rows.map(r=>r.key)).size,httpInspected:rows.length}};
 }
 
+async function perspectiveSource() {
+  const cwd = new URL('../../',import.meta.url);
+  const {files} = JSON.parse(readFileSync(new URL('package.json',cwd)));
+  const packagePaths = files.map(pattern=>pattern.startsWith('!')
+    ? ':(exclude,glob)'+pattern.slice(1) : ':(glob)'+pattern);
+  // package.json 和 README 随包提供；测量入口还从目录外加载这四个脚本。
+  const paths = ['package.json','README.md',...packagePaths,'scripts/measure',
+    'scripts/lib/check-messaging.mjs','scripts/lib/native-fixture-mount.mjs',
+    'scripts/checks/lib/native-conversation-scenarios.mjs','scripts/checks/lib/native-standard-preset.mjs'];
+  const sourceHead = execFileSync('git',['rev-parse','HEAD'],{cwd,encoding:'utf8'}).trim();
+  const status = execFileSync('git',['status','--porcelain','--untracked-files=normal','--',...paths],{cwd});
+  if (!status.length) return {sourceHead,cleanTree:true};
+
+  const hash = createHash('sha256');
+  const diff = spawn('git',['diff','HEAD','--',...paths],{cwd,stdio:['ignore','pipe','inherit']});
+  diff.stdout.on('data',chunk=>hash.update(chunk));
+  const [code] = await once(diff,'close');
+  assert.equal(code,0,'git diff HEAD 失败');
+  return {sourceHead,cleanTree:false,diffSha256:hash.digest('hex')};
+}
+
 export async function perspective(runner) {
   const sequence = JSON.parse(readFileSync(new URL('./sequence.json',import.meta.url)));
-  const sourceHead = execFileSync('git',['rev-parse','HEAD'],{cwd:new URL('../../',import.meta.url),encoding:'utf8'}).trim();
+  const source = await perspectiveSource();
   const markers = {owner:sequence.steps.find(s=>s.id==='arrival').text,assistant:'SYNTHETIC_我来给灯塔笔记画封面。'};
   let run;
   try { run = await runner.run({perspective:markers}); }
   catch (error) {
     const invalid = {status:'本遍无效',errors:[error.message]};
-    runner.save('perspective.json',{sourceHead,review:invalid,compaction:invalid,summary:null});
+    runner.save('perspective.json',{...source,review:invalid,compaction:invalid,summary:null});
     throw error;
   }
   const file = run.id+'/http.jsonl';
   const posts = run.posts.length ? readFileSync(join(runner.output,file),'utf8').trimEnd().split('\n').map(line=>JSON.parse(line)) : [];
   const report = perspectiveReport(run,posts,sequence);
-  runner.save('perspective.json',{sourceHead,packageHash:run.packageHash,portProbe:run.portProbe ?? null,
+  runner.save('perspective.json',{...source,packageHash:run.packageHash,portProbe:run.portProbe ?? null,
     ...run.evidence.perspective,httpFile:file,...report});
   assert.ok(!report.review.errors.length && !report.compaction.errors.length,JSON.stringify([report.review,report.compaction]));
   return report;
