@@ -200,6 +200,84 @@ test('C1 在途生活投递在旧 home 按原消息确认，安全换家只记�
   assert.equal(raw.wakes().filter(row=>row.scheduledAt===at && row.source==='plan').length,1);
 });
 
+test('C1 启动时未准入的旧闹钟和回顾在旧 home 补投结清，下一次生活唤醒换家', async t => {
+  const {until} = await import('./fixture.mjs');
+  const {createLifeStore} = await import('#dsh-world/life/lifeStore');
+  const {join} = await import('node:path');
+  for (const source of ['plan','review']) await t.test(source, async sub => {
+    const f = await fixture(sub,{channels:true,openHome:false,economy:false,timeouts:true});
+    await f.service('petChannels').refresh();
+    const {sessionId} = await f.service('sessionController').create({workspaceId:'world',sessionId:'legacy-life'});
+    f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
+    const pointer = () => f.host.workspace.readCompanionHome(f.host.workspace.homeScope(),false)?.sessionId;
+    const store = createLifeStore(join(f.repo,'.chatpet/data/life'),f.life.timeZone);
+    const at = new Date(2026,10,14,23).toISOString(), day = '2026-11-14';
+    const nextAt = new Date(Date.now()+120_000).toISOString();
+    const alarm = {source:'plan',at,setAt:at,note:'旧闹钟'}, review = {day,at};
+    const nextNote = '下一次生活唤醒';
+    const messageId = 'never-admitted';
+    const job = source === 'plan' ? {alarm} : {review};
+    if (source === 'review') {
+      const {preferences} = await f.life.snapshot('world');
+      await f.life.settings('world',preferences,{...preferences,review:'23:00'});
+    }
+    store.update(state => {
+      state.homeSessionId = sessionId;
+      state.delivering = {sessionId,messageId,sentAt:at,scheduledAt:at,what:source,source,job};
+      if (source === 'plan') state.delivering.planRevision = 0;
+      else {
+        state.reviewWake = {sessionId,messageId,day};
+        state.pendingReviews = [{...review,attempts:0}];
+        state.alarm = {...alarm,at:nextAt,note:nextNote};
+      }
+    });
+    const wakes = () => store.wakes().filter(row => row.source === source && row.scheduledAt === at);
+    await f.life.control('world',true);
+    assert.equal(store.read().delivering,undefined);
+    assert.deepEqual(source === 'plan' ? store.read().alarm : store.read().review,source === 'plan' ? alarm : review);
+    sub.mock.timers.tick(60_000);
+    await until(() => store.read().delivering,'原任务应由 Life 定时器补投');
+    const receipt = store.read().delivering;
+    assert.equal(receipt.sessionId,sessionId,'补投应进入旧 home');
+    assert.equal(pointer(),undefined);
+    assert.equal(receipt.source,source);
+    assert.equal(receipt.scheduledAt,at);
+    if (source === 'plan') assert.deepEqual(receipt.job.alarm,alarm);
+    else assert.equal(receipt.job.review.day,day);
+    assert.equal(wakes().length,0);
+    const old = f.agent(sessionId);
+    const [message] = old.inbox.nextStep;
+    assert.equal(message?.id,receipt.messageId);
+    const turn = await f.begin(sessionId,message);
+    if (source === 'review') {
+      await f.tool(turn,'write',{file_path:join(f.repo,'.chatpet/diary',day+'.md'),content:'合成回顾日记'});
+    } else {
+      const {revision} = await f.life.readPlan('world');
+      await f.tool(turn,'life_plan_update',{expectedRevision:revision,
+        plan:{goal:'继续生活',reason:nextNote,steps:[],nextConsiderAt:nextAt}});
+    }
+    await f.end(turn);
+    const settled = store.read();
+    assert.ok(!settled.delivering && !settled.planningWake && !settled.reviewWake);
+    assert.ok(!settled.pendingReviews?.length);
+    assert.equal(pointer(),undefined,'结清时仍应保留旧 home');
+    sub.mock.timers.tick(60_000);
+    await until(() => store.read().delivering,'下一次到期应由 Life 自主唤醒');
+    const next = store.read().delivering;
+    assert.notEqual(pointer(),sessionId);
+    assert.equal(next.sessionId,pointer());
+    const home = f.agent(next.sessionId);
+    assert.equal(home.session.header.agentPreset,'chatpet-companion-life');
+    assert.equal(next.job.alarm.note,nextNote);
+    assert.ok(home.inbox.nextStep.some(input => input.id === next.messageId));
+    const admissions = f.agents().flatMap(agent => agent.session.snapshotEvents()
+      .filter(e => e.type === 'user/message' && e.data.source.kind === 'dsh-world-life')
+      .map(e => [agent.id,e.data.id]));
+    assert.deepEqual(admissions,[[sessionId,message.id]]);
+    assert.equal(wakes().length,1);
+  });
+});
+
 test('C1 生活运行时当面可以设、查、取消同一个闹钟',async t=>{
   const f=await fixture(t,{policy:true,economy:false});
   await f.enable();

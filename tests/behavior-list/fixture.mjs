@@ -20,8 +20,8 @@ export async function until(check, label='边界操作完成', attempts=300) {
 
 // 假的仅为 DSH 服务、文件工具、模型响应；所有插件从 apply 入口安装。
 // 原生日志写入临时目录；重新启动插件时只恢复这些磁盘日志。
-export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=true,recognizer,memory=false,channels=false,search,policy=false,room=false,desktop=false,platform=false,emotion=false,console=false,intervals=false,limits,configure,seedGarden,openHome=true}={}) {
-  t.mock.timers.enable({apis:intervals?['Date','setInterval']:['Date'],now:Date.parse(now)});
+export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=true,recognizer,memory=false,channels=false,search,policy=false,room=false,desktop=false,platform=false,emotion=false,console=false,intervals=false,timeouts=false,limits,configure,seedGarden,openHome=true}={}) {
+  t.mock.timers.enable({apis:['Date',...(intervals?['setInterval']:[]),...(timeouts?['setTimeout']:[])],now:Date.parse(now)});
   const root=realpathSync(mkdtempSync(join(tmpdir(),'behavior-list-'))),repo=join(root,'workspace');mkdirSync(repo);
   const config={dataDir:join(root,'core'),companionId:'fish',scopeId:'owner',ownerActorId:'owner',displayName:'Fixture',character:'Synthetic companion'};
   if(memory)config.memory={python:resolve('.venv/bin/python'),dataDir:join(repo,'.chatpet/data/memory')};

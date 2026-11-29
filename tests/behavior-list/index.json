@@ -2241,6 +2241,15 @@
       "families": []
     },
     {
+      "id": "C1-PRESET-20",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 启动时未准入的旧闹钟和回顾在旧 home 补投结清，下一次生活唤醒换家",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
       "id": "C2-PRESET-1",
       "categories": [],
       "level": "L1",
