@@ -17,7 +17,7 @@ test('C1 标准会话在绑定区内仍使用普通首步权限', async t => {
 });
 
 test('C1 原 QQ 凭证在过渡期旧 home 结清，换家后旧 home 失去资格', async t => {
-  const f = await fixture(t, {life:false, economy:false,openHome:false});
+  const f = await fixture(t, {economy:false,openHome:false});
   const api = f.service('sessionController');
   const {sessionId} = await api.create({sessionId:'legacy-home', workspaceId:'world', agentPreset:'standard'});
   const old = f.agent(sessionId);
@@ -41,6 +41,8 @@ test('C1 原 QQ 凭证在过渡期旧 home 结清，换家后旧 home 失去资�
     old.followup(original.message);
     const turn = await f.begin(sessionId,original.message);
     await f.end(turn);
+    const switched = await f.home();
+    assert.notEqual(switched.id,sessionId,'原日志已确认时应能安全交接');
     assert.equal(await inbox.reconcile(batch),'admitted');
     assert.equal(inbox.pendingBatches().length,0);
     const current = await f.home();
@@ -118,7 +120,7 @@ test('C1 未提交的生活会话不能使用 home 权限，空白 home 切走�
 test('C1 旧生活记录无法读取时保留原 home，记录恢复后在安全点换家',async t=>{
   const {symlinkSync,unlinkSync,writeFileSync}=await import('node:fs');
   const {join}=await import('node:path');
-  const f=await fixture(t,{life:false,openHome:false});
+  const f=await fixture(t,{channels:true,openHome:false});
   const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'original-home'});
   f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
   const path=join(f.repo,'.chatpet/data/life/life.json');
@@ -175,7 +177,7 @@ test('C1 当面轮只观察一次、只改一次情绪，旧积压不能带入�
 test('C1 在途生活投递在旧 home 按原消息确认，安全换家只记一次送达',async t=>{
   const {createLifeStore}=await import('#dsh-world/life/lifeStore');
   const {join}=await import('node:path');
-  const f=await fixture(t,{openHome:false,economy:false});
+  const f=await fixture(t,{channels:true,openHome:false,economy:false});
   const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'legacy-life'});
   f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
   const raw=createLifeStore(join(f.repo,'.chatpet/data/life'),'UTC'), at=new Date().toISOString();
@@ -206,4 +208,37 @@ test('C1 生活运行时当面可以设、查、取消同一个闹钟',async t=>
   await f.tool(turn,'cancel_alarm',{});
   assert.ok(!JSON.stringify(await f.tool(turn,'check_alarm',{})).includes('合成当面提醒'));
   await f.end(turn);
+});
+
+test('C1 旧 home 等待渠道与生活都能确认，微信重试空记录允许换家', async t => {
+  const f=await fixture(t,{channels:true,openHome:false});
+  await f.service('petChannels').refresh();
+  const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'wechat-old'});
+  const store=f.host.workspace.runtime.store;
+  store.put('companion-home',f.host.workspace.storageId(),{sessionId});
+  store.put('channel-received','wx',{state:'started'});
+  assert.equal((await f.home()).id,sessionId,'旧微信收件缺少归属时须保留');
+  store.put('channel-received','wx',{state:'started',storageId:f.host.workspace.storageId(),owner:true});
+  assert.equal((await f.home()).id,sessionId);
+  store.put('channel-received','wx',null);
+  assert.notEqual((await f.home()).id,sessionId);
+});
+
+test('C1 旧 home 在缺少任一交接端口或端口失效时保留', async t => {
+  const f=await fixture(t,{openHome:false});
+  const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'no-channel'});
+  f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
+  assert.equal((await f.home()).id,sessionId);
+  for (const check of [()=>undefined,()=>{throw Error('合成故障');}]) {
+    const port=f.host.native.companionPorts.register('ownerReceiptsBusy',check);
+    try {assert.equal((await f.home()).id,sessionId);} finally {await port.revoke();}
+  }
+});
+
+test('C1 渠道单独运行时保留旧 home', async t => {
+  const f=await fixture(t,{channels:true,life:false,openHome:false});
+  await f.service('petChannels').refresh();
+  const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'no-life'});
+  f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
+  assert.equal((await f.home()).id,sessionId);
 });

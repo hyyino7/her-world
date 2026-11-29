@@ -3,6 +3,8 @@ import { realpathSync } from 'node:fs';
 import { speakerIdentity, conversationKey } from '#dsh-world/ecosystem/shared/identity';
 import { createChannelSessions } from '#dsh-world/ecosystem/shared/sessions';
 import { privateDeviceDirectory } from './bridge.js';
+import { ownerReceiptsBusy } from './qq-inbox.js';
+import { sameHomeBinding } from '../core/home-binding.js';
 import { GUEST_PRESET } from './guest.js';
 const keyFor = (identity) => JSON.stringify([conversationKey(identity), identity.conversationType === 'private' ? identity.speakerId : null]);
 const shipment = (identity) => JSON.stringify([keyFor(identity), identity.speakerId, identity.platformMessageId ?? null]);
@@ -172,6 +174,8 @@ export function createChannelHomes(ctx, host, options) {
                 return isOwner(identity) ? 'owner' : 'guest';
         },
     }));
+    const ports = host.native.companionPorts;
+    const receipts = ports.scopeFor(ctx, 'petChannels') && ports.register('ownerReceiptsBusy', scope => ownerReceiptsBusy(host.workspace.runtime.store, scope.storageId, ctx, () => active() && sameHomeBinding(host.workspace.homeScope(), scope)));
     const cleared = ctx.on('session/event', (session, event) => {
         if (event.type === 'turn/end')
             accepted.delete(session.id);
@@ -279,6 +283,7 @@ export function createChannelHomes(ctx, host, options) {
                 return;
             stopped = true;
             void registration.revoke();
+            void receipts?.revoke();
             for (const router of routes.values())
                 router.stop();
             for (const { agent } of guests.values())

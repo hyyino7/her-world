@@ -2178,6 +2178,33 @@
       "families": []
     },
     {
+      "id": "C1-PRESET-13",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 旧 home 等待渠道与生活都能确认，微信重试空记录允许换家",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-14",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 旧 home 在缺少任一交接端口或端口失效时保留",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C1-PRESET-15",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 渠道单独运行时保留旧 home",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
       "id": "C2-PRESET-1",
       "categories": [],
       "level": "L1",

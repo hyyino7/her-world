@@ -2,8 +2,6 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { join } from 'node:path';
 import { createHome } from '#dsh-world/life/home';
-import {lstatSync} from 'node:fs';
-import {createLifeStore} from '#dsh-world/life/lifeStore';
 import {checkCompanionComposition,companionPresets} from './companion-presets.js';
 import { Faults } from '#dsh-world/faults';
 import { renderTemplate } from '#dsh-world/worldPrompt';
@@ -98,17 +96,19 @@ export async function resolveHomeAgent(ctx: Context, host: PetCoreHost, scope: H
   return agent;
 }
 
-// 已投递的凭证只由原消费者结清。同步复核也用于创建候选之后、比较写入之前。
-function legacyBusy(host: PetCoreHost, scope: HomeBinding, agent?: Agent) {
-  if (agent && (agent.status !== 'idle' || agent.inbox.nextStep.length || agent.inbox.nextTurn.length)) return true;
-  const receipts = host.workspace.runtime.store.all<{storageId:string; owner:boolean; state:string}>('channel-received');
-  if (receipts.some(row => row.storageId === scope.storageId && row.owner && row.state !== 'ignored' && row.state !== 'admitted')) return true;
+async function legacyBusyCheck(host: PetCoreHost, scope: HomeBinding, agent?: Agent) {
+  const ports = host.native.companionPorts;
+  const life = ports.get('lifeTransactionsBusy'), channels = ports.get('ownerReceiptsBusy');
   try {
-    const {lifeDirectory} = companionRecordPaths(scope.path);
-    if (!lstatSync(join(lifeDirectory,'life.json'),{throwIfNoEntry:false})) return false;
-    const state = createLifeStore(lifeDirectory,Intl.DateTimeFormat().resolvedOptions().timeZone).read();
-    return state.version !== 1 || Boolean(state.delivering || state.planningWake || state.reviewWake || state.factAcknowledgement);
-  } catch { return true; }
+    const receiptsBusy = await channels?.(scope);
+    return () => {
+      try {
+        return !life || !channels || ports.get('lifeTransactionsBusy') !== life || ports.get('ownerReceiptsBusy') !== channels
+          || life(scope) !== false || receiptsBusy?.() !== false
+          || !!agent && (agent.status !== 'idle' || agent.inbox.nextStep.length > 0 || agent.inbox.nextTurn.length > 0);
+      } catch { return true; }
+    };
+  } catch { return () => true; }
 }
 
 function offerArrival(host: PetCoreHost, scope: HomeBinding, sessionId: string) {
@@ -124,8 +124,9 @@ export function ensureCompanionHomeSession(ctx: Context, host: PetCoreHost, scop
     const old = host.workspace.readCompanionHome(scope);
     const legacy = old && !host.workspace.readCompanionHome(scope,false);
     const previous = old && await resolveHomeAgent(ctx,host,scope,old.sessionId);
+    const busy = legacy && await legacyBusyCheck(host,scope,previous);
     const retain = () => {
-      if (legacy && legacyBusy(host,scope,previous)) {
+      if (busy && busy()) {
         check(previous, '旧生活会话仍有未结事务，请恢复原会话后重试');
         return true;
       }

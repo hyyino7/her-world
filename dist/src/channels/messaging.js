@@ -179,7 +179,7 @@ export async function createMessaging(ctx, host, options) {
                     if (previous?.state === 'done')
                         return { duplicate: true };
                     check(!previous, 'WeChat delivery needs reconciliation');
-                    store.put('channel-received', key, { state: 'started' });
+                    store.put('channel-received', key, { state: 'started', storageId: options.storageId, owner: owner(identity) });
                     try {
                         const answer = await ask();
                         check(active(), 'Channel workspace changed');

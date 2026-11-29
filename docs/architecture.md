@@ -867,7 +867,7 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 
 Core 通过 `sessionStatus` 核对绑定、成员、父会话和当前预设。宿主对空白会话执行 `select` 后，实时读取投影。冷日志依最后一次 `agent-preset/selected` 还原。工作区外误选、子代理继承、非 home 选「生活」，首步都会在模型请求前停止并提示切回标准预设。
 
-旧 home 在 QQ 收件及生活事务结清前仍持有原资格。Core 在安全点写入 `companion-life-home` 后，旧标准会话仅在 DSH 续聊。普通会话仍按工作区记用量，新正文不进入伙伴记忆和会话副本。已经保存的副本可读。Desktop 使用 `desktop-face-session`。Room 取 `chatpet-room-face-<storageId 摘要的前 24 位>-<十进制序号>`。旧包继续读取自己的指针和前缀。
+Life 和 Channels 经 `companionPorts` 各自确认旧 home 的生活事务及 QQ／微信主人收件。QQ 按原投递会话的持久日志确认。任一端口缺失、失败或仍有未结事务时，旧 home 继续承担原会话。Core 在安全点写入 `companion-life-home` 后，旧标准会话仅在 DSH 续聊。普通会话仍按工作区记用量，新正文不进入伙伴记忆和会话副本。已经保存的副本可读。Desktop 使用 `desktop-face-session`。Room 取 `chatpet-room-face-<storageId 摘要的前 24 位>-<十进制序号>`。旧包继续读取自己的指针和前缀。
 
 <a id="individual-attention"></a>
 

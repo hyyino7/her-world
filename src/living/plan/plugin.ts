@@ -829,10 +829,17 @@ export function apply(ctx: Context, config: Config = {}) {
     const ports = host.native.companionPorts;
     if (!ports.scopeFor(ctx, 'petLife')) return;
     const isHome = (id: string) => view.lookup('plan')?.value === life && life.isHome(id);
+    const transactions = ports.register('lifeTransactionsBusy', scope => {
+      if (view.lookup('plan')?.value !== life || !sameHomeBinding(host.workspace.homeScope(),scope)) return true;
+      const {lifeDirectory} = companionRecordPaths(scope.path);
+      if (!safeLifeFile(join(lifeDirectory,'life.json'))) return false;
+      const state = createLifeStore(lifeDirectory,life.timeZone).read();
+      return state.version !== 1 || Boolean(state.delivering || state.planningWake || state.reviewWake || state.factAcknowledgement);
+    });
     const album = ports.register('lifeOwnsAlbum', isHome);
     const review = ports.register('isRunningLifeHome', isHome);
     const arrival = ports.register('applyHomeArrival', (scope,sessionId) =>
       view.lookup('plan')?.value === life && life.applyHomeArrival(scope,sessionId));
-    return () => settleCleanup(album.revoke, review.revoke, arrival.revoke);
+    return () => settleCleanup(transactions.revoke, album.revoke, review.revoke, arrival.revoke);
   });
 }

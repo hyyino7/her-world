@@ -18,6 +18,8 @@ interface Ports {
     lifeOwnsAlbum(sessionId: string): boolean;
     watchingTelevision(sessionId: string): boolean;
     isRunningLifeHome(sessionId: string): boolean;
+    lifeTransactionsBusy(scope: HomeBinding): boolean;
+    ownerReceiptsBusy(scope: HomeBinding): Promise<() => boolean>;
     applyHomeArrival(scope: HomeBinding, sessionId: string): boolean;
 }
 type OpenRoomWindow = (workspaceId: string) => Promise<{
