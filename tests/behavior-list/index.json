@@ -522,6 +522,15 @@
       ]
     },
     {
+      "id": "REVIEW-ROLE-01",
+      "categories": [],
+      "level": "L2",
+      "file": "tests/behavior-list/policy-life.test.mjs",
+      "name": "回顾工具说明和回顾页分别把主人原话、伙伴回复归给本人",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
       "id": "M2A-16",
       "categories": [],
       "level": "L2",
