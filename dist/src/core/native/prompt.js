@@ -1,6 +1,7 @@
 import { createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm';
 import { joinContextSections } from '@deepseek-ai/dsh-system-prompt';
 import { reassembleOnChange } from '#dsh-world/worldScope';
+import { companionPresetIds } from '../companion-presets.js';
 import { INTERACTION_CONTEXT } from '../interaction-presentation.js';
 const previousSections = new Set(['chatpet.identity', 'chatpet.user', 'chatpet.memory-policy', 'chatpet.expression',
     'chatpet.expression-guide', 'chatpet.memory']);
@@ -84,7 +85,7 @@ export function retireLegacyPrompt(session, turn, step, bound) {
         }
     }
 }
-export function registerWorldPrompt(ctx, name, order, read, prepare, admit, dynamic = false) {
+export function registerWorldPrompt(ctx, name, order, read, prepare, admit, dynamic = false, presets = companionPresetIds) {
     const entries = new Map();
     function sync(agent) {
         const text = read(agent);
@@ -181,7 +182,7 @@ export function registerWorldPrompt(ctx, name, order, read, prepare, admit, dyna
                 restart.set(agent, Symbol());
         }
         entries.clear();
-    }, { attach });
+    }, { attach, presets });
     attach(ctx);
     ctx.effect(() => dispose);
     return dispose;
