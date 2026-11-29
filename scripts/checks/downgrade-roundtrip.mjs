@@ -61,8 +61,10 @@ const incomplete = checks.some(row => row.status === '待候选版' || row.reaso
 report.exitCode = count('失败') ? 1 : report.mode === 'roundtrip' && incomplete ? 2 : 0;
 save(reportFile, report);
 const failure = checks.find(row => row.status === '失败');
+const baseline = report.runs.find(run => run.checks.includes(failure))?.tag;
+const firstFailure = failure ? [baseline, failure.phase, failure.item].filter(Boolean).join('/') : '';
 console.log('C4' + (report.mode === 'prepare' ? ' 离线准备' : '') + '　' +
   ['通过','失败','待候选版','未适用'].map(k => k + ' ' + count(k)).join('，') +
-  (failure ? '（' + failure.reason + '）' : '') +
+  (failure ? `；首个失败项 ${firstFailure}（${failure.reason}）` : '') +
   (report.checks.some(row => row.item === '0.2.2-rc.1') ? '；rc.1 未跑' : '') + '\n' + reportFile);
 process.exitCode = report.exitCode;
