@@ -1,5 +1,6 @@
 import type {Agent} from '@deepseek-ai/dsh-agent';
-import {recordedPreset} from './companion-presets.js';
+import {installCompanionPreset} from './companion-preset.js';
+import {companionPresetIds, type CompanionPresetId, recordedPreset} from './companion-presets.js';
 import { installNativeTranscripts } from './native/transcripts.js';
 import { createWorldService, type PetWorld } from '../world/service.js';
 import type { Context } from '@deepseek-ai/cordis';
@@ -9,7 +10,7 @@ import { registerAlbumTools } from './album-tools.js';
 
 export const name = '00-Core';
 export const inject = ['agents', 'agentLoop', 'sessions', 'sessionPersistence', 'systemPrompt', 'tools'];
-export type Config = CoreConfig;
+export type Config = CoreConfig | {companionPreset: CompanionPresetId};
 declare module '@deepseek-ai/cordis' {
   interface Context { petCore: PetCoreHost; petWorld: PetWorld }
   interface Events {
@@ -18,6 +19,10 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 export async function apply(ctx: Context, config: Config): Promise<void> {
+  if ('companionPreset' in config) {
+    if (!companionPresetIds.includes(config.companionPreset)) throw Error('伙伴预设 ID 无效');
+    return installCompanionPreset(ctx,config.companionPreset);
+  }
   // No profile/account discovery or implicit installation. Paths and model route are host config.
   const host = createCore(config);
   host.workspace.currentPreset = session => {
