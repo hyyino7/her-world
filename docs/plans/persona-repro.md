@@ -108,5 +108,17 @@
 
 ## 执行结果
 
+1. `scripts/measure/run-sequence.mjs` 新增受限默认组入口，`request-diff.mjs` 从原始 POST 定位字段、按逻辑请求和 HTTP 尝试计数，`docs/development.md` 补跑法。
+2. 按原意扩至 5 个测量相关文件。`scripts/measure/lib/scenario.mjs` 核对回顾回执、遇到下一页时续读，并记录手动检查点的可见性。`worker.mjs` 仅在本模式给首轮配置可区分的回复，保存实际预设、原始事件引用和召回文本指纹。
+3. `src/living/plan/review.ts`、`plugin.ts` 分别改回顾角色与 Life 对主人的称谓。`src/emotion/plugin.ts`、`src/channels/guest.ts` 删去固定名字。对应 4 个 JS 与 guest 的声明文件随补丁交付。
+4. `tests/behavior-list/policy-life.test.mjs`、`usage-ledger.test.mjs`、`policy-qq.test.mjs` 经原生工具、home 收件和实际提示段取证，4 条独立行为已登记在 `index.json`。
+5. 旧代码定向测试通过 0、失败 4。回顾页两人原话先通过，schema 期望“user 是主人说的原话，assistant 是你当时的回复”，实际“user 是伙伴说的话，assistant 是助手的回复”。
+6. 其余三个旧文字断言分别收到“过了伙伴给我定的每天 1.00 元……伙伴找我照常回”“你是同一个大肥鱼”“你是大肥鱼”。后两条已先核对 Core 的非默认合成身份。
+7. `pnpm run build` 修前、修后各通过一次。验收第 2 条的三个测试文件通过 33、失败 0。`pnpm run test:behavior-list` 索引自测 11/11，行为 181/181，新增四条各执行一次。
+8. rc.5 非受限默认组前后各 40 个逻辑请求、40 次 HTTP，目标各 7 笔。旧、新说明由 3/0 次变为 0/3 次。两遍均核实原话归属、两份英文指令及两笔续轮里的预置中文摘要。详见[产品结论](../product.md#persona-review-evidence)。
+9. `.cache/measure/` 下修前 `experiment-mfwudl`、修后 `experiment-J9tDZK` 保留 `perspective.json`、`001-baseline/run.json` 和 `http.jsonl`。合成抓包留在本机。
+10. 两次 `node scripts/measure/run-sequence.mjs --confined-perspective` 均因嵌套 `sandbox-exec` 返回 71 而无效。待 Claude 在沙箱外于仅含补丁 1 和已含补丁 4 的检出中先构建再运行同一命令，核对第四端口确被拒绝。
+11. `docs/product.md` 记实测与待试用状态，`docs/architecture.md` 指向同一结论。五份补丁按顺序暂存，起点为 `49906dd`。合并门禁、正式 0.9.0、续用已有合成 home 的换包验收和主人试用待完成，日常错乱主因仍未知。
+
 ## 审查结论
 
