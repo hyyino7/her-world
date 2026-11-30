@@ -1,6 +1,6 @@
 import { RegistrationTable } from '../core/tables/registry.js';
 import { LivingWorld, serviceLabel } from './index.js';
-const services = { desktop: 'petDesktop', channels: 'petChannels' };
+const services = { desktop: 'petDesktop' };
 const outlets = new WeakMap();
 export function registerLifeOutlet(ctx, host, slot, callbacks) {
     let hosts = outlets.get(ctx.root);
@@ -8,7 +8,7 @@ export function registerLifeOutlet(ctx, host, slot, callbacks) {
         outlets.set(ctx.root, hosts = new WeakMap());
     let slots = hosts.get(host);
     if (!slots)
-        hosts.set(host, slots = { desktop: new Map(), channels: new Map() });
+        hosts.set(host, slots = { desktop: new Map() });
     const tables = slots[slot];
     const label = serviceLabel(ctx, services[slot]);
     let table = tables.get(label);
@@ -35,9 +35,6 @@ export function readLifeEnabled(ctx, host, workspaceId) {
     const plan = LivingWorld.lookupPlan(ctx, host);
     // Saved intent owns autonomy even when native execution is unavailable.
     return plan?.bodyClockState(workspaceId)?.enabled ?? plan?.running() ?? false;
-}
-export function readRunningLifeHome(ctx, host) {
-    return LivingWorld.lookupPlan(ctx, host)?.homeSessionId();
 }
 export function isRunningLifeHome(ctx, host, sessionId) {
     return LivingWorld.lookupPlan(ctx, host)?.isHome(sessionId) === true;

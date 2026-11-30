@@ -18,7 +18,7 @@ export declare function coreConsoleOperations(host: PetCoreHost): {
             recovery: null;
             issue: string | null;
             groups: {
-                entry: "life" | "desktop" | "unknown" | "room" | "review" | "dsh" | "television" | "qq-owner" | "qq-guest" | "qq-nudge" | "wechat-owner" | "wechat-guest" | "chatpet-whisper" | "chatpet-dream" | "maintenance";
+                entry: "life" | "desktop" | "unknown" | "review" | "dsh" | "television" | "chatpet-whisper" | "chatpet-dream" | "maintenance" | "room";
                 preset: string;
                 purpose: string | null;
                 label: string;

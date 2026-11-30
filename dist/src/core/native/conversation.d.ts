@@ -1,4 +1,3 @@
-import type { Context } from '@deepseek-ai/cordis';
 import type { CoreRuntime } from '../runtime.js';
 import type { NativeRunResult } from './result.js';
 import type { UserMessage, SessionEvent } from '@deepseek-ai/dsh-session';
@@ -46,7 +45,6 @@ export declare class CoreNative {
     private readonly playbackProviders;
     private readonly reviewCompaction;
     resolveNativeScope?: (sessionId: string) => NativeScope | undefined;
-    attachGuest?: (context: Context) => void;
     private readonly turns;
     private readonly preparedFactInputs;
     nativeScopeFor(sessionId: string): NativeScope | undefined;
@@ -59,8 +57,7 @@ export declare class CoreNative {
     setMemoryEnabledForNewSessions(enabled: boolean): void;
     memoryEnabledForNewSessions(): boolean;
     memoryFor(_sessionId: string): NativeMemory | undefined;
-    registerReviewCompaction(request: (sessionId: string) => void, hasPending?: (sessionId: string) => boolean): import("../../contracts/tables.js").TableRegistration;
-    hasPendingReviewCompaction(sessionId: string): boolean;
+    registerReviewCompaction(request: (sessionId: string) => void): import("../../contracts/tables.js").TableRegistration;
     requestReviewCompaction(sessionId: string): void;
     /** Native DSH owns the turn. Core retains only input references and selected policy metadata. */
     observeInputs(sessionId: string, turn: number, messages: readonly UserMessage[], scope?: NativeScope): string[];

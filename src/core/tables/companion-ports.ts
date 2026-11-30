@@ -24,8 +24,6 @@ interface Ports {
   watchingTelevision(sessionId: string): boolean;
   isRunningLifeHome(sessionId: string): boolean;
   lifeTransactionsBusy(scope: HomeBinding): boolean;
-  // 先查 QQ 原日志，再同步复读收件表，供提交指针前最后一次确认。
-  ownerReceiptsBusy(scope: HomeBinding): Promise<() => boolean>;
   applyHomeArrival(scope: HomeBinding, sessionId: string): boolean;
   readyCompactionMaterial(agent: Agent): ReadyCompaction | undefined;
   reportCompactionLanding(agent: Agent, materialId: string, compactionId: string | null): void;
@@ -44,7 +42,6 @@ export class CompanionPorts {
     watchingTelevision: new RegistrationTable(),
     isRunningLifeHome: new RegistrationTable(),
     lifeTransactionsBusy: new RegistrationTable(),
-    ownerReceiptsBusy: new RegistrationTable(),
     applyHomeArrival: new RegistrationTable(),
     readyCompactionMaterial: new RegistrationTable(),
     reportCompactionLanding: new RegistrationTable(),

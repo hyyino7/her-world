@@ -14,7 +14,7 @@ export function requiredText(value, max) {
     return value.trim();
 }
 const services = {
-    channels: 'petChannels', desktop: 'petDesktop', economy: 'petEconomy', emotion: 'petEmotion',
+    desktop: 'petDesktop', economy: 'petEconomy', emotion: 'petEmotion',
     life: 'petLife', platform: 'petPlatform', room: 'petRoom',
 };
 function label(owner, contextScope) {

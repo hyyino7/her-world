@@ -18,7 +18,6 @@ import {SourceAdapterTable} from '../../src/core/tables/sources.js';
 import {CompanionToolTable} from '../../src/core/tables/tools.js';
 import {CoreNative} from '../../src/core/native/conversation.js';
 import type {CoreRuntime} from '../../src/core/runtime.js';
-import {createChannelSourceAdapter} from '../../src/channels/sessions.js';
 import {roomHistoryTools} from '../../src/room/plugin.js';
 import {lifePlanReadToolDeclaration} from '../../src/living/plan/plan-tools.js';
 
@@ -29,8 +28,6 @@ declare module '../../src/contracts/tables.js' {
 const {sourceTable:table,toolTable}=new CoreNative({} as CoreRuntime);
 for(const declaration of [...roomHistoryTools,lifePlanReadToolDeclaration])toolTable.register(declaration);
 table.register(createLifeSourceAdapter({} as Context,{} as PetCoreHost,()=>false));
-const offline=()=>{throw Error('Saved history must not consult live admission');};
-table.register(createChannelSourceAdapter({guest:offline,ownerActorId:offline,admit:offline}));
 const classify:Parameters<typeof prepareLifeHistory>[2]=message=>table.classify(message);
 
 function fixture() {
@@ -155,10 +152,9 @@ test('read-only policies protect native owner and channel takeovers and QQ nudge
   for(const result of protectedResults)assert.ok(f.session.surface.nodes.includes(result.seq));
 });
 
-test('saved QQ inputs protect their Life turns after the channel adapter is revoked',async()=>{
+test('旧渠道输入保护同轮的生活历史',async()=>{
   const sources=new CoreNative({} as CoreRuntime).sourceTable;
   sources.register(createLifeSourceAdapter({} as Context,{} as PetCoreHost,()=>false));
-  const registration=sources.register(createChannelSourceAdapter({guest:offline,ownerActorId:offline,admit:offline}));
   const classifySaved:typeof classify=message=>sources.classify(message);
   const f=fixture();
   const identity={channel:'qq',accountId:'fixture',conversationId:'private',conversationType:'private',speakerId:'qq:owner'};
@@ -167,8 +163,6 @@ test('saved QQ inputs protect their Life turns after the channel adapter is revo
   f.appendTurn({additionalSource:{kind:'dsh-world-reply-nudge'}});
   f.appendTurn();
 
-  assert.equal((await prepareLifeHistory(f.agent,()=>true,classifySaved,toolTable)).length,0);
-  await registration.revoke();
   assert.equal((await prepareLifeHistory(f.agent,()=>true,classifySaved,toolTable)).length,0);
 });
 

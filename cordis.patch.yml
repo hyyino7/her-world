@@ -17,18 +17,8 @@
       name: her-world/40-Life
     - id: 50-Room
       name: her-world/50-Room
-    - id: 60-Channels
-      name: her-world/60-Channels
     - id: 70-Voice
       name: her-world/70-Voice
-    - id: chatpet-channel-preset
-      name: '@deepseek-ai/dsh-agent-preset'
-      config:
-        id: chatpet-channel-guest
-        name: 外部聊天
-        plugins:
-          - id: audience
-            name: her-world/channel-guest
     - id: preset-chatpet-companion-face
       name: '@deepseek-ai/dsh-agent-preset'
       config:

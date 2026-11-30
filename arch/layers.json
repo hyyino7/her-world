@@ -28,7 +28,7 @@
       "dependencies": ["core","memory","emotion","contracts","world"],
       "reads": ["petCore","petWorld","petEmotion"],
       "publishes": ["pet/emotion.changed","pet/emotion.expression"],
-      "subscribes": ["agent/disposed","session/event"],
+      "subscribes": ["agent/disposed","llm/stream","session/event"],
       "generated": []
     },
     "contracts": {
@@ -115,16 +115,6 @@
       "generated": [
         {"file":"src/presentation/animation-map.ts","sources":["scripts/build/build-animation-map.mjs","scripts/lib/webm-metadata.mjs"]}
       ]
-    },
-    "channels": {
-      "layer": 3,
-      "root": "src/channels/",
-      "services": ["petChannels"],
-      "dependencies": ["core","memory","emotion","contracts","world","living","channels"],
-      "reads": ["petCore","petTranscripts","petEmotion","petChannels"],
-      "publishes": [],
-      "subscribes": ["agent/pre-step","pet/core.changed","session/event","world.changed"],
-      "generated": []
     },
     "voice": {
       "description": "70-Voice 经 Core 的 VoiceTable 登记；petVoice 是隔离键。",

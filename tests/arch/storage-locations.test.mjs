@@ -36,7 +36,7 @@ test('R5 对新旧身体、记录、相册及设备连接位置分别报告真�
     ['.chatpet/diary/**','core','core'],
     ['.chatpet/data/life/diary/**','living','core'],
     ['.chatpet/data/life/photos/album.sqlite','living','core'],
-    ['profile:chatpet-channels/**','channels','channels'],
+    ['profile:chatpet-channels/**','core','core'],
     ['.chatpet/data/life/activity/**','living','living'],
   ]);
 });
@@ -56,28 +56,28 @@ test('R5 真实 Economy 建表使用已登记数据库，Core records 建表不�
 test('R5 仅放行仍登记在 Core 原位的记录及获批模块',t=>{
   const storage=JSON.parse(readFileSync(join(repository,'arch/storage.json'),'utf8'));
   const fixtures={
-    'src/channels/receipts.ts':['channel-reach','channel-received','channel-usage','channel-usage-event','life-outlet-delivery','memory-batch'],
     'src/desktop/receipts.ts':['desktop-face-session','desktop-session','channel-reach'],
+    'src/room/receipts.ts':['channel-reach','channel-received','channel-usage','channel-usage-event','life-outlet-delivery','memory-batch'],
   };
   const work=workspace(t,Object.fromEntries(Object.entries(fixtures).map(([file,kinds])=>[file,
     kinds.map(kind=>`store.get('${kind}', 'fixture'); store.put('${kind}', 'fixture', {});`).join('\n'),
   ])));
   const violations=rows=>rows.filter(row=>row.violation).map(row=>[row.writer,row.target,row.access]);
-  const unapproved=[['channels','channel-usage','读'],['channels','channel-usage','写'],
-    ['channels','channel-usage-event','读'],['channels','channel-usage-event','写'],
-    ['channels','memory-batch','读'],['channels','memory-batch','写'],
-    ['desktop','desktop-session','读'],['desktop','desktop-session','写'],
-    ['desktop','channel-reach','读'],['desktop','channel-reach','写']];
+  const denied=(module,kinds)=>kinds.flatMap(kind=>['读','写'].map(access=>[module,kind,access]));
+  const unapproved=[...denied('desktop',['desktop-session','channel-reach']),...denied('room',fixtures['src/room/receipts.ts'])];
   const rows=work.scan().writers;
   assert.equal(rows.length,18);
   assert.deepEqual(violations(rows),unapproved);
-
-  const entry=storage.entries.find(row=>row.selector?.kind==='channel-reach');
-  const revoked=[['channels','channel-reach','读'],['channels','channel-reach','写'],...unapproved];
+  for(const kind of fixtures['src/room/receipts.ts'].filter(kind=>kind!=='memory-batch')) {
+    const record=storage.entries.find(row=>row.selector?.kind===kind);
+    assert.deepEqual([record.owner,record.containerOwner,record.writers],['core','core',[]]);
+  }
+  const entry=storage.entries.find(row=>row.selector?.kind==='desktop-face-session');
+  const revoked=[...denied('desktop',['desktop-face-session']),...unapproved];
   entry.writers=[];
   work.write('arch/storage.json',JSON.stringify(storage));
   assert.deepEqual(violations(work.scan().writers),revoked);
-  entry.writers=['channels'];
+  entry.writers=['desktop'];
   entry.disposition='不变';
   work.write('arch/storage.json',JSON.stringify(storage));
   assert.deepEqual(violations(work.scan().writers),revoked);

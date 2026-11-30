@@ -31,7 +31,7 @@ export interface CompanionToolSourceMap extends Record<typeof COMPANION_TOOL_SOU
 }
 export type CompanionToolSource = Extract<keyof CompanionToolSourceMap, string>;
 export declare const NATIVE_HISTORY_CONTEXT_SOURCES: readonly ["runtime-context", "chatpet-recall", "compact-checkpoint"];
-type BuiltinNativeSourceKind = typeof NATIVE_HISTORY_CONTEXT_SOURCES[number] | 'user' | 'dsh-world-life' | 'dsh-world-reply-nudge' | 'chatpet-room-tv';
+type BuiltinNativeSourceKind = typeof NATIVE_HISTORY_CONTEXT_SOURCES[number] | 'user' | 'dsh-world-life' | 'chatpet-room-tv';
 /** Extension kinds come from the producer's DSH MessageSourceMap declaration. */
 export type NativeSourceKind = BuiltinNativeSourceKind | UserMessage['source']['kind'];
 export type AdmissionDecision<Accepted> = {

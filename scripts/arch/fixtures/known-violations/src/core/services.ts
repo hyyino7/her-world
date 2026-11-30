@@ -7,7 +7,7 @@ export function aliases(ctx, scope, flag, unknownName) {
   const copy = ctx;
   const {petRoom: room} = copy;
   copy.petDesktop;
-  scope['petChannels'];
+  scope['petPlatform'];
   const name = flag ? 'petBehavior' : 'petEconomy';
   ctx.get(name);
   ctx.get(unknownName);

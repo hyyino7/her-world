@@ -31,7 +31,7 @@ const homePolicy = {
     selectionKey: '每个 Core 的共享 home', historyScope: '共享 home', preset: 'Life、DSH 组合预设或 standard',
     lifecycle: '打开前恢复会话副本，归档后由上游选择会话', bindingCheck: '打开时核对工作区与路径',
     tools: { description: '随输入来源', behaviorIds: ['M2A-19', 'M2A-22'] },
-    memoryObservation: { description: '随输入来源', behaviorIds: ['M2A-22'] },
+    memoryObservation: { description: '随输入来源', behaviorIds: ['M2A-19', 'M2A-22'] },
     emotionUpdate: {
         footer: { description: '随输入来源', behaviorIds: ['M2A-19'] },
         tool: { description: '随输入来源', behaviorIds: ['M2A-19'] },
@@ -56,7 +56,6 @@ export class CoreNative {
     playbackProviders = new RegistrationTable();
     reviewCompaction = new RegistrationTable();
     resolveNativeScope;
-    attachGuest;
     turns = new Map();
     preparedFactInputs = new Map();
     nativeScopeFor(sessionId) { return this.resolveNativeScope?.(sessionId); }
@@ -103,11 +102,8 @@ export class CoreNative {
         // The current component switch applies at the next turn, including retained chats.
         return this.memoryEnabled ? this.memory : undefined;
     }
-    registerReviewCompaction(request, hasPending) {
-        return this.reviewCompaction.register('review', { request, hasPending });
-    }
-    hasPendingReviewCompaction(sessionId) {
-        return this.reviewCompaction.get('review')?.value.hasPending?.(sessionId) ?? false;
+    registerReviewCompaction(request) {
+        return this.reviewCompaction.register('review', { request });
     }
     requestReviewCompaction(sessionId) {
         this.reviewCompaction.get('review')?.value.request(sessionId);
@@ -140,16 +136,9 @@ export class CoreNative {
             const metadata = message.source;
             const facts = metadata.kind === 'dsh-world-life' && Array.isArray(metadata.facts) ? metadata.facts : [];
             const factIds = facts.length ? this.observeFacts(sessionId, facts, scope) : [];
-            const roots = [...factIds];
-            if (message.source.kind === 'dsh-world-reply-nudge') {
-                const original = 'forMessageId' in message.source && typeof message.source.forMessageId === 'string' ? message.source.forMessageId : undefined;
-                const originalSource = original ? this.runtime.store.get('native-user-source', digest([sessionId, original])) : undefined;
-                check(originalSource && this.runtime.store.get('source', originalSource)?.locator === `dsh:${sessionId}:${original}`, 'QQ reply retry requires its actual original native source');
-                roots.push(originalSource);
-            }
             if (!this.runtime.store.get('source', sourceId)) {
                 const source = { sourceId, origin, actorId,
-                    recordedAt: now(), locator: `dsh:${sessionId}:${message.id}`, rootSourceIds: roots,
+                    recordedAt: now(), locator: `dsh:${sessionId}:${message.id}`, rootSourceIds: factIds,
                     text: message.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n') };
                 this.runtime.store.put('source', sourceId, source);
             }

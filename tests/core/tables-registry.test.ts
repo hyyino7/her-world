@@ -8,7 +8,6 @@ import { pathToFileURL } from 'node:url';
 import { Context } from '@deepseek-ai/cordis';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import Tools from '@deepseek-ai/dsh-tools';
-import { GUEST_PRESET } from '../../src/channels/guest.js';
 import { CONTRACT_VERSION, type CapabilityRegistration } from '../../src/contracts/index.js';
 import { CapabilityTable } from '../../src/core/tables/capabilities.js';
 import { RegistrationTable } from '../../src/core/tables/registry.js';
@@ -84,7 +83,7 @@ test('one registration attaches once to each native preset and revokes its actua
     const component = await root.plugin({ inject: ['tools'], async apply(owner: Context) {
       owner.tools.register({ name: 'fixture_read', description: 'Fixture read', parameters: { type: 'object' },
         output: { schema: { type: 'string' }, render: () => [] }, execute: async () => 'fixture' });
-      const standard = { id: 'standard' }, guest = { id: GUEST_PRESET };
+      const standard = { id: 'standard' }, guest = { id: 'synthetic-guest' };
       const standardScope = createScope(owner, standard), guestScope = createScope(owner, guest);
       const scopes = [standardScope, guestScope];
       const table = new RegistrationTable<string>();

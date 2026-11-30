@@ -110,7 +110,7 @@ export function installMemoryBatch(ctx, host) {
     const reviews = new Set();
     const generations = new Map();
     const requests = host.native.registerReviewCompaction(id => { if (host.native.memoryFor(id))
-        reviews.add(id); }, id => Boolean(store.get('memory-batch', id)?.turns));
+        reviews.add(id); });
     for (const material of store.all('companion-compaction-material')) {
         if (material.state !== 'ready' && material.state !== 'pending')
             continue;

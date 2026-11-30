@@ -101,7 +101,6 @@ test('C1 旧生活记录无法读取时保留原 home，记录恢复后在安全
   const {symlinkSync,unlinkSync,writeFileSync}=await import('node:fs');
   const {join}=await import('node:path');
   const f=await fixture(t,{openHome:false});
-  f.host.native.companionPorts.register('ownerReceiptsBusy',async()=>()=>false);
   const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'original-home'});
   f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
   const path=join(f.repo,'.chatpet/data/life/life.json');
@@ -159,7 +158,6 @@ test('C1 在途生活投递在旧 home 按原消息确认，安全换家只记�
   const {createLifeStore}=await import('#dsh-world/life/lifeStore');
   const {join}=await import('node:path');
   const f=await fixture(t,{openHome:false,economy:false});
-  f.host.native.companionPorts.register('ownerReceiptsBusy',async()=>()=>false);
   const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'legacy-life'});
   f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
   const raw=createLifeStore(join(f.repo,'.chatpet/data/life'),'UTC'), at=new Date().toISOString();
@@ -188,7 +186,6 @@ test('C1 启动时未准入的旧闹钟和回顾在旧 home 补投结清，下�
   const {join} = await import('node:path');
   for (const source of ['plan','review']) await t.test(source, async sub => {
     const f = await fixture(sub,{openHome:false,economy:false,timeouts:true});
-    f.host.native.companionPorts.register('ownerReceiptsBusy',async()=>()=>false);
     const {sessionId} = await f.service('sessionController').create({workspaceId:'world',sessionId:'legacy-life'});
     f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
     const pointer = () => f.host.workspace.readCompanionHome(f.host.workspace.homeScope(),false)?.sessionId;
@@ -274,15 +271,27 @@ test('C1 生活运行时当面可以设、查、取消同一个闹钟',async t=>
   await f.end(turn);
 });
 
-test('C1 旧 home 在缺少任一交接端口或端口失效时保留', async t => {
-  const f=await fixture(t,{openHome:false});
-  const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'no-channel'});
+test('C1 旧 home 缺少 Life 交接端口或端口失效时保留', async t => {
+  const f=await fixture(t,{openHome:false,life:false});
+  const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'no-life-port'});
   f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
   assert.equal((await f.home()).id,sessionId);
   for (const check of [()=>undefined,()=>{throw Error('合成故障');}]) {
-    const port=f.host.native.companionPorts.register('ownerReceiptsBusy',check);
+    const port=f.host.native.companionPorts.register('lifeTransactionsBusy',check);
     try {assert.equal((await f.home()).id,sessionId);} finally {await port.revoke();}
   }
+});
+
+test('C1 空闲旧 home 在 Life 确认无在途事务后完成交接', async t => {
+  const f=await fixture(t,{openHome:false});
+  const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'idle-legacy-home'});
+  f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
+  const home=await f.home();
+  assert.notEqual(home.id,sessionId);
+  assert.equal(home.session.header.agentPreset,'chatpet-companion-life');
+  const scope=f.host.workspace.homeScope();
+  assert.equal(f.host.workspace.readCompanionHome(scope,false)?.sessionId,home.id);
+  assert.equal(f.host.workspace.sessionStatus(f.agent(sessionId).session,f.registry),null);
 });
 
 test('C1 运行中的 home 切到当面后撤销生活段、唤醒和上游世界工具', async t => {
@@ -330,7 +339,6 @@ test('C1 旧 home 排队的合法尾段在同一绑定换家后只复制到准�
   const {existsSync,readFileSync}=await import('node:fs'),{join}=await import('node:path');
   const {createHash}=await import('node:crypto');
   const f=await fixture(t,{economy:false,openHome:false});
-  f.host.native.companionPorts.register('ownerReceiptsBusy',async()=>()=>false);
   const logs=f.service('petTranscripts'), sessions=f.service('sessions');
   await logs.restore(); await logs.flush();
   const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'tail-legacy'});
@@ -373,4 +381,45 @@ test('旧渠道输入或补答混入主人输入时拒绝整步', async t => {
     assert.equal(decision.kind,'reject',legacy.id);
     assert.equal(entered,false);
   }
+});
+
+for (const nativeGuest of [true,false]) test(
+  nativeGuest?'已有原生访客日志时仍能恢复主人日志':'仅有便携访客副本时只恢复主人日志',async t=>{
+    const {existsSync,mkdirSync,readFileSync,writeFileSync}=await import('node:fs');
+    const {join}=await import('node:path');
+    const {createHash}=await import('node:crypto');
+    const f=await fixture(t,{openHome:false,life:false,economy:false});
+    const guestKey='a'.repeat(64);
+    const directory='.chatpet/data/channels/conversations/'+guestKey;
+    const prefix='chatpet-guest-'+guestKey+'-', guestId=prefix+'fixture';
+    const guestHeader={id:guestId,cwd:join(f.repo,directory),agentPreset:'chatpet-channel-guest'};
+    const guestEvents=[{seq:0,type:'user/message',data:{role:'user',content:[{type:'text',text:'合成访客内容'}]}}];
+    if(nativeGuest) {
+      mkdirSync(guestHeader.cwd,{recursive:true});
+      const external=await f.registry.create(guestHeader.cwd);
+      await f.service('sessionController').create({workspaceId:external.id,sessionId:guestId,agentPreset:guestHeader.agentPreset});
+      await f.service('sessions').flush(f.agent(guestId).session);
+    }
+    const nativeBefore=nativeGuest?readFileSync(f.logFile(guestId),'utf8'):undefined;
+    const logs=join(f.repo,'.chatpet/data/core/native-sessions');
+    mkdirSync(logs,{recursive:true});
+    const file=id=>join(logs,createHash('sha256').update(id).digest('hex')+'.json');
+    const {companionId,scopeId}=f.host.workspace.runtime.config;
+    const identity={schema:1,companionId,scopeId,storageId:f.host.workspace.storageId(),inheritedEventCount:0,archived:false};
+    const copy=JSON.stringify({...identity,header:guestHeader,events:guestEvents,channel:{directory,prefix}});
+    writeFileSync(file(guestId),copy);
+    const ownerId=await f.create('ported-owner');
+    const ownerSession=f.agent(ownerId).session;
+    await f.service('sessions').flush(ownerSession);
+    const ownerEvents=[{seq:0,type:'user/message',data:{role:'user',content:[{type:'text',text:'合成主人内容'}]}}];
+    writeFileSync(file(ownerId),JSON.stringify({...identity,header:ownerSession.header,events:ownerEvents}));
+    await f.restart();
+    await f.service('petTranscripts').restore();
+
+    assert.ok(f.workspace.sessionIds.includes(ownerId));
+    assert.deepEqual(JSON.parse(readFileSync(f.logFile(ownerId),'utf8')),ownerEvents);
+    assert.ok(!f.workspace.sessionIds.includes(guestId));
+    assert.equal(existsSync(f.logFile(guestId)),nativeGuest);
+    if(nativeGuest) assert.equal(readFileSync(f.logFile(guestId),'utf8'),nativeBefore);
+    assert.equal(readFileSync(file(guestId),'utf8'),copy);
 });

@@ -20,7 +20,6 @@ interface Ports {
     watchingTelevision(sessionId: string): boolean;
     isRunningLifeHome(sessionId: string): boolean;
     lifeTransactionsBusy(scope: HomeBinding): boolean;
-    ownerReceiptsBusy(scope: HomeBinding): Promise<() => boolean>;
     applyHomeArrival(scope: HomeBinding, sessionId: string): boolean;
     readyCompactionMaterial(agent: Agent): ReadyCompaction | undefined;
     reportCompactionLanding(agent: Agent, materialId: string, compactionId: string | null): void;

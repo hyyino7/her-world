@@ -46,7 +46,7 @@ export interface ConsoleOperations {
 }
 
 const services: Record<string, string> = {
-  channels: 'petChannels', desktop: 'petDesktop', economy: 'petEconomy', emotion: 'petEmotion',
+  desktop: 'petDesktop', economy: 'petEconomy', emotion: 'petEmotion',
   life: 'petLife', platform: 'petPlatform', room: 'petRoom',
 };
 

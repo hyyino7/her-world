@@ -24,8 +24,6 @@ export class CompanionEmotion {
   private readonly changes = new Set<(workspaceId:string,snapshot:EmotionSnapshot)=>void>();
   private queue: Promise<unknown> = Promise.resolve();
   private closed=false;
-  /** Preset-local hook attachment; shares this service and its turn state. */
-  attachGuest?: (scope: Context) => void;
   constructor(readonly host: PetCoreHost) {}
   get catalog(): EmotionCatalog {
     const entries = [...this.catalogs.values()].map(entry => entry.value);
@@ -219,91 +217,74 @@ export function installEmotion(ctx: Context, host: PetCoreHost): void {
   ctx.tools.register(updateTool,{when:({agent})=>Boolean(agent && bound(agent.session) && !bound(agent.session)?.guest)});
   ctx.effect(() => host.native.toolTable.register({name:updateTool.name,sources:OWNER_LIFE_TOOL_SOURCES}).revoke);
   const promptState = new Map<string, string>();
-  const attached = new WeakSet<Context>();
-  const prompts: ReturnType<typeof registerWorldPrompt>[] = [];
-  const registerPrompt = (...args: Parameters<typeof registerWorldPrompt>) => {
-    const prompt = registerWorldPrompt(...args); prompts.push(prompt); return prompt;
-  };
-  const attach = (scopeCtx: Context, withPrompts = true) => {
-    if (attached.has(scopeCtx)) return;
-    attached.add(scopeCtx);
-    if (withPrompts) {
-      registerPrompt(scopeCtx,'chatpet.expression-guide',32,agent=>bound(agent.session)?expressionGuide():'');
-      prompts.push(registerWorldContext(scopeCtx,'chatpet.expression-state',33,agent=>bound(agent.session)?promptState.get(agent.id) ?? '':'',async agent=>{
-        const workspace=bound(agent.session);if(!workspace){promptState.delete(agent.id);return;}
-        const [snapshot,recent]=await Promise.all([emotion.read(workspace.id),emotion.experience(workspace.id)]);
-        if(bound(agent.session)?.id!==workspace.id){promptState.delete(agent.id);return;}
-        const current = snapshot.state;
-        const moods = recent.moods;
-        if (bound(agent.session)?.id !== workspace.id) {promptState.delete(agent.id); return;}
-        promptState.set(agent.id,JSON.stringify({
-          emotionStatus:current?snapshot.status:snapshot.state?'unavailable':snapshot.status,revision:snapshot.revision,contentHash:snapshot.contentHash,
-          currentCompanionEmotion:current ? {mood:current.mood,reason:current.reason,at:current.at,
-            ...(current.feelings ? {feelings:current.feelings} : {}),...(current.roomMood ? {roomMood:current.roomMood} : {})} : null,
-          actions:recent.actions.slice(-24).map(({id,name,at,status,feedback})=>({id,name,time:new Date(at).toISOString(),status,feedback:feedback.map(f=>f.quote)})),
-          moods:moods.slice(-8).map(({mood,reason,at})=>({mood,reason,time:new Date(at).toISOString()})),
-        }));
-      }));
-    }
-    scopeCtx.on('session/event', async (session, event) => {
-      try {
-        if (event.type === 'turn/start') {
-          turns.delete(session.id);
-          const w = bound(session);
-          if (w) turns.set(session.id, { turn: event.data.turn, workspaceId: w.id, path: w.path, memoryIds: [], memoryCalls: new Map() });
-          return;
-        }
-        const turn = turns.get(session.id);
-        if (!turn) return;
-        if (event.type === 'user/message' && event.data.source.kind === 'user') {
-          turn.user = { id: event.data.id, text: event.data.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('\n') };
-        }
-        if (event.type === 'step/start') turn.intent = undefined;
-        if (event.type === 'tool/call' && ['pet_memory_remember', 'pet_memory_correct', 'pet_memory_forget'].includes(event.data.name)) {
-          const args = JSON.parse(event.data.arguments);
-          turn.memoryCalls.set(event.data.callId, { name: event.data.name, memoryId: args.memory_id, playbackId: args.playback_id });
-        }
-        if (event.type === 'tool/result') {
-          const message = event.data.message, call = turn.memoryCalls.get(message.toolCallId);
-          turn.memoryCalls.delete(message.toolCallId);
-          if (!call || message.isError || bound(session)?.id !== turn.workspaceId) return;
-          if (call.name === 'pet_memory_remember') {
-            const text = message.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('');
-            const result = JSON.parse(text);
-            if (call.playbackId && typeof result.memoryId === 'string') {
-              turn.memoryIds.push(result.memoryId);
-            }
-          } else if (typeof call.memoryId === 'string') emotion.retire(turn.workspaceId, call.memoryId);
-        }
-        if (event.type === 'turn/end') {
-          turns.delete(session.id);
-          if (event.data.turn !== turn.turn || event.data.reason.kind !== 'completed') return;
-          const w = bound(session);
-          if (w?.id === turn.workspaceId && w.path === turn.path) {
-            const footerAllowed = host.native.captureEmotionFooter(session.id, turn.turn);
-            if (footerAllowed) await emotion.complete(session.id, turn, () => playback.lease.isCurrent() && footerAllowed());
-          }
-        }
-      } catch (error) { warn(error); }
-    }, {global: true});
-    scopeCtx.on('llm/stream', async function* (options, next) {
-      const turn = options.sessionId && turns.get(options.sessionId);
-      if (!turn || options.purpose || !host.native.nativeScopeFor(String(options.sessionId))) {
-        yield* next(); return;
+  registerWorldPrompt(ctx,'chatpet.expression-guide',32,agent=>bound(agent.session)?expressionGuide():'');
+  registerWorldContext(ctx,'chatpet.expression-state',33,agent=>bound(agent.session)?promptState.get(agent.id) ?? '':'',async agent=>{
+    const workspace=bound(agent.session);if(!workspace){promptState.delete(agent.id);return;}
+    const [snapshot,recent]=await Promise.all([emotion.read(workspace.id),emotion.experience(workspace.id)]);
+    if(bound(agent.session)?.id!==workspace.id){promptState.delete(agent.id);return;}
+    const current = snapshot.state;
+    const moods = recent.moods;
+    if (bound(agent.session)?.id !== workspace.id) {promptState.delete(agent.id); return;}
+    promptState.set(agent.id,JSON.stringify({
+      emotionStatus:current?snapshot.status:snapshot.state?'unavailable':snapshot.status,revision:snapshot.revision,contentHash:snapshot.contentHash,
+      currentCompanionEmotion:current ? {mood:current.mood,reason:current.reason,at:current.at,
+        ...(current.feelings ? {feelings:current.feelings} : {}),...(current.roomMood ? {roomMood:current.roomMood} : {})} : null,
+      actions:recent.actions.slice(-24).map(({id,name,at,status,feedback})=>({id,name,time:new Date(at).toISOString(),status,feedback:feedback.map(f=>f.quote)})),
+      moods:moods.slice(-8).map(({mood,reason,at})=>({mood,reason,time:new Date(at).toISOString()})),
+    }));
+  });
+  ctx.on('session/event', async (session, event) => {
+    try {
+      if (event.type === 'turn/start') {
+        turns.delete(session.id);
+        const w = bound(session);
+        if (w) turns.set(session.id, { turn: event.data.turn, workspaceId: w.id, path: w.path, memoryIds: [], memoryCalls: new Map() });
+        return;
       }
-      yield* expressionStream(next(), intent => { if (!options.signal?.aborted) turn.intent = intent; });
-    }, {global: true});
-    scopeCtx.on('agent/disposed', ({ agent }) => { turns.delete(agent.id);promptState.delete(agent.id); }, {global: true});
-  };
-  attach(ctx);
-  // Preset-local waterfalls share each section's per-Agent registration map.
-  emotion.attachGuest = scope => {
-    for (const prompt of prompts) prompt.attach(scope);
-    attach(scope, false);
-  };
+      const turn = turns.get(session.id);
+      if (!turn) return;
+      if (event.type === 'user/message' && event.data.source.kind === 'user') {
+        turn.user = { id: event.data.id, text: event.data.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('\n') };
+      }
+      if (event.type === 'step/start') turn.intent = undefined;
+      if (event.type === 'tool/call' && ['pet_memory_remember', 'pet_memory_correct', 'pet_memory_forget'].includes(event.data.name)) {
+        const args = JSON.parse(event.data.arguments);
+        turn.memoryCalls.set(event.data.callId, { name: event.data.name, memoryId: args.memory_id, playbackId: args.playback_id });
+      }
+      if (event.type === 'tool/result') {
+        const message = event.data.message, call = turn.memoryCalls.get(message.toolCallId);
+        turn.memoryCalls.delete(message.toolCallId);
+        if (!call || message.isError || bound(session)?.id !== turn.workspaceId) return;
+        if (call.name === 'pet_memory_remember') {
+          const text = message.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('');
+          const result = JSON.parse(text);
+          if (call.playbackId && typeof result.memoryId === 'string') {
+            turn.memoryIds.push(result.memoryId);
+          }
+        } else if (typeof call.memoryId === 'string') emotion.retire(turn.workspaceId, call.memoryId);
+      }
+      if (event.type === 'turn/end') {
+        turns.delete(session.id);
+        if (event.data.turn !== turn.turn || event.data.reason.kind !== 'completed') return;
+        const w = bound(session);
+        if (w?.id === turn.workspaceId && w.path === turn.path) {
+          const footerAllowed = host.native.captureEmotionFooter(session.id, turn.turn);
+          if (footerAllowed) await emotion.complete(session.id, turn, () => playback.lease.isCurrent() && footerAllowed());
+        }
+      }
+    } catch (error) { warn(error); }
+  }, {global: true});
+  ctx.on('llm/stream', async function* (options, next) {
+    const turn = options.sessionId && turns.get(options.sessionId);
+    if (!turn || options.purpose || !host.native.nativeScopeFor(String(options.sessionId))) {
+      yield* next(); return;
+    }
+    yield* expressionStream(next(), intent => { if (!options.signal?.aborted) turn.intent = intent; });
+  }, {global: true});
+  ctx.on('agent/disposed', ({ agent }) => { turns.delete(agent.id);promptState.delete(agent.id); }, {global: true});
   ctx.effect(() => async () => {
     const revoked = playback.revoke();
-    turns.clear(); promptState.clear(); emotion.attachGuest = undefined;
+    turns.clear(); promptState.clear();
     await revoked;
   });
 }

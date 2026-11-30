@@ -42,7 +42,6 @@ export function checkBundleExports(root, manifest) {
   }
   for (const row of rows) {
     if (companionRows.has(row)) continue;
-    if (row.id === 'chatpet-channel-preset') continue;
     checkEntry(row, row.id === 'chatpet-settings' ? '.' : `./${row.id}`);
   }
   for (const key of Object.keys(manifest.exports).filter(key => /^\.\/\d\d-[^/]+$/.test(key))) {
@@ -52,9 +51,6 @@ export function checkBundleExports(root, manifest) {
   assert.ok(core, 'Missing Core bundle entry');
   assert.ok(!Object.hasOwn(core, 'config'), 'Public bundles must not contain device binding');
   assert.ok(entries.has('chatpet-settings'), 'Missing Console bundle entry');
-  const preset = entries.get('chatpet-channel-preset');
-  assert.equal(preset?.name, '@deepseek-ai/dsh-agent-preset');
-  checkEntry(preset.config?.plugins?.find(plugin => plugin.id === 'audience'), './channel-guest');
 }
 
 if (import.meta.main) {

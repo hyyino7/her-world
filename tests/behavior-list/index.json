@@ -1960,9 +1960,10 @@
       "categories": [],
       "level": "L1",
       "file": "tests/behavior-list/companion-preset.test.mjs",
-      "name": "C1 旧 home 在缺少任一交接端口或端口失效时保留",
+      "name": "C1 旧 home 缺少 Life 交接端口或端口失效时保留",
       "l1Stage": "阶段 1",
-      "families": []
+      "families": [],
+      "decision": "经拍板改变（去掉渠道后交接不再等收件）"
     },
     {
       "id": "C1-PRESET-16",

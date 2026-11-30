@@ -80,26 +80,4 @@ export function homeSpend(scope, sessionId, day) {
         return result(total(), false, undefined, ledgerIssue(error));
     }
 }
-export function channelTotals(scope, today) {
-    const from = daysBefore(today, 29);
-    const qq = total(), wechat = total();
-    function range(counts, exists, recovery, issue) {
-        return { ...result(counts, exists, recovery, issue), from, to: today };
-    }
-    try {
-        return readLedger(scope.path, db => {
-            const recovery = recoveryMarker(db);
-            const rows = db.prepare("SELECT * FROM calls WHERE day BETWEEN ? AND ? AND (entry GLOB 'qq-*' OR entry GLOB 'wechat-*')");
-            for (const raw of rows.iterate(from, today)) {
-                const row = raw;
-                add(row.entry.startsWith('qq-') ? qq : wechat, measure(row));
-            }
-            return { qq: range(qq, true, recovery), wechat: range(wechat, true, recovery) };
-        }) ?? { qq: range(qq, false), wechat: range(wechat, false) };
-    }
-    catch (error) {
-        const failed = range(total(), false, undefined, ledgerIssue(error));
-        return { qq: failed, wechat: { ...failed } };
-    }
-}
 //# sourceMappingURL=totals.js.map
