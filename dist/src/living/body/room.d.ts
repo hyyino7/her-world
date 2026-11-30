@@ -151,7 +151,7 @@ export declare class CompanionRoom {
         operationId: string;
         itemId: string;
         interaction?: RoomInteractionContext;
-    }, now?: number): PlannedExecution;
+    }, now?: number, ownerEffect?: () => void): PlannedExecution;
     private startOwnerFood;
     private checkedReading;
     readPlannedSegment(operationId: string, now?: number): RoomReadingSegment;
@@ -199,7 +199,7 @@ export declare class CompanionRoom {
     tick(now?: number): any;
     private tickAvailable;
     view(now?: number): any;
-    act(input: unknown, by?: string, now?: number, interaction?: RoomInteractionContext): {
+    act(input: unknown, by?: string, now?: number, interaction?: RoomInteractionContext, ownerEffect?: () => void): {
         ok: boolean;
         changed: boolean;
         event: any;
@@ -207,7 +207,7 @@ export declare class CompanionRoom {
         room?: any;
         fact?: CompanionFact;
     };
-    garden(operation: 'state' | 'act' | 'control', input: unknown, now?: number): {
+    garden(operation: 'state' | 'act' | 'control', input: unknown, now?: number, ownerEffect?: () => void): {
         ok: boolean;
         accepted?: boolean;
         status?: string;

@@ -31,7 +31,7 @@ function fixture(t:TestContext) {
   writeFileSync(join(directory,'home.json'),JSON.stringify(home));
   writeFileSync(join(directory,'garden.json'),JSON.stringify(garden));
   const metadata=new Map<string,unknown>(),events:{name:string;payload:unknown}[]=[];
-  const host={workspace:{status:()=>({state:'ready',target}),storageId:()=> 'storage',
+  const host={native:{attention:{markOwnerEffect(){}}},workspace:{status:()=>({state:'ready',target}),storageId:()=> 'storage',
     homeScope:()=>({workspaceId:target.id,path:target.path,storageId:'storage',bootId:'fixture',generation:0}),runtime:{
     config:{ownerActorId:'owner',companionId:'fish'},identity:()=>({companionId:'fish',displayName:'Fixture'}),
     store:{persisted:()=>true,meta:(key:string)=>metadata.get(key),setMeta:(key:string,value:unknown)=>metadata.set(key,value),

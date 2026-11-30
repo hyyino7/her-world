@@ -815,7 +815,7 @@ export class CompanionRoom {
         this.tick(now);
         return this.publicExecution(this.executions()[row.operationId]);
     }
-    consumeFood(input, now = Date.now()) {
+    consumeFood(input, now = Date.now(), ownerEffect) {
         if (!input || typeof input.operationId !== 'string' || !input.operationId || input.operationId.length > 96
             || /[\u0000-\u001f\u007f]/.test(input.operationId) || ['__proto__', 'constructor', 'prototype'].includes(input.operationId)
             || typeof input.itemId !== 'string' || !input.itemId.trim() || input.itemId.length > 256)
@@ -879,7 +879,10 @@ export class CompanionRoom {
         }
         // Store trusted attribution with the accepted intent before dispatch; a
         // restart before the effect must retain the original owner and request.
-        return this.startOwnerFood(activity, input.interaction, now);
+        const execution = this.startOwnerFood(activity, input.interaction, now);
+        if (execution.status !== 'failed' && execution.status !== 'cancelled')
+            ownerEffect?.();
+        return execution;
     }
     startOwnerFood(activity, interaction, now) {
         // startPlanned owns validation and the durable dispatch boundary.
@@ -1295,7 +1298,7 @@ export class CompanionRoom {
         const room = roomView(this.state.visitors, now);
         return { ...view, basicLiving: { feed: { free: true, label: '免费基础餐食' }, water: { free: true, label: '免费基础饮水' } }, room: { ...room, lamp: view.env.lamp } };
     }
-    act(input, by = '伙伴', now = Date.now(), interaction) {
+    act(input, by = '伙伴', now = Date.now(), interaction, ownerEffect) {
         const data = record(input), action = data.action;
         if (typeof action !== 'string' || !HOME_ACTIONS.includes(action))
             throw Error('未知的房间动作');
@@ -1371,6 +1374,8 @@ export class CompanionRoom {
                 result.state.visitors = visitors.state;
             }
             this.checkpoint(result.state, now);
+            if (!incidental)
+                ownerEffect?.();
             this.tick(now);
         }
         else if (fact)
@@ -1378,7 +1383,7 @@ export class CompanionRoom {
         const home = this.view(now);
         return { ok: true, changed: result.changed, event: fact ? { ...result.event, type: action, text: fact.result.summary } : result.event, home, room: home.room, ...(fact ? { fact } : {}) };
     }
-    garden(operation, input, now = Date.now()) {
+    garden(operation, input, now = Date.now(), ownerEffect) {
         if (operation === 'state') {
             const garden = this.tick(now);
             return { ok: garden?.unavailable !== true, garden };
@@ -1390,24 +1395,36 @@ export class CompanionRoom {
             if (operation === 'control') {
                 this.gardenClock();
                 const planned = this.currentExecution();
-                if (['pause', 'resume', 'cancel'].includes(String(action.type)) && typeof action.requestId === 'string'
-                    && this.executions()[action.requestId]?.kind === 'garden') {
+                const control = ['pause', 'resume', 'cancel'].includes(String(action.type));
+                const original = typeof action.requestId === 'string' ? this.executions()[action.requestId] : undefined;
+                if (control && typeof action.requestId === 'string' && original?.kind === 'garden') {
+                    const status = original.status;
                     const execution = action.type === 'pause' ? this.pausePlanned(action.requestId, now)
                         : action.type === 'resume' ? this.resumePlanned(action.requestId, now) : this.cancelPlanned(action.requestId, now);
+                    if (execution.status !== 'failed' && execution.status !== status)
+                        ownerEffect?.();
                     return { ok: execution.status !== 'failed', accepted: execution.status === 'running', status: execution.status,
                         message: execution.reason || (execution.status === 'running' ? '本次园艺已继续；后续生活安排是否恢复以生活计划为准' : '已更新原园艺执行状态'), execution,
                         garden: this.tick(now), home: this.view(now) };
                 }
                 // Asking or deferring care must not first interrupt the very activity
                 // the owner chose to finish. Reuse a running garden operation unchanged.
+                const force = action.type === 'careNow' && action.decision === 'force';
+                const direct = !['careNow', 'auto', 'state'].includes(String(action.type));
+                const requestId = action.requestId;
+                const care = ownerEffect && !control && (force || direct) && typeof requestId === 'string'
+                    ? this.loadGardenState(now).care : undefined;
+                const prior = care?.receipts.find((receipt) => receipt.requestId === requestId);
+                const prioritizes = force && prior && [care.task, ...care.queue].some(job => job?.id === prior.jobId && (job.deferUntilIdle || job.pausedAt));
                 let result = this.caretaker.control(action, now);
-                if (action.type === 'careNow' && action.decision === 'force') {
+                if (force) {
                     if (planned?.kind === 'garden' && ['paused', 'interrupted'].includes(planned.status) && result.ok
                         && (result.status === 'paused' || result.accepted === true)) {
                         const execution = this.resumePlanned(planned.operationId, now);
                         if (execution.status !== 'running')
                             return { ok: execution.status === 'completed', accepted: false, status: execution.status,
                                 message: execution.reason || '原园艺任务没有继续执行', execution, garden: this.tick(now), home: this.view(now) };
+                        ownerEffect?.();
                         // The original paused response has no write/effect. Only that case
                         // needs control again after resuming; an accepted result is reused.
                         if (result.accepted !== true)
@@ -1420,10 +1437,13 @@ export class CompanionRoom {
                         result = { ...result, garden: this.tick(now), home: this.view(now) };
                     }
                 }
-                else if (result.ok && result.accepted === true && result.status !== 'completed' && !['careNow', 'auto', 'state'].includes(String(action.type))) {
+                else if (result.ok && result.accepted === true && result.status !== 'completed' && direct) {
                     this.interruptPlanned(now, '新的菜园安排打断了当前计划');
                     result = { ...result, garden: this.tick(now), home: this.view(now) };
                 }
+                const reused = 'reused' in result && result.reused;
+                if ((force || direct) && result.ok && result.accepted && (prioritizes || (!reused && !prior)))
+                    ownerEffect?.();
                 if (result.home?.emotion)
                     result.home.emotion.source = 'chatpet-emotion';
                 return result;
@@ -1441,8 +1461,10 @@ export class CompanionRoom {
             // accepted Body work. An old Economy receipt has no new revision; a new
             // commit interrupts against the latest checkpoint.
             const committed = result.ok && !(Number.isSafeInteger(revision) && result.garden?.economyRevision === revision);
-            if (committed && action.type !== 'state')
+            if (committed && action.type !== 'state') {
                 this.interruptPlanned(now, '新的菜园安排打断了当前计划');
+                ownerEffect?.();
+            }
             return { ...result, garden: committed ? this.tick(now) : result.garden };
         }
         catch (error) {

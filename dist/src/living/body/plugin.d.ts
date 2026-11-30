@@ -105,6 +105,7 @@ export declare class CompanionBehavior {
     pendingFacts(workspaceId: string): Promise<import("../../contracts/interaction.js").CompanionFact[]>;
     readFacts(workspaceId: string, ids: readonly string[]): Promise<import("../../contracts/interaction.js").CompanionFact[]>;
     acknowledgeFacts(workspaceId: string, ids: readonly string[]): Promise<void>;
+    private ownerEffect;
     garden(workspaceId: string, operation: 'state' | 'act' | 'control', input?: unknown): Promise<ReturnType<CompanionRoom['garden']> & {
         behavior: VersionedBehavior;
         home?: any;

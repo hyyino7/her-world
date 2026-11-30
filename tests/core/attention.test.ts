@@ -33,7 +33,7 @@ test('attention issues once on accepted companion input and keeps only recent tu
   assert.equal(native.attention.current('face'), undefined);
   assert.equal(native.attention.token('face', 1), first);
 
-  native.observeInputs('face', 2, [input], undefined, true);
+  native.observeInputs('face', 8, [input], undefined, true);
   const second = native.attention.current('face')!;
   assert.equal(second.admittedSeq, 2);
   assert.equal(native.attention.token('face', 1), first);
@@ -43,12 +43,12 @@ test('attention issues once on accepted companion input and keeps only recent tu
   native.attention.observe(second);
   assert.equal(native.attention.stale(second), false);
 
-  native.observeInputs('face', 3, [input], undefined, true);
+  native.observeInputs('face', 15, [input], undefined, true);
   assert.equal(native.attention.token('face', 1), undefined);
-  assert.equal(native.attention.token('face', 2), second);
+  assert.equal(native.attention.token('face', 8), second);
   binding = {...binding, generation: 3};
   assert.equal(native.attention.stale(second), true);
-  assert.equal(native.attention.token('face', 2), undefined);
-  assert.equal(native.captureEmotionFooter('face', 3), undefined);
+  assert.equal(native.attention.token('face', 8), undefined);
+  assert.equal(native.captureEmotionFooter('face', 15), undefined);
   assert.equal(native.attention.markOwnerEffect(binding), 5);
 });

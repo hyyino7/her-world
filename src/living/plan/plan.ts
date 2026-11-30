@@ -222,7 +222,8 @@ export class PersistentLifePlan {
     if(visibleChanged)this.changed?.();
     return saved;
   }
-  async commit(expectedRevision:number, draft:PlanDraft, behavior?:CompanionBehavior, workspaceId?:string,validate:()=>void=()=>{}) {
+  async commit(expectedRevision:number, draft:PlanDraft, behavior?:CompanionBehavior, workspaceId?:string,validate:()=>void=()=>{},
+    ownerEffect?:()=>void) {
     validate();
     draft=parsePlan(draft);
     const old=this.read(); check(old.revision===expectedRevision, 'Life plan changed; read it again');
@@ -254,29 +255,39 @@ export class PersistentLifePlan {
       if(accepted)await withLivingCaller(validate,()=>behavior.cancelPlanned(workspaceId,operationId));
     }
     validate();this.change(expectedRevision,()=>plan,true,true,{decision:true});
+    ownerEffect?.();
     return this.read();
   }
   /** Used by native plan_next/cancel_alarm and consumption of the same pending wake. */
-  setNextConsideration(at:string|undefined,note:string,reason?:string) {
-    const current=this.read();
+  setNextConsideration(at:string|undefined,note:string,reason?:string,ownerEffect?:()=>void) {
+    const previous=this.store.read();
+    const current=PersistentLifePlan.decode(previous,this.companionId,this.storageId);
+    const recordAlarmEffect = (saved:typeof previous) => {
+      const before = previous.alarm, after = saved.alarm;
+      const plan = saved.currentPlan as CurrentLifePlan | null | undefined;
+      if (before?.at !== after?.at || before?.note !== after?.note || before?.source !== after?.source
+        || current.plan?.nextConsiderAt !== plan?.nextConsiderAt || current.plan?.reason !== plan?.reason) ownerEffect?.();
+    };
     if (at) instant(at);
     if (!current.plan) {
       check(this.isCurrent(),'Life workspace changed');
-      this.store.update(state=>{
+      const saved=this.store.update(state=>{
         if(at)state.alarm={at,note,setAt:new Date().toISOString(),source:'plan'};
         else delete state.alarm;
         // A clock/cancellation is newer intent, but not a saved life decision.
         state.planRevision=current.revision+1;delete state.planningRecovery;
       });
+      if (ownerEffect) recordAlarmEffect(saved);
       this.changed?.();
       return;
     }
-    this.change(current.revision,plan=>{
+    const saved=this.change(current.revision,plan=>{
       if (!plan) return null;
       plan.nextConsiderAt=at ?? null;
       if (reason==='schedule' && note) plan.reason=note;
       return plan;
     });
+    if (ownerEffect) recordAlarmEffect(saved);
   }
   retryAt(at:string,reason:string) {
     instant(at);
@@ -294,26 +305,31 @@ export class PersistentLifePlan {
     this.change(revision,current=>{check(current,'No current plan');current.nextConsiderAt=at;current.replanReason=reason;return current;},true,false);
   }
   /** An explicit consideration receipt, preserving operation IDs and progress. */
-  keep(expectedRevision:number,reason:string,nextConsiderAt:string|null) {
+  keep(expectedRevision:number,reason:string,nextConsiderAt:string|null,ownerEffect?:()=>void) {
     string(reason,'consideration reason');
     if(nextConsiderAt!==null) {
       instant(nextConsiderAt);
       check(Date.parse(nextConsiderAt)>Date.now(),'Next consideration must be in the future');
     }
+    let changed = false;
     this.change(expectedRevision,current=>{
       check(current && canContinuePlan(current.status),'Only an active or waiting plan can be kept; use the explicit pause/resume controls');
       check(!object(current.execution) || current.execution.status!=='failed','A failed activity needs a revised plan, not a claim that it can continue');
       check(current.status!=='waiting' || current.cursor===current.steps.length,'An unfinished activity is waiting for recovery; inspect the failure and revise the plan before continuing');
+      changed = current.reason !== reason || current.nextConsiderAt !== nextConsiderAt ||
+        current.replanReason !== null || current.pauseReason !== null;
       current.reason=reason;current.nextConsiderAt=nextConsiderAt;current.replanReason=null;current.pauseReason=null;
       return current;
     },true,true,{decision:true});
+    if (changed) ownerEffect?.();
     return this.read();
   }
   markAutoResume(enabled:boolean) {
     const {revision,plan}=this.read();if(!plan)return;
     this.change(revision,current=>{check(current,'No current plan');current.resumeOnEnable=enabled;return current;},false);
   }
-  async control(expectedRevision:number, action:'pause'|'resume'|'cancel', reason:string, behavior?:CompanionBehavior, workspaceId?:string,validate:()=>void=()=>{}) {
+  async control(expectedRevision:number, action:'pause'|'resume'|'cancel', reason:string, behavior?:CompanionBehavior, workspaceId?:string,validate:()=>void=()=>{},
+    ownerEffect?:()=>void) {
     validate();
     const current=this.read();check(current.revision===expectedRevision && current.plan,'Life plan changed or does not exist');
     const plan=current.plan;
@@ -327,7 +343,7 @@ export class PersistentLifePlan {
       if(accepted)execution=await withLivingCaller(validate,()=>action==='pause' ? behavior.pausePlanned(workspaceId,operationId)
         : action==='cancel' ? behavior.cancelPlanned(workspaceId,operationId) : behavior.resumePlanned(workspaceId,operationId));
     }
-    validate();this.change(expectedRevision,current=>{
+    validate();const saved=this.change(expectedRevision,current=>{
       check(current,'No current plan'); current.status=action==='resume'?'active':action==='pause'?'paused':'cancelled';
       current.pauseReason=action==='resume'?null:reason;
       if(action==='resume') {
@@ -343,6 +359,9 @@ export class PersistentLifePlan {
       if(action==='cancel')current.nextConsiderAt=null;
       return current;
     },true,true,{decision:true});
+    const next = saved.currentPlan as CurrentLifePlan;
+    if (plan.status !== next.status || plan.pauseReason !== next.pauseReason || plan.replanReason !== next.replanReason
+      || plan.nextConsiderAt !== next.nextConsiderAt || JSON.stringify(plan.execution) !== JSON.stringify(next.execution)) ownerEffect?.();
     return this.read();
   }
   /** Only explicit events create a wake. Repeated ticks cannot create a polling loop. */

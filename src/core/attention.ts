@@ -15,6 +15,7 @@ interface TurnToken {
 export type AttentionToken = Readonly<TurnToken>;
 
 interface SessionTurns {
+  lastTurn: number;
   active?: number;
   tokens: Map<number, TurnToken>;
 }
@@ -56,11 +57,13 @@ export class CompanionAttention {
   }
 
   beginTurn(sessionId: string, turn: number) {
+    if (!this.sessions.has(sessionId)) return;
     this.refreshBinding();
     const session = this.sessions.get(sessionId);
     if (!session) return;
     delete session.active;
-    for (const previous of session.tokens.keys()) if (previous <= turn - 2) session.tokens.delete(previous);
+    for (const previous of session.tokens.keys()) if (previous !== session.lastTurn) session.tokens.delete(previous);
+    session.lastTurn = turn;
     if (!session.tokens.size) this.sessions.delete(sessionId);
   }
 
@@ -68,7 +71,7 @@ export class CompanionAttention {
     if (!sameHomeBinding(this.refreshBinding(), binding)) return;
     const seq = this.issue(binding);
     if (seq === undefined) return;
-    const session = this.sessions.get(sessionId) ?? {tokens: new Map<number, TurnToken>()};
+    const session = this.sessions.get(sessionId) ?? {lastTurn: turn, tokens: new Map<number, TurnToken>()};
     const token: TurnToken = {binding: Object.freeze({...binding}), sessionId, turn, admittedSeq: seq, observedSeq: seq};
     session.tokens.set(turn, token);
     session.active = turn;

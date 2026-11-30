@@ -120,7 +120,7 @@ export class CoreNative {
         this.current(sessionId, scope);
         let current = this.turns.get(sessionId);
         if (!current || current.turn !== turn) {
-            const binding = this.runtime.files?.homeScope();
+            const binding = companionPreset && !scope.guest ? this.runtime.files?.homeScope() : undefined;
             current = { turn, scope, binding, sourceIds: [], sources: new Map() };
             this.turns.set(sessionId, current);
             this.attention.beginTurn(sessionId, turn);

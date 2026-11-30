@@ -41,14 +41,17 @@ export class CompanionAttention {
         }
     }
     beginTurn(sessionId, turn) {
+        if (!this.sessions.has(sessionId))
+            return;
         this.refreshBinding();
         const session = this.sessions.get(sessionId);
         if (!session)
             return;
         delete session.active;
         for (const previous of session.tokens.keys())
-            if (previous <= turn - 2)
+            if (previous !== session.lastTurn)
                 session.tokens.delete(previous);
+        session.lastTurn = turn;
         if (!session.tokens.size)
             this.sessions.delete(sessionId);
     }
@@ -58,7 +61,7 @@ export class CompanionAttention {
         const seq = this.issue(binding);
         if (seq === undefined)
             return;
-        const session = this.sessions.get(sessionId) ?? { tokens: new Map() };
+        const session = this.sessions.get(sessionId) ?? { lastTurn: turn, tokens: new Map() };
         const token = { binding: Object.freeze({ ...binding }), sessionId, turn, admittedSeq: seq, observedSeq: seq };
         session.tokens.set(turn, token);
         session.active = turn;

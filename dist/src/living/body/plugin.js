@@ -506,7 +506,7 @@ export class CompanionBehavior {
             const source = interaction ?? { requestId: randomUUID(), actor: { kind: by === '大肥鱼' ? 'companion' : 'owner',
                     id: by === '大肥鱼' ? (config?.companionId ?? 'companion') : (config?.ownerActorId ?? 'owner'), channel: 'room' } };
             recordEffect?.('unknown');
-            const result = bound.room.act(input, by, Date.now(), source);
+            const result = bound.room.act(input, by, Date.now(), source, this.ownerEffect(bound.scope));
             recordEffect?.('partial');
             this.publish();
             const behavior = this.publicBehavior(result.home.her);
@@ -524,6 +524,9 @@ export class CompanionBehavior {
     acknowledgeFacts(workspaceId, ids) {
         return this.enqueue(() => { this.checked(workspaceId).room.acknowledgeFacts(ids); });
     }
+    ownerEffect(scope) {
+        return scope && (() => { this.host.native.attention.markOwnerEffect(scope); });
+    }
     garden(workspaceId, operation, input) {
         return this.enqueue(async (validate) => {
             const before = this.checked(workspaceId);
@@ -533,7 +536,7 @@ export class CompanionBehavior {
             if (bound !== before)
                 throw Error('身体工作区已切换');
             const execution = JSON.stringify(bound.room.plannedState());
-            const result = bound.room.garden(operation, input);
+            const result = bound.room.garden(operation, input, Date.now(), this.ownerEffect(bound.scope));
             this.publish(operation === 'state' && execution === JSON.stringify(bound.room.plannedState()) ? 'observation' : 'transition');
             const home = 'home' in result ? result.home : undefined;
             const behavior = this.publicBehavior((home || bound.room.view()).her);
@@ -566,14 +569,14 @@ export class CompanionBehavior {
             if (bound !== before)
                 throw Error('身体工作区已切换');
             validate();
-            const execution = JSON.stringify(bound.room.plannedState()), result = work(bound.room);
+            const execution = JSON.stringify(bound.room.plannedState()), result = work(bound.room, bound.scope);
             this.awaitingRecovery = false;
             this.publish(observation && execution === JSON.stringify(bound.room.plannedState()) ? 'observation' : 'transition');
             return result;
         });
     }
     consumeFood(workspaceId, input, validate = () => { }) {
-        return this.plannedCall(workspaceId, room => room.consumeFood(input), validate);
+        return this.plannedCall(workspaceId, (room, scope) => room.consumeFood(input, Date.now(), this.ownerEffect(scope)), validate);
     }
     readPlannedSegment(workspaceId, operationId, validate = () => { }) {
         return this.plannedCall(workspaceId, room => room.readPlannedSegment(operationId), validate);

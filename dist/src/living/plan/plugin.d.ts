@@ -32,6 +32,7 @@ export declare class CompanionLife {
     private tickGuards;
     private subscriptions;
     private sourceRegistration?;
+    private readonly ownerAlarm;
     readonly timeZone: string;
     constructor(ctx: Context, host: PetCoreHost, preset: string, ports?: LivingPorts | LivingView);
     activate(): void;
@@ -48,6 +49,7 @@ export declare class CompanionLife {
     private current;
     private isCurrentBinding;
     private assertCurrentBinding;
+    private ownerEffect;
     running(): boolean;
     /** Saved clock intent is independent of native planner readiness. This read
      * never waits on Life's queue or initializes a missing control directory. */
@@ -114,20 +116,20 @@ export declare class CompanionLife {
     /** Synchronous, read-only prompt projection; no implicit scheduling or model calls. */
     currentPlanSummary(workspaceId: string): string;
     private checkedPlan;
-    readPlan(workspaceId: string, validate?: () => void): Promise<{
+    readPlan(workspaceId: string, validate?: () => void, observe?: () => void): Promise<{
         revision: number;
         plan: CurrentLifePlan | null;
         enabled: boolean;
         running: boolean;
     }>;
     readonly worldCommands: Pick<WorldCommands, 'executePlanStep' | 'confirmReading'>;
-    updatePlan(workspaceId: string, expectedRevision: number, raw: unknown, validate?: () => void): Promise<{
+    updatePlan(workspaceId: string, expectedRevision: number, raw: unknown, validate?: () => void, owner?: boolean): Promise<{
         revision: number;
         plan: CurrentLifePlan | null;
         enabled: boolean;
         running: boolean;
     }>;
-    keepPlan(workspaceId: string, expectedRevision: number, reason: string, nextConsiderAt: string | null, validate?: () => void): Promise<{
+    keepPlan(workspaceId: string, expectedRevision: number, reason: string, nextConsiderAt: string | null, validate?: () => void, owner?: boolean): Promise<{
         revision: number;
         plan: CurrentLifePlan | null;
     }>;
@@ -155,7 +157,7 @@ export declare class CompanionLife {
         plan: CurrentLifePlan | null;
         execution: PlannedExecution;
     }>;
-    controlPlan(workspaceId: string, expectedRevision: number, action: 'pause' | 'resume' | 'cancel', reason: string, validate?: () => void): Promise<{
+    controlPlan(workspaceId: string, expectedRevision: number, action: 'pause' | 'resume' | 'cancel', reason: string, validate?: () => void, owner?: boolean): Promise<{
         revision: number;
         plan: CurrentLifePlan | null;
     }>;

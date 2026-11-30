@@ -16,7 +16,7 @@ function fixture(t:TestContext,enabled?:boolean) {
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   if(enabled!==undefined){mkdirSync(directory,{recursive:true});writeFileSync(join(directory,'control.json'),JSON.stringify({version:1,enabled}));}
   const target={id:'world',path:root,sessionIds:[]},order:string[]=[],clockChanges:boolean[]=[];
-  const host={native:{},records:{getLibrary:()=>new CompanionRecordLibrary(root,'UTC')},workspace:{status:()=>({state:'ready',target}),
+  const host={native:{attention:{markOwnerEffect(){}}},records:{getLibrary:()=>new CompanionRecordLibrary(root,'UTC')},workspace:{status:()=>({state:'ready',target}),
     storageId:()=> 'storage',
     homeScope(){return {workspaceId:target.id,path:target.path,storageId:this.storageId(),bootId:'fixture-boot',generation:0};},
     readCompanionHome:()=>undefined,
