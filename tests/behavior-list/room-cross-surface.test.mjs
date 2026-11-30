@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {runInNewContext} from 'node:vm';
+import {panelNodes} from './economy-panel.mjs';
+import {fixture,signal,until} from './fixture.mjs';
+
+// 通过公开设置槽加载整个 Console 客户端，RPC 请求转到已挂载的插件。
+function consoleLife(t, host) {
+  let factory, slot, component, refresh;
+  const h = (type, props, ...children) => ({type, props:props ?? {}, children});
+  runInNewContext(readFileSync(new URL('../../src/console/client.js',import.meta.url),'utf8'), {
+    window:{__ModuleLoader__:{load(module) {factory = module.factory;}}},
+    AbortController, crypto, setTimeout, clearTimeout,
+    setInterval(callback) {refresh = callback;},
+    clearInterval() {refresh = undefined;},
+  });
+  function hook(initialize) {
+    const index = component.cursor++;
+    component.hooks[index] ??= initialize();
+    return component.hooks[index];
+  }
+  const react = {
+    createElement:h,
+    Fragment:'fragment',
+    useState(initial) {
+      const state = hook(() => ({value:typeof initial === 'function' ? initial() : initial}));
+      return [state.value, next => {state.value = typeof next === 'function' ? next(state.value) : next;}];
+    },
+    useRef(initial) {return hook(() => ({current:initial}));},
+    useId() {return 'fixture-settings';},
+    useEffect(effect) {
+      hook(() => {component.effects.push(effect); return true;});
+    },
+  };
+  factory(() => react).apply({
+    slots:{
+      inject(_name, register) {register();},
+      register(route, render) {
+        if (route.name === 'settings.section' && route.id === 'her-world') slot = {route, render};
+      },
+    },
+    connection:{rpc:{call(prefix, method, {input,requestId}) {
+      assert.equal(prefix,'/api');
+      assert.match(method,/^chatpetSettings\//);
+      return host.settings(method.slice('chatpetSettings/'.length),input,requestId);
+    }}},
+  });
+  assert.ok(slot,'Console 已登记设置页面');
+  function mount(render, props) {
+    const instance = {cursor:0,hooks:[],effects:[]};
+    return () => {
+      component = instance;
+      instance.cursor = 0;
+      const tree = render(props);
+      for (const effect of instance.effects.splice(0)) {
+        const stop = effect();
+        if (stop) t.after(stop);
+      }
+      return tree;
+    };
+  }
+  return {
+    async open(workspaceId) {
+      const renderSettings = mount(slot.render,slot.route.inject());
+      const tab = panelNodes(renderSettings(), node => node.props.role === 'tab' && node.children[0] === '生活')[0];
+      assert.ok(tab,'Console 有生活标签页');
+      tab.props.onClick();
+      let life;
+      await until(() => {
+        [life] = panelNodes(renderSettings(), node => typeof node.type === 'function'
+          && node.props.workspaceId === workspaceId && typeof node.props.request === 'function');
+        return life;
+      },'Console 读取设置后显示生活页');
+      const renderLife = mount(life.type,life.props);
+      const currentLocation = () => {
+        const [row] = panelNodes(renderLife(), node => node.children[0]?.type === 'dt'
+          && node.children[0].children[0] === '现在');
+        return row?.children[1]?.children[0];
+      };
+      await until(currentLocation,'Console 显示生活页的当前位置');
+      return {currentLocation,refresh:() => refresh()};
+    },
+  };
+}
+
+test('Room 计划执行、地点中文标签、Console 显示与 Desktop 公开投影一致', async t => {
+  const f = await fixture(t,{console:true,room:true,platform:true,economy:false});
+  const workspaceId = 'world';
+  f.registry.list = () => [f.workspace];
+  f.workspace.status = async () => 'ok';
+  const room = () => f.service('petRoom').request(workspaceId,'roomState',{},'location-read',signal());
+  const platform = f.service('petPlatform');
+  const {path} = platform.ownerAccess(workspaceId);
+  const desktopRequest = endpoint => platform.handle(
+    new URL(`http://fixture.invalid${path}/${endpoint}`),'GET',undefined,signal());
+  async function desktopLocation() {
+    assert.equal((await desktopRequest('config-live')).status,200);
+    const {status,obj} = await desktopRequest('state');
+    assert.equal(status,200);
+    return obj.sections['nativeBody/behavior'].data.her;
+  }
+  const readLabels = async () => {
+    const active = await f.begin('owner-b');
+    try {return await f.tool(active,'room_state',{view:'overview'});}
+    finally {await f.end(active);}
+  };
+  const location = ({room,spot,roomName,spotLabel}) => [room,spot,roomName,spotLabel];
+  const console = await consoleLife(t,f).open(workspaceId);
+  const before = (await room()).her;
+  assert.deepEqual(location(await desktopLocation()),location(before));
+  assert.equal(console.currentLocation(),`${before.roomName} · ${before.spotLabel}，${before.activity}`);
+
+  const operation = {operationId:'cross-surface-move',kind:'move',activity:'去厨房的水槽前',room:'kitchen',spot:'sink'};
+  const invalid = {...operation,operationId:'cross-surface-wrong-room',room:'living'};
+  await assert.rejects(f.body.startPlanned(workspaceId,invalid),{message:'计划中的房间位置不存在'});
+  assert.equal(await f.body.inspectPlanned(workspaceId,invalid.operationId),undefined);
+  assert.deepEqual(location((await room()).her),location(before));
+
+  const started = await f.body.startPlanned(workspaceId,operation);
+  assert.equal(started.phase,'moving');
+  const {her:walking} = await room();
+  assert.ok(walking.walking && walking.etaMs > 0);
+  t.mock.timers.tick(Math.ceil(walking.etaMs));
+  const receipt = await f.body.inspectPlanned(workspaceId,operation.operationId);
+  assert.equal(receipt?.operationId,operation.operationId);
+  assert.equal(receipt.status,'completed');
+
+  const arrived = (await room()).her;
+  assert.deepEqual(location(arrived),['kitchen','sink','厨房','水槽前']);
+  assert.equal(arrived.walking,false);
+  const queried = await readLabels();
+  assert.equal(queried.layout.rooms.find(({id}) => id === operation.room)?.name,arrived.roomName);
+  assert.equal(queried.layout.spots[operation.room][operation.spot].label,arrived.spotLabel);
+  assert.deepEqual(location(queried.her),location(arrived));
+  assert.deepEqual(location(await desktopLocation()),location(arrived));
+  await console.refresh();
+  assert.equal(console.currentLocation(),`${arrived.roomName} · ${arrived.spotLabel}，${arrived.activity}`);
+});

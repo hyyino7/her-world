@@ -66,6 +66,15 @@ node scripts/checks/run-behavior-list.mjs
 
 L1 是插件入口的完整流程，L2 是公开面行为，L3 是保留在全量门禁的回归参考。清单入口只跑 L1/L2，要求每条身份恰好执行一次并通过，零匹配、跳过、取消或 todo 都算失败。它使用合成数据和假模型；其中真实 Memory provider 需要本机回环，沙箱拒绝监听应记录为环境失败，不改成通过或跳过。
 
+## Room 导航原型对比
+
+```sh
+pnpm --dir prototypes/room-navigation/recast install --frozen-lockfile --ignore-scripts --store-dir "$PWD/.cache/room-nav-pnpm"
+pnpm run check:room-nav
+```
+
+命令用已安装 DSH 的 Electron，在临时 HOME 和 DSH profile 中初始化宿主，再由 Cordis Context 加载两套原型。输出每个场景的结果、代码行数、安装依赖体积及许可，以及堵门编辑的重建和校验耗时。若 Electron 退出 `SIGABRT` 或创建临时目录报 `EPERM`，在沙箱外重跑同一命令。布局口径和阶段 0 实测见[导航对比结果](../prototypes/room-navigation/README.md)。
+
 <a id="migration-inventory"></a>
 
 ## 合成副本与盘点
@@ -82,6 +91,19 @@ node scripts/migrate/inventory.mjs --installation /tmp/her-world-synthetic/insta
 准入失败时，设置页显示「需要迁移」及固定拒写原因。核对选中的 Repo、v3 工作区清单和 0.5.0 存储完成凭证；确需旧版本升级时，查阅 [v0.5.0 对应工具和步骤](https://github.com/hyyino7/her-world/blob/v0.5.0/docs/development.md#migration-inventory)。盘点入口只读取状态。
 
 新装、搬家、离线修复与同机备份恢复见[可搬迁存储](portability.md)。升级和换回 0.5.0 的隔离流程见[安装与更新](github-updates.md#dsh-installation-and-updates)。
+
+### Room 隔离副本盘点
+
+先按[日常快测](#日常快测)构建。主人停掉隔离副本的写入者后执行以下命令，使用副本自己的安装回执、Core 绑定和 DSH 工作区注册表。三处实际使用的路径都指向副本内的数据。
+
+```sh
+node scripts/migrate/room-inventory.mjs \
+  --copy /path/to/isolated-copy \
+  --installation /path/to/isolated-copy/installation.json \
+  --report /path/to/private/room-inventory.json
+```
+
+终端只给通过与否和原因码，把这两项交给 Claude。明细只写到副本外的新文件，报告路径的每一级父目录须为实体目录。省略 `--report` 可只看终端。发现越界路径、绑定不符或写入者仍在运行时，整次拒绝。边界核对通过后，单文件损坏会报原因码并继续盘点其余文件，指定了报告时保留可读取的明细。明细中的 `reconciliation-required` 表示 Plan 已持有执行凭证，需先核对 Body 缺失的同号回执。
 
 ## 全量验证与发布
 
@@ -135,6 +157,7 @@ rc.5 的原生附件库首次保存电视帧时会逐级打开父目录并执行
 - `test:room-voice`：Room 语音窗口和请求生命周期。
 - `test:native-life`：限定作用域的回顾读写、越界拒绝、纠正/撤回、原生历史恢复及压缩连续性。
 - `test:room-refresh`：可选的 macOS Room 合成器与窗口检查。
+- `test:room-window`：构建后运行独立 Room 回归窗口，使用合成工作区和画面源。检查点击与拖放落点、快照和显示时钟、投屏与取消观后感、3D 记忆板及立绘外观。可设 `DSH_CHATBOT_ELECTRON_PATH` 指定 Electron，设 `ROOM_STAGE0_ONLY='立绘外观'` 单跑立绘场景，设 `ROOM_STAGE0_SCREENSHOT_DIR` 将通过校验的两张立绘 PNG 保存到新的临时目录。跨版本对照时，在对应标签的一次性检出上使用同一套窗口脚本、Electron 和视口出图。
 - 以下窗口检查需手动运行。先 `pnpm run build`，Electron 用 DSH 自带的 `~/.dsh/electron/Electron.app/Contents/MacOS/Electron`。
   - `tests/manual/room-canvas.cjs`：用 Electron 直接运行，隔离的 Chromium 合成回归，不连正在运行的 Room。
   - `tests/manual/companion-settings-window.cjs`：用 Electron 直接运行，需要已安装的 DSH（`DSH_APP` 改安装路径），设置页处理器用临时 Repo。
@@ -155,6 +178,15 @@ pnpm run check:context-payload -- /absolute/events.jsonl.zstd --day YYYY-MM-DD -
 ```
 
 结果是按请求加权的文本字符数，不是计费 token 或实测缓存节省；重叠估计不能相加。
+
+### 主人已装 Room 窗口清单
+
+在安装了待验版本的隔离 DSH 中，使用合成工作区和两份可区分的合成画面。
+
+1. 在 Room 打开点击移动，点空地并等她到达。完全退出 DSH，再启动并打开同一 Room，确认她仍在该落点。
+2. 安排一条先移动、再做另一件事的生活计划。观察她实际走到指定地点后再开始下一件事，确认后继动作只做一次。
+3. 用系统选屏器选合成画面 A。查看 3D 电视上有持续变化的画面，点击「一起看」后确认观看面板里的画面一致。点击停止，确认电视、控制条和面板一起关闭。
+4. 用系统选屏器选合成画面 B，确认能看到另一份画面。隐藏 Room 后再显示，确认投屏已停止。重新打开系统选屏器选中画面 B，确认 3D 电视恢复播放。
 
 <a id="measure-cost"></a>
 

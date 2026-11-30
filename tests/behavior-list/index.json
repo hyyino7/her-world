@@ -2338,6 +2338,112 @@
       "name": "新当面首步暂缓本轮问题，另一会话可补采旧待办，取消或换绑可释放",
       "l1Stage": "阶段 1",
       "families": []
+    },
+    {
+      "id": "ROOM0-A-01",
+      "categories": [
+        "计划续行"
+      ],
+      "level": "L1",
+      "file": "tests/behavior-list/room-movement.test.mjs",
+      "name": "原生移动计划跨三个房间并按原绝对时间恢复，到达后只喝一次水",
+      "l1Stage": "空间 0",
+      "families": [
+        "计划推进与完成契约"
+      ]
+    },
+    {
+      "id": "ROOM0-A-02",
+      "categories": [
+        "计划续行"
+      ],
+      "level": "L1",
+      "file": "tests/behavior-list/room-movement.test.mjs",
+      "name": "原生移动计划在重启后拒绝同一目的地的错属到达回执",
+      "l1Stage": "空间 0",
+      "families": [
+        "计划推进与完成契约"
+      ]
+    },
+    {
+      "id": "ROOM0-A-03",
+      "categories": [],
+      "level": "L2",
+      "file": "tests/behavior-list/room-movement.test.mjs",
+      "name": "挂载的 Body 在途中叫醒并重启后保留停止时的朝向",
+      "l1Stage": "空间 0",
+      "families": []
+    },
+    {
+      "id": "ROOM0-A-04",
+      "categories": [],
+      "level": "L2",
+      "file": "tests/behavior-list/room-boundaries.test.mjs",
+      "name": "主人从固定落点走遍登记站位，室内外可经门洞按时往返",
+      "l1Stage": "空间 0",
+      "families": []
+    },
+    {
+      "id": "ROOM0-A-05",
+      "categories": [],
+      "level": "L2",
+      "file": "tests/behavior-list/room-boundaries.test.mjs",
+      "name": "同种作物改种后拒绝旧采收并保留新一茬",
+      "l1Stage": "空间 0",
+      "families": []
+    },
+    {
+      "id": "ROOM0-A-06",
+      "categories": [
+        "同请求重试不重复生效"
+      ],
+      "level": "L2",
+      "file": "tests/behavior-list/room-boundaries.test.mjs",
+      "name": "访客留言落盘失败保留原件，恢复后同号重试只写一次",
+      "l1Stage": "空间 0",
+      "families": []
+    },
+    {
+      "id": "ROOM0-A-07",
+      "categories": [],
+      "level": "L2",
+      "file": "tests/behavior-list/room-cross-surface.test.mjs",
+      "name": "Room 计划执行、地点中文标签、Console 显示与 Desktop 公开投影一致",
+      "l1Stage": "空间 0",
+      "families": []
+    },
+    {
+      "id": "ROOM0-B-01",
+      "categories": [
+        "计划续行",
+        "同请求重试不重复生效"
+      ],
+      "level": "L2",
+      "file": "tests/room-migration/drills.test.mjs",
+      "name": "Room 合成存档通过迁移骨架后按原操作续行与重试",
+      "l1Stage": "空间 0",
+      "families": []
+    },
+    {
+      "id": "ROOM0-B-02",
+      "categories": [
+        "计划续行",
+        "同请求重试不重复生效"
+      ],
+      "level": "L2",
+      "file": "tests/room-migration/drills.test.mjs",
+      "name": "Room 离线恢复后读回备份时刻的原回执并只结算一次",
+      "l1Stage": "空间 0",
+      "families": []
+    },
+    {
+      "id": "ROOM0-B-03",
+      "categories": [],
+      "level": "L2",
+      "file": "tests/room-migration/drills.test.mjs",
+      "name": "Room 迁移在两次写入间崩溃可续做且完成后才放行",
+      "l1Stage": "空间 0",
+      "families": []
     }
   ]
 }
