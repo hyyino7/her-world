@@ -298,3 +298,14 @@
 - `pnpm run check:arch`：通过（R1 当前 8 条，词表 397 条，新增 0 条）。
 - 行为清单：在隔离的 `HOME`、`DSH_HOME`、`DSH_AGENTS_HOME` 下跑 `node --test tests/behavior-list/index.test.mjs && node scripts/checks/run-behavior-list.mjs`，索引自检通过。C2-PRESET-2、C3-COMPACTION-NATIVE、C12-COMPACTION-NATIVE 三条第一次因为隔离 HOME 下 `mise which pnpm` 读不到信任状态而失败（环境失败）；指定 mise 的状态和配置目录后单独复跑，3 条全部通过。其余条目全部通过。
 - 本轮没跑：全量门禁、C4、手动验收（按方案留到阶段 2 合成候选）。
+
+### 返工结果
+
+三条「必须修」已在 `e96a01d` 完成。
+
+1. M2A-22 已修。用 `home.followup(owner)` 投递，等待 Life 监听器将输入移到 `nextStep`，断言 `nextTurn` 已移除该输入，且 `f.step` 后 `bash` 仍被拒绝。
+2. 「召回与整理」说明已按定稿更新。
+3. 「生活」分组标题已按定稿更新。两处文案随构建同步到桌宠设置产物。
+
+- `pnpm run build` 和 `git diff --check` 均通过。
+- `node --test tests/behavior-list/policy-life.test.mjs tests/desktop/pet-platform.test.mjs` 在临时 DSH 目录下运行，31 项通过，0 项失败或跳过。
