@@ -533,6 +533,7 @@ Her World 是跑在 DSH 里的伙伴插件，同一个伙伴的身份、记忆�
 
 **回顾驱动**
 
+- 先把上游生活运行时 `vendor/dsh-world/lib/life/` 接管进 `src/`（只搬家，[决定](decisions.md#vendor-takeover)），再在接管后的代码里改；闹钟工具 `plan_next`、`cancel_alarm` 顺带改成在提交点核对顺序号，补上阶段 2 留下的排队窗口。
 - 新的回顾驱动沿用原来的文件接口运行。
 - 停掉上游所有能发起回顾的入口：一是回顾时间设成无效值；二是上游启动时会核对 `reviewWake`、从历史唤醒记录重建 `pendingReviews`（`vendor/dsh-world/lib/life/runtime.js:1113-1135`），这一处也要接管。
 - 回顾凭证持久化。
@@ -628,7 +629,7 @@ Her World 是跑在 DSH 里的伙伴插件，同一个伙伴的身份、记忆�
 #### 外部风险
 
 - **DSH 还是 rc 版本**：rc.1 和 rc.5 之间已经确认有差异；用到的预设和压缩接口逐项列为兼容项，按上面「宿主兼容」的要求验。
-- **上游更新**：`vendor/**` 禁止修改，Her World 只能绕开或接管（[上游边界](architecture.md#individual-upstream)）。上游一更新，就要重新核对 `lookBack`、`keepSelfCopy`、启动时重建回顾、规则合并、启动修复这几处。
+- **上游代码**：要改的上游模块先接管进 `src/` 再改，Mnemosyne 保持原样（[决定](decisions.md#vendor-takeover)、[上游边界](architecture.md#individual-upstream)）。已不再拉上游代码；还留在 vendor 里的部分，接管前仍要核对 `lookBack`、`keepSelfCopy`、启动时重建回顾、规则合并、启动修复这几处。
 - **付费模型**：提炼和验收演练都会产生花费，按用途记账，设每日上限，额度由主人授权。
 
 ### 空间重做与内容扩展

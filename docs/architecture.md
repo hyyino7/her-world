@@ -1072,7 +1072,7 @@ Memory 经 `companionPorts` 登记 `readyCompactionMaterial` 和 `reportCompacti
 | 来源 | 许可 | 这次的边界 |
 | --- | --- | --- |
 | `vendor/mnemosyne`（canyueY/dsh-mnemosyne 2.0.0） | Apache-2.0 | 不动。规则合并和 Her World provider 启动时的修复，都会碰到同一批观察。聚合情节用独立的派生观察，纠正时只动派生项 |
-| `vendor/dsh-world`（chenkezhen480/dsh-world 0.7.4） | MIT | 不动，但 **Her World 要接管回顾的发起、快照和完成判定**（见 10.12 回顾一行）；`plan_next` 承担不了多条提醒 |
-| `vendor/dsh-pet` | 代码 MIT，素材各自有条款 | 不用碰。Desktop 的会话选择和预设归属在 Her World 侧改 |
+| `vendor/dsh-world`（chenkezhen480/dsh-world 0.7.4） | MIT | 生活运行时 `lib/life/` 在阶段 3「回顾驱动」整体接管进 `src/`，Her World 接管回顾的发起、快照和完成判定；`plan_next` 承担不了多条提醒。其余部分要改时同样先接管（[决定](decisions.md#vendor-takeover)） |
+| `vendor/dsh-pet` | 代码 MIT，素材各自有条款 | 暂不需要改。Desktop 的会话选择和预设归属在 Her World 侧改；要改时先接管 |
 | `vendor/feiyu-room-template` | 代码 MIT；二维美术 CC BY-NC-SA 4.0；模型仅限个人非商业 | 不用碰 |
 | `node_modules/@deepseek-ai/*` | MIT | 新服务和作用域由 Her World 自己注册 |
