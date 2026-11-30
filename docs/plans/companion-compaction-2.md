@@ -1,7 +1,7 @@
 # 伙伴压缩（第二批：落盘替换、保留最近 K 轮、压缩时撤回）
 
 - 级别：大改（跨 Core、Memory 和 Python provider；新增 Core 记录 kind；改会话日志里能看到的替换事件，触发降级往返）
-- 状态：已确认
+- 状态：已确认（执行中发现前提问题后修订，拍板点 9–12 已二次确认）
 
 ## 目标与外部变化
 
@@ -31,7 +31,8 @@
    - **guest 删掉**。架构 10.5 写的「当面会话和 guest 会话闲置以后……保留最近 K 轮」（`docs/architecture.md:963`）改为只写「当面」（拍板点 4）。
    - **「生活」挪后**。架构 10.5 写的「生活会话在回顾写完日记后替换」（`docs/architecture.md:962`）挪到阶段 3（拍板点 2）。
    - **降级期间的撤回**。产品成功标准要求撤回在「降级」后也守住（`docs/product.md:389`）。旧版没有本批的检查点守卫，所以在旧版里发生的撤回，要升回本版后的第一次请求才会撤下检查点（拍板点 8）。
-2. **当前闭环怎么验收。** 见「验收」：假模型契约测试覆盖保留 K 轮、落盘先于替换、四个撤回时机、跨会话同轮撤回、崩溃对账，加 C4 往返和隔离机试用。
+   - **会话里已有的记忆内容收窄承诺**。召回块和 `pet_memory_read` 的结果一旦进了会话，按原始聊天文字处理：撤回后不再从会话里清除，和遗忘工具现有的承诺一致（`src/core/native/conversation.ts:426`）。本批守住的是摘要（检查点）和新召回；同一轮里先前追加的召回块和精读结果，以及别的会话复述过的已撤回内容，不在本批承诺内（拍板点 11）。
+2. **当前闭环怎么验收。** 见「验收」：假模型契约测试覆盖保留 K 轮、落盘先于替换、四个撤回时机、跨会话同轮撤回检查点、崩溃对账，加 C4 往返和隔离机试用。
 3. **原完成标准还算不算数。** 算，原样保留：「两批的检查全部通过，第二批交付后才算本单位完成」；真实流程是两个人说话、压缩替换、重启、问归属、中文第一人称作答（`docs/product.md:514`）。验收里保留这条流程，K 轮的用例是额外加的。本批交付后，伙伴压缩单位完成，阶段 2「渠道凭证」可以开始。
 4. **对应哪个已确认的用户场景。** [核心场景](../product.md#核心场景) 13（撤回后下一次请求不再以摘要为依据，`docs/product.md:358`）是主线。场景 6（QQ 说过的事，晚上在 Room 主动接上，`:346`）只覆盖到「同一会话隔一阵再开口接得上」这一部分；跨会话主动接续不在本批。
 
@@ -65,30 +66,31 @@
 | 节点 | 来源 |
 | --- | --- |
 | 主人的普通输入 | `native-user-source`，沿用 `archive()` 的映射（`src/core/native/memory.ts:196-206`） |
-| 同一轮里的 assistant 消息（中间回复和最终回复） | 继承这一轮的输入来源和这一轮里精读过的记忆。最终回复另有 `result:native:` 结果来源（`src/core/native/conversation.ts:244-255`） |
-| `pet_memory_read` 的结果 | 依赖调用参数里的 `memory_id`（`src/core/native/conversation.ts:370`）。这条依赖同时记到这一轮所有 assistant 消息上 |
-| 召回块、`pet_memory_recall` 的结果 | 不能逐条证明来源，**不送去整理**，换成「（这里是当时的召回内容，已略去）」。它们本来就能在下一轮重新召回 |
+| 同一轮里的 assistant 消息（中间回复和最终回复） | 继承这一轮的输入来源。最终回复另有 `result:native:` 结果来源（`src/core/native/conversation.ts:244-255`） |
+| 召回块、`pet_memory_read` 和 `pet_memory_recall` 的结果 | 精读要按当时的版本证明来源（`src/core/native/memory.ts:224-234`），而会话里没有持久记下这些版本。本批**不送去整理**，换成「（这里是当时取回的记忆内容，已略去）」。它们本来就能在之后重新召回或精读 |
 | 其他工具的调用和结果 | 不是记忆内容，不挂来源，原样送去整理 |
 | 旧检查点 | 有来源记录的，用记录里的来源。没有记录的（0.10.1 及以前），按日志递归取它那次压缩的 `shadowedSeqs`（`region.ts:499`）宁可多算；算不清的，整份当作不能证明 |
 
-这张映射覆盖跨会话复述：B 会话精读了 A 会话的事实再复述，A 被撤回以后，B 的复述依赖 A 的 `memory_id`，一样会失效。
+已知缺口（拍板点 11）：B 会话精读了 A 会话的事实再用自己的话复述，B 的复述只挂 B 这一轮的输入来源；A 被撤回以后，B 的摘要不会因此失效。
 
-- **整理前过滤**：两处共用的内部函数在调模型前，用 Memory 的 `validate` 一次查完区间里的全部来源。已失效的主人输入，正文换成「（这句话已撤回）」；依赖已失效记忆的 assistant 消息，正文换成「（这段回复依据的内容已撤回）」。工具调用的结构不动。
+- **逐项校验**（拍板点 9）：现有 `validate` 对一批依赖只返回一个总判定（`src/memory/provider.py:367-393`、`src/memory/client.ts:82-84`），指不出该过滤哪个节点、该撤下哪份检查点。provider 的 `validate` 加可选参数 `items`（`[{key, sources, memories}]`），在同一把锁、同一个快照、同一份 memo 里逐项判定，返回 `{decisions: {key: decision}}`；不给 `items` 时行为不变。客户端加 `validateEach`，调用失败时每项都按 `unknown`。
+- **整理前过滤**：两处共用的内部函数在调模型前，用 `validateEach` 一次查完区间里每个节点的来源。已失效的主人输入，正文换成「（这句话已撤回）」；输入已失效的那一轮里的 assistant 消息，正文换成「（这段回复依据的内容已撤回）」。工具调用的结构不动。
 - **记下实际用到的来源**：新 kind `companion-compaction-sources`，按会话 ID 加 `compactionId` 记录过滤后实际送去整理的来源和版本，只由引擎写。基础路径下，`summarize()` 只拿到消息，没拿到序号。做法是按当前可见面的顺序，用 `deriveEventMessage(eventAt(seq))` 逐个配对，单独识别系统头；事务提交后，用宿主实际写下的 `shadowedSeqs` 对账。对不上的，这条记录标成「按整段区间」，以后从严检查。
 
 **Core：请求前撤回检查**（`src/core/native/agent.ts`）
 
-- **位置**：在 Core 的 `agent/request` 监听里、`await next()` 返回之后（`:305-316`）。这时本轮的材料已经落下，召回块也已经准备好。
-- **对象**：会话里每个可见的检查点，加上这一轮要追加的召回块。召回块按召回返回的记忆 ID 查。`memory.context` 能否给出 ID，实现时先核实；给不出就补一个只读访问。
+- **位置**（拍板点 10）：DSH 先跑 `agent/request`，再把步前准备好的消息（含本轮召回块）追加进会话，最后组包（`DSH:dsh-agent-loop/src/agent.ts:450-485,634-639`）。所以检查分两处：
+  - **检查点**：在 Core 的 `agent/request` 监听里查（`src/core/native/agent.ts:193`）。本轮的材料在步前已经落下，这时已在可见面上。`agent/request` 带着 `turn`、`step`，追加撤下事件的写法同历史瘦身（`src/core/native/history-maintenance.ts:95-97` 注明必须在 `agent/request` 里做）。
+  - **新召回块**：在步前准备它的地方（`src/core/native/agent.ts:286-298`）由召回本身的守卫把关（`src/memory/provider.py:497-508`），不另查。界线是：召回查询之前成功返回的撤回，新召回块一定不带。
+- **对象**：会话里每个可见的检查点，每份各查一项（用 `validateEach`）。会话里已有的召回块和精读结果不查（拍板点 11）。
 - **结果**：
   - 有效：照常。
   - 失效，或者不能证明有效（`validate` 返回 `unknown`、记忆库连不上、Memory 关闭、换了绑定）：撤下（拍板点 3、6）。
     - 检查点的撤下写法照召回撤下：在当前 `turn/step` 追加一条空的 `system/message` 替换这个节点（`src/core/native/recall.ts:32-42`）。空的系统消息不产生线上消息（`DSH:dsh-session/src/surface.ts:136-141`）。
     - 旁边按历史瘦身的写法补一条 `compaction/prune` 计量，让宿主扣掉旧摘要的 token（`src/core/native/history-maintenance.ts:98-111`）。
     - **不能**写成沿用原 `source` 的 `user/message`：rc.5 冷读要求这种替换属于还没结束的压缩事务，重启后会话会读不回来（`DSH:dsh-session-format-v3-to-v4/src/relationships.ts:242-251,321-325`）。
-    - 召回块失效的，本轮不追加。
 - **范围**：组合预设是伙伴预设（「当面」「生活」）的会话。是否有 Memory 用 `host.native.memoryFor` 判定，不用 `conversation.ts:292` 的 `manages()`（它不看 Memory 开关）。标准预设不查，保证逐字节不变。
-- **界线**：在本次请求的检查之前成功返回的撤回，本次请求一定守住。已经通过检查、在途的请求不追回。适配器内部为过期图片重新 POST（`DSH:dsh-llm-deepseek/src/adapter.ts:142-162`）算同一次请求。loop 的请求重试会重新走 `agent/request`，照样再查。
+- **界线**：在本次请求的检查之前成功返回的撤回，本次请求里的检查点一定守住。已经通过检查、在途的请求不追回。适配器内部为过期图片重新 POST（`DSH:dsh-llm-deepseek/src/adapter.ts:142-162`）算同一次请求。loop 的请求重试会重新走 `agent/request`，照样再查。
 - **换模型时的压缩**：基础引擎在 `agent/request` 里用 `prepend` 包住其他监听，等它们返回以后才压缩（`DSH:dsh-compaction-basic/src/index.ts:183-203`），所以会晚于本检查。那次压缩走 `summarize()`，输入已经过「整理前过滤」，新检查点生成时就是干净的，不需要再查。
 
 **后台整理**（`src/memory/batch.ts`）
@@ -98,15 +100,17 @@
   2. **生成**（在 `runMaintenance` 外）：`prepareMaterial()`。慢模型调用不挡住主人开口（`DSH:dsh-agent-loop/src/agent.ts:204-222`）。
   3. **记录、落盘**：材料记录先存成「待落盘」，再写记忆库，再记下条目 ID。写记忆库用材料 ID 做幂等键，重启后从记录续做，不重新调模型。这次过滤后没有任何有效来源的，不写记忆库，记成 `withheld`，照现有路径处理（`src/memory/batch.ts:89-113`）。
   4. **就绪**：等下一轮第一步由引擎落下。
-- **对账**：只认日志。材料记录绑定材料 ID、记忆库、模板、正文摘要值、冻结区间和来源版本。落下时引擎回报这次的 `compactionId`，记进材料记录。以下三件在日志里**全部**对上，才写 `native-summary-memory`（`:111`）、扣一次轮数、把材料标成已落：
+- **对账**：只认日志。材料记录绑定材料 ID、记忆库、模板、正文摘要值、冻结区间和来源版本。落下时引擎回报这次的 `compactionId`，记进材料记录。以下两件在日志里都对上，就算已落，写 `native-summary-memory`（`:111`）、扣一次轮数、把材料标成已落（拍板点 12）：
   - 有这个 `compactionId` 的原生 summary；
-  - 引用它的精确替换；
-  - 成功的 `compaction/end`。
+  - 紧跟其后、引用它的精确替换。
+
+  不要求成功的 `compaction/end`：替换事件一折叠，可见面就已换掉原节点（`DSH:dsh-session/src/surface.ts:538-552`），缺了结束也退不回原区间。
 
   不再按正文相同来认：同一会话可能两次压出相同正文（`tests/memory/memory-batch.test.ts:109-145`），也不按时间跳过（落下后的 `turn/end` 会推进 `lastActivity`，`:55`）。崩溃的三个方向：
   - 记忆库已写、Core 没记下条目 ID：用同一材料 ID 重写，拿回同一条。
-  - 替换已追加、结束没成功：日志里没有成功的 end，材料退回就绪；区间还对得上就下一轮再落，对不上就丢弃。
-  - Core 已记下 `compactionId`、日志没刷盘：重启后日志里找不到这次事务，同上处理。
+  - 替换已追加、结束没写或没刷盘：按已落处理。**先实测**：用合成日志构造「summary＋replace、没有 end」的前缀，看 rc.5 冷读是接受、修复还是拒绝。接受或修复就按已落；拒绝的话停下来，把事实写进「执行结果」，不自行设计修复。
+  - summary 已写、replace 没写：可见面没变，材料退回就绪；区间还对得上就下一轮再落，对不上就丢弃。
+  - Core 已记下 `compactionId`、日志里找不到这次事务：同上，退回就绪。
 - **同时只有一份**：同一会话已有未落下的材料时，新的到点不再生成第二份。手动、压力、溢出在等待期间抢先压到这段的，落下前的区间核对会发现，材料丢弃。架构写的「同一个区间被多个触发同时要求压缩时，复用同一份结果」（`docs/architecture.md:961`）本批只做到「不重复生成」；跨触发复用延后，在架构 10.5 写明。
 - **轮数**：材料覆盖了几个新轮次就扣几个；保留的 K 轮不扣，下一次再算。
 - **「生活」**：照旧走 `compactNow`（`:74`）。写记忆库时，来源改读 `companion-compaction-sources`，不再用整个会话的 `native-session-sources`（`:71,80`）。基础路径的其他手动、压力、溢出摘要同样处理。
@@ -127,6 +131,7 @@
   - 同一 `material_id` 换了正文或来源：报冲突。vendor 的幂等缓存只按键返回旧结果，不比对内容（`vendor/mnemosyne/service/src/cognitive_memory/core/service.py:438-447`），所以由 provider 自己比对；
   - 写入守卫因撤回返回 409：后台把材料标成 `withheld`，不落下；
   - 不给 `material_id` 时行为不变。
+- `validate()`（`:367-393`）新增可选参数 `items`，逐项返回判定，见上面「逐项校验」。外置 provider 是旧版时传 `items` 会返回 422，客户端按全部 `unknown` 处理，检查点按拍板点 6 撤下。
 - 回想和精读不改：召回守卫（`:497-508`）和精读守卫（`:547-560`）本来就按来源校验，撤回后不会取到。
 
 **文档**
@@ -147,13 +152,13 @@
   - 两个 kind 各配一条写者测试（`tests/arch/storage-locations.test.mjs:86-105`）。
 - `arch/layers.json`：如果登记到 `companionPorts` 要声明，按 `check:arch` 的结果补。
 - `docs/decisions.md`：一条本批决定，写明材料来源替代了 `:352` 的原定做法，到阶段 3 再换。
-- `docs/portability.md`：外置 provider 的同版要求里补 `material_id`（`:17`）。
+- `docs/portability.md`：外置 provider 的同版要求里补 `material_id` 和 `validate` 的 `items`（`:17`）。
 - `docs/release/notes.md`：发布前写。
 
 **测试与检查**
 
 - `tests/behavior-list/companion-compaction.test.mjs`：加用例，`tests/behavior-list/index.json` 加 C12 条目。
-- `tests/memory/memory_provider_test.py`、`tests/memory/memory-batch.test.ts`：`material_id` 的幂等、冲突和兼容；材料续做；按 `compactionId` 对账。
+- `tests/memory/memory_provider_test.py`、`tests/memory/memory-batch.test.ts`：`material_id` 的幂等、冲突和兼容；`validate` 的 `items` 逐项判定（混合有效和失效、不给 `items` 时不变）；材料续做；按 `compactionId` 对账。
 - `scripts/checks/lib/c4-compaction.mjs`、`scripts/checks/lib/c4-scenarios.mjs`、`scripts/checks/lib/c4-worker.mjs`：
   - 按基准的能力造数：0.10.1 只召回带 `template: companion-1` 的摘要，现有「基准手写无模板摘要后要求能召回」的断言在加 `v0.10.1` 基准时要改（`c4-worker.mjs:125-131`）；
   - 现有「POST 里要有旧检查点正文」的断言（`c4-compaction.mjs:33-46,121-131`）保留给未撤回的场景，撤下的场景单独写反向断言；
@@ -163,7 +168,7 @@
 
 - 基础引擎的整套事务：`compactRegion`（`DSH:dsh-compaction-basic/src/index.ts:382-397`）的锁、稳定性检查、成对的 `compaction/start`／`summary`／`end` 和替换事件（`region.ts:204-245,491-509`）。落盘替换不自己写这些事件。
 - 第一批的模板凭证 `companion-compaction-template`（`src/core/companion-compaction.ts:113-119`）和 `openTransaction`（`:24-33`）：落下材料时 `summarize()` 在事务里照样登记，后台按凭证给记忆库打 `companion-1`。
-- `memory.connection.validate`（`src/memory/client.ts:82-84`）：查来源是否仍有效，不另建判断。失败一律返回 `unknown`。
+- `memory.connection.validate`（`src/memory/client.ts:82-84`）和 provider 的 `_validate`：查来源是否仍有效，逐项校验只在外面套一层，不另建判断。失败一律返回 `unknown`。
 - 记忆库撤回的连带效果：撤回登记当前和过去的来源（`vendor/mnemosyne/service/src/cognitive_memory/core/service.py:646-665`）。provider 同时检查未完成的撤回、墓碑、根来源和原话的子摘录（`src/memory/provider.py:243-267,374-393`）。
 - 召回撤下写法 `src/core/native/recall.ts:32-42`；token 计量写法 `src/core/native/history-maintenance.ts:98-111`。
 - 后台整理现有的退避、绑定复核、Memory 关闭时不排队、`withheld` 路径（`src/memory/batch.ts:50-64,89-113,147-158`）。
@@ -180,6 +185,7 @@
 - `memory-batch` 的拥有者从 Core 搬到 Memory（`docs/architecture.md:1026`），另做搬家。
 - 跨触发复用同一份摘要结果。
 - 交接中的旧 standard home 的检查点守卫：它走标准预设，本批保证标准预设请求逐字节不变，不加检查。
+- 撤回后清除会话里已有的召回块和精读结果，或给它们记持久的来源版本（拍板点 11）。
 
 ## 特殊情况
 
@@ -201,6 +207,7 @@
   - 已就绪的材料不落。
   - 已落的检查点按「查不清」撤下。
   - 关闭期间的原话照旧不补写进记忆库（`src/core/native/memory.ts:152-156`）。
+- **会话里已有的召回块和精读结果**：撤回后照旧留在会话里，同一轮的下一步和之后的请求仍会带上，和原始聊天文字一样（拍板点 11）。它们不会进入新摘要：整理时一律略去。
 - **重启**：材料记录和区间都在持久存储里；落下与否只认日志（见「对账」）。
 - **换绑定**：材料按持久身份加本次运行的代次复核，不一致就丢弃。
 - **旧检查点**：0.10.0 的英文检查点和 0.10.1 的中文检查点都没有来源记录，按日志递归取整段区间；算不清的整份当作不能证明。升级后第一次请求，凡是带着已撤回内容或算不清来源的旧检查点，都会撤下。
@@ -228,7 +235,7 @@
 - **新接口**：
   - 引擎内部的 `prepareMaterial`；
   - `companionPorts` 上的两个登记函数（取材料、回报落下）；
-  - Python `summary` 的可选参数 `material_id`。
+  - Python `summary` 的可选参数 `material_id`，`validate` 的可选参数 `items`；客户端 `validateEach`。
   - 后台的 `Engine` 类型（`src/memory/batch.ts:8-11`）补 `prepareMaterial`。
 - **记忆库**：`pet_summary` 条目的 metadata 多一个 `material_id`，幂等键多一种写法。旧条目不动。
 - **词表**：不新增业务 kind 或 action。材料状态的取值是新词表，提交前跑 `pnpm run check:arch -- --report` 核对 R8。
@@ -261,7 +268,7 @@
    - 遗留风险（挑刺已核实）：guest 有 token 计量、图片超预算卸载和召回块上限，但没有长文本的自动缩短；文本溢出时普通重试也不包含这种错误（`DSH:dsh-llm/src/retry-policy.ts:19-25`）。长期复用同一 guest 会话，最终会溢出。推荐记进 `~/Developer/project-design/ideas/inbox.md`。
    - 另一选项：本批就给 guest 挂伙伴引擎和 K。
    - 决定：按推荐（主人：「全部按推荐」）。
-5. **请求前检查多久查一次** — 推荐：**每次请求都查**，放在 Core 的 `agent/request` 里 `await next()` 之后，连同本轮的召回块一起查。
+5. **请求前检查多久查一次** — 推荐：**每次请求都查**。检查的位置按拍板点 10 修订。
    - 理由：撤回可能来自另一个会话（例如主人在 QQ 让她忘掉，「当面」正在一轮中间），只在每轮第一步查会漏掉轮内的下一次请求。
    - 开销（挑刺后更正）：一次本机 HTTP。provider 在一个快照里逐来源、逐祖先和摘录查资格，撤回检查还读操作日志，不是「一次 SQLite 读」。验收加多检查点、多来源的开销测量。
    - 另一选项：只在每轮第一步，以及 Core 看到撤回或纠正成功之后查。更省，但要保证所有撤回入口都经过 Core。
@@ -280,6 +287,28 @@
    - 另一选项：无。可以做的只是在降级说明里提醒主人「降级期间撤回的内容，回到新版前仍可能出现在旧会话里」。
    - 决定：按推荐（主人：「全部按推荐」）。
 
+执行中发现的前提问题（Codex 实现前核对源码时停下，Claude 逐条核实属实；主人二次拍板）：
+
+9. **逐项校验** — 推荐：**provider 的 `validate` 加可选 `items`，同一快照逐项判定**。
+   - 原因：现有 `validate` 对一批依赖只给一个总判定（`src/memory/provider.py:367-393`），指不出该过滤哪个节点、该撤下哪份检查点。
+   - 另一选项：每项单独调一次 `validate`，区间长时要发几十次本机请求，也不在同一快照里。
+   - 决定：按推荐（主人）。
+10. **请求前检查的位置** — 推荐：**检查点在 `agent/request` 里查；新召回块由召回守卫在步前把关，不另查**。
+    - 原因：原方案写的 `src/core/native/agent.ts:305-316` 其实在步前监听里。DSH 先跑 `agent/request`，再把步前消息追加进会话（`DSH:dsh-agent-loop/src/agent.ts:450-485,634-639`），在 `agent/request` 里扫描会话看不到本轮新召回块。
+    - 决定：按推荐（主人）。
+11. **会话里已有的记忆内容**（范围变化）— 决定：**收窄承诺**。召回块和 `pet_memory_read` 结果进了会话以后按原始聊天文字处理，和遗忘工具现有的承诺一致（`src/core/native/conversation.ts:426`），不新增 Core 记录类型。
+    - 原因：同一轮里先前追加的召回块和精读结果会留到下一步。要在撤回后清掉它们，就得持久记下每次精读、召回的来源版本（精读依赖要取当时的版本，`src/core/native/memory.ts:224-234`），要多一个 Core kind 和一套工具结果替换。
+    - 影响：
+      - 本批守住的是检查点和新召回块。
+      - 召回块和精读结果整理时一律略去，不进新摘要。
+      - 别的会话复述过的已撤回内容不在本批承诺内。
+      - 删掉原验收里的「派生内容」用例，「同轮下一步」只核对检查点。
+    - 放弃的选项：新增 Core kind 记录精读和召回的来源版本，请求前一并检查和替换。
+    - 决定：收窄承诺（主人）。
+12. **替换已写、结束没写时的对账** — 推荐：**summary 加紧跟的精确替换就算已落，不要求结束事件**；先用合成日志实测 rc.5 冷读这种前缀，拒绝就停下。
+    - 原因：替换事件一折叠，可见面就已换掉原节点（`DSH:dsh-session/src/surface.ts:538-552`），原方案「退回就绪」退不回原区间。
+    - 决定：按推荐（主人）。
+
 ## 验收
 
 - 快测：
@@ -292,12 +321,13 @@
   - **区间变了**：材料就绪后分别做手动 `/compact`、工具结果裁剪、只改投影不改序号（图片卸载），下一轮都不落材料。
   - **落下后本步被拒**：落下后让准入拒绝本步，下一轮不重复落，记忆库只有一条。
   - **共用引擎**：两个「当面」会话共用同一预设，各自的材料不串。
-  - **四个撤回时机**：分别在整理前、写进记忆库后落下前、落下后撤回同一条事实，再测一次撤回后 provider 断开。每种情况都核对下一次实际 POST：检查点、召回块、精读结果里都没有那条事实。仍可见的原话按 `conversation.ts:426` 不承诺清除，单独标记，不算失败。
-  - **跨会话、同轮下一步**：分别在三个时刻从另一会话撤回，核对实际普通 POST 和实际压缩 POST：
-    - 「当面」已取到召回、尚未发包；
+  - **四个撤回时机**：分别在整理前、写进记忆库后落下前、落下后撤回同一条事实，再测一次撤回后 provider 断开。每种情况都核对下一次实际 POST：检查点和新召回块里都没有那条事实。仍可见的原话、会话里已有的召回块和精读结果按拍板点 11 不承诺清除，单独标记，不算失败。
+  - **跨会话、同轮下一步**：分别在三个时刻从另一会话撤回，核对实际普通 POST 和实际压缩 POST 里的检查点：
     - 工具步 1 和步 2 之间；
-    - 换模型压缩和溢出重试各一次。
-  - **派生内容**：B 会话精读 A 会话的事实后复述并被压缩；撤回 A，B 的检查点撤下。
+    - 换模型压缩；
+    - 溢出重试。
+  - **新召回块的界线**：召回查询之前撤回的，本轮新召回块不带；整理时召回块和精读结果被略去，新摘要里没有它们的正文。
+  - **逐项校验**：两份检查点一份依赖失效来源、一份不依赖，只撤下前一份。
   - **精确来源，正反对照**：两次摘要压出相同正文但覆盖不同来源；撤回其中一段的一句，只撤下依赖它的那份，另一份仍在。加一个主人后来独立重提的正例，新说的话不受影响。
   - **基础引擎路径**：压力压缩、「生活」的 `compactNow` 各压一次。撤回区间里的一句，检查点撤下；撤回区间外的一句不受影响。
   - **旧检查点**：用 0.10.1 格式（没有来源记录）的检查点，撤回其中一句，升级后第一次请求即撤下。
@@ -305,7 +335,7 @@
   - **崩溃和对账**：分别在四处中断，重启后按材料 ID 和 `compactionId` 对账，记忆库条目和扣轮各一次：
     - 记忆库写完、未回执；
     - summary 后、replace 前；
-    - replace 后、end 前；
+    - replace 后、end 前（先用合成日志实测 rc.5 冷读，见拍板点 12）；
     - Core 记下 `compactionId` 后、日志刷盘前。
   - **查不清和换绑定**：撤回后立即断开 provider、立即关闭 Memory、A→B→A，下一次 POST 都不带旧摘要；关闭期间的原话没有补写进记忆库。
   - **请求前检查的开销**：3 个可见检查点、每个 50 条来源时，测一次检查的耗时并记进执行结果。
