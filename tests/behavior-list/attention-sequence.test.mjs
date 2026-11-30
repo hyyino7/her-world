@@ -300,6 +300,50 @@ test('当面设置的闹钟拦住较早生活轮的两种闹钟修改',async t=>
   await f.end(life);
 });
 
+async function queuedAlarmChange(t, beginOlder, tool = 'plan_next', args = {after_minutes:30,note:'过期轮次的闹钟'}) {
+  const f = await fixture(t,{policy:true,economy:false});
+  await f.enable();
+  const older = await beginOlder(f);
+  const before = await planRead(f,older);
+  const owner = await f.begin(await f.create('newer-alarm-owner'));
+  const previousEffect = lastEffect(f);
+  const gate = Promise.withResolvers();
+  const blocked = f.life.enqueue(async () => gate.promise);
+  const queue = t.mock.method(f.life,'enqueue');
+  const submit = (active, name, input) => f.tool(active,name,input).then(() => ({}), error => ({error}));
+  let first, second;
+  try {
+    first = submit(owner,'plan_next',{after_minutes:30,note:'主人队列先设的闹钟'});
+    await until(() => queue.mock.callCount() === 1,'主人闹钟已排队');
+    second = submit(older,tool,args);
+    await until(() => queue.mock.callCount() === 2,'旧轮闹钟已排队');
+    assert.equal(lastEffect(f),previousEffect,'主人安排尚未生效');
+  } finally {
+    queue.mock.restore();
+    gate.resolve();
+    await blocked;
+  }
+  assert.ifError((await first).error);
+  assert.equal((await second).error?.message,refusal.message);
+  assert.ok(lastEffect(f)>previousEffect);
+  assert.equal((await f.life.readPlan(world)).revision,before.revision+1);
+  assert.match(await f.tool(owner,'check_alarm',{}),/主人队列先设的闹钟/);
+  await f.end(owner);
+  await f.end(older);
+}
+
+test('当面的 plan_next 排队期间主人另设闹钟时拒绝旧写入',async t=>{
+  await queuedAlarmChange(t,f => f.begin(face));
+});
+
+test('生活 home 的 plan_next 排队期间主人另设闹钟时拒绝旧写入',async t=>{
+  await queuedAlarmChange(t,beginLife);
+});
+
+test('生活 home 的 cancel_alarm 排队期间主人另设闹钟时保留新闹钟',async t=>{
+  await queuedAlarmChange(t,beginLife,'cancel_alarm',{});
+});
+
 test('聊天摸摸与库存投喂后按同一操作号种地且只结算一次',async t=>{
   const seed = 'seed:radish';
   const f = await fixture(t,{policy:true,seedGarden(garden){garden.plots[0].tilled=true;}});

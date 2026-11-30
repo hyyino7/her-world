@@ -41,6 +41,8 @@ export interface LifeDeps {
     planningRepairAttempts?: () => number;
     /** Join the plan owner's queue, including body controls awaiting execution. */
     serializePlanChange?: <T>(work: () => T) => Promise<T>;
+    /** Capture the alarm tool's entry authority and return its commit-time check. */
+    validatePlanChange?: (agent: Agent) => (() => void) | undefined;
     /** The plan owner commits its next consideration and alarm in one store update. */
     setNextConsideration?: (at: string | undefined, note: string, reason?: 'schedule' | 'cancel') => void;
     /** Persist a failed autonomous wake's retry projection; runtime retains native backoff. */

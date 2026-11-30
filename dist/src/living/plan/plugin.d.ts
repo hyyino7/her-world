@@ -50,6 +50,7 @@ export declare class CompanionLife {
     private isCurrentBinding;
     private assertCurrentBinding;
     private ownerEffect;
+    private prepareAlarmChange;
     running(): boolean;
     /** Saved clock intent is independent of native planner readiness. This read
      * never waits on Life's queue or initializes a missing control directory. */

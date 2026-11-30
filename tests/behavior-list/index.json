@@ -189,6 +189,33 @@
       "families": []
     },
     {
+      "id": "SEQ-19",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "当面的 plan_next 排队期间主人另设闹钟时拒绝旧写入",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "SEQ-20",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "生活 home 的 plan_next 排队期间主人另设闹钟时拒绝旧写入",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "SEQ-21",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "生活 home 的 cancel_alarm 排队期间主人另设闹钟时保留新闹钟",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
       "id": "B01",
       "categories": [
         "计划续行"

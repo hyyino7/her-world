@@ -95,11 +95,11 @@ export class CompanionLife {
             if (token && attention.stale(token))
                 return stalePlanMessage;
         }));
-        const alarmTools = (runtime, current) => lifeTools({
+        const alarmTools = (runtime, current, checkFresh) => lifeTools({
             notifier: { outlets: [] },
-            planNext: (input, note, validate) => runtime.planNext(input, note, () => { current(); validate?.(); }),
+            planNext: (input, note, validate) => runtime.planNext(input, note, () => { current(); validate?.(); checkFresh?.(); }),
             checkAlarm: () => runtime.checkAlarm(),
-            cancelAlarm: validate => runtime.cancelAlarm(() => { current(); validate?.(); }),
+            cancelAlarm: validate => runtime.cancelAlarm(() => { current(); validate?.(); checkFresh?.(); }),
         }).filter(tool => tool.name !== 'reach_out');
         for (const [index, tool] of alarmTools().entries()) {
             ctx.tools.register({ ...tool, execute: (args, execution) => {
@@ -107,7 +107,8 @@ export class CompanionLife {
                     const validate = () => { if (!runtime || alarmHost(execution.agent) !== runtime)
                         throw Error('会话已离开生活工作区'); };
                     validate();
-                    const execute = () => alarmTools(runtime, validate)[index].execute(args, execution);
+                    const checkFresh = tool.name === 'check_alarm' ? undefined : this.prepareAlarmChange(execution.agent, true);
+                    const execute = () => alarmTools(runtime, validate, checkFresh)[index].execute(args, execution);
                     return tool.name === 'check_alarm' ? execute() : this.ownerAlarm.run(this.binding.scope, execute);
                 } }, { when: ({ agent }) => !!alarmHost(agent) });
         }
@@ -204,6 +205,21 @@ export class CompanionLife {
     }
     ownerEffect(scope) {
         return () => { this.host.native.attention?.markOwnerEffect(scope); };
+    }
+    prepareAlarmChange(agent, owner = false) {
+        const attention = this.host.native.attention;
+        if (!agent || !attention)
+            return;
+        const current = attention.current(agent.id);
+        if (!current)
+            return;
+        // 固定本次工具看到的顺序号；同轮后续读计划只刷新后续请求。
+        const token = { ...current };
+        // 当面沿用主人指令在入口的效力，例如同轮连续设闹钟再取消。
+        if (owner)
+            token.observedSeq = Math.max(token.observedSeq, attention.latestOwnerEffect(token.binding));
+        return () => { if (attention.stale(token))
+            throw Error(stalePlanMessage); };
     }
     running() {
         return this.isOpen() && this.enabled && !!this.runtime && !!this.binding && this.isCurrentBinding(this.binding);
@@ -381,6 +397,7 @@ export class CompanionLife {
             // Native alarm tools and failure retries must share the same intent
             // queue as plan replacement, body controls and the execution tick.
             // Keep the hooks below synchronous: the runtime queues the whole change.
+            validatePlanChange: agent => this.prepareAlarmChange(agent),
             serializePlanChange: work => this.enqueue(async () => {
                 if (!active())
                     throw Error('生活工作区或执行通道已变化，请刷新当前计划');

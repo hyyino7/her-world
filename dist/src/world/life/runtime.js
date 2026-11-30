@@ -985,6 +985,15 @@ export function createLifeRuntime(deps) {
         ...(deps.notifier.toast ? { toast: (title, body) => faults.track('toast', '系统通知没送到', () => deps.notifier.toast(title, body)) } : {}),
         outlets: deps.notifier.outlets.map(outlet => ({ ...outlet, send: push => faults.track(`outlet:${outlet.name}`, `${outlet.name}没送到`, () => outlet.send(push)) })),
     };
+    const planChangeGuard = (agent, validate) => {
+        const checkFresh = deps.validatePlanChange?.(agent);
+        return () => {
+            admit(includes, agent);
+            if (host.isArchived(agent.id)) throw new Error('对话已归档，未修改生活计划');
+            validate?.();
+            checkFresh?.();
+        };
+    };
     const tools = createToolRegistry({
         faults, logger: ctx.logger,
         inWorld: agent => !stopped && includes(agent.session),
@@ -997,17 +1006,9 @@ export function createLifeRuntime(deps) {
         },
         tools: agent => [
             ...lifeTools({
-                planNext: (input, note, validate) => planNext(input, note, () => {
-                    admit(includes, agent);
-                    if (host.isArchived(agent.id)) throw new Error('对话已归档，未修改生活计划');
-                    validate?.();
-                }),
+                planNext: (input, note, validate) => planNext(input, note, planChangeGuard(agent, validate)),
                 checkAlarm,
-                cancelAlarm: validate => cancelAlarm(() => {
-                    admit(includes, agent);
-                    if (host.isArchived(agent.id)) throw new Error('对话已归档，未修改生活计划');
-                    validate?.();
-                }),
+                cancelAlarm: validate => cancelAlarm(planChangeGuard(agent, validate)),
                 notifier, names, origin: () => { try {
                     return host.origin();
                 }
