@@ -83,13 +83,44 @@ test('Console 显式心情优先于更早准入的生活轮',async t=>{
   f.workspace.status = async () => 'ok';
   await f.enable();
   const life = await beginLife(f), emotion = f.service('petEmotion');
+  const before = lastEffect(f);
   const {revision,contentHash} = await emotion.read(world);
   value(await f.settings('emotionUpdate',{workspaceId:world,expectedRevision:revision,expectedHash:contentHash,mood:'平静'}));
   const saved = await emotion.read(world);
-  assert.ok(lastEffect(f) > getToken(f,life).admittedSeq);
+  assert.equal(lastEffect(f),before);
   await f.end(life,'completed',footer('兴奋'));
   assert.equal(saved.state.mood,'平静');
   assert.deepEqual(await emotion.read(world),saved);
+});
+
+test('生活轮改心情后仍可提交同轮计划',async t=>{
+  const f = await fixture(t,{policy:true,emotion:true,economy:false});
+  await f.enable();
+  const life = await beginLife(f), before = await planRead(f,life);
+  const {revision,contentHash} = await f.service('petEmotion').read(world);
+  const mood = await f.tool(life,'pet_emotion_update',{expected_revision:revision,expected_hash:contentHash,mood:'平静'});
+  assert.equal(mood.state.mood,'平静');
+  const saved = await f.tool(life,'life_plan_update',{expectedRevision:before.revision,
+    plan:{goal:'安静等候',reason:'合成决定',steps:[],nextConsiderAt:null}});
+  assert.equal(saved.plan.goal,'安静等候');
+  await f.end(life);
+});
+
+test('情绪工具保护同轮 footer，其他旧轮仍不能覆盖',async t=>{
+  const f = await fixture(t,{policy:true,emotion:true,economy:false});
+  await f.enable();
+  const life = await beginLife(f), other = await f.begin(face);
+  const emotion = f.service('petEmotion'), expressions = [];
+  emotion.registerCatalog('attention-fixture',{actions:[{name:'wave',description:'挥手'}],stickers:[]});
+  emotion.onExpression(event=>expressions.push(event));
+  const {revision,contentHash} = await emotion.read(world);
+  await f.tool(life,'pet_emotion_update',{expected_revision:revision,expected_hash:contentHash,mood:'平静'});
+  await f.end(life,'completed',footer('开心'));
+  const saved = await emotion.read(world);
+  assert.equal(saved.state.mood,'开心');
+  await f.end(other,'completed',footer('兴奋'));
+  assert.deepEqual(await emotion.read(world),saved);
+  assert.deepEqual(expressions.map(({sessionId,action})=>[sessionId,action]),[[life.agent.id,'wave']]);
 });
 
 test('两个当面轮倒序完成时保留后准入的心情',async t=>{

@@ -53,14 +53,15 @@
   - `current(sessionId)`：取这个会话在途轮次的凭证（只给工具执行时用，工具在轮内执行）；
   - `observe(token)`：把凭证的 `observedSeq` 更新为当前已发出的最大号（重读状态时用）；
   - `markOwnerEffect(binding)`、`latestOwnerEffect(binding)`；
+  - `issueSequence(binding)`：只发号，供心情守卫使用，最近主人生效号保持原值；
   - `stale(token)`：绑定（含代次）不同，或 `latestOwnerEffect > observedSeq`，返回 true。
 - 重启后从持久的 `next` 接着发；内存里的凭证和「最近主人生效号」清空——重启前的在途轮次已随 DSH 结束，不会晚到。
 
 ### 2. 心情守卫（Emotion）
 
 - Emotion 按工作区在内存里记「最后写心情的号」。
-- 回合 footer：在 `turn/end` 调 `captureEmotionFooter` 的那一刻用 `token(sessionId, turn)` 取凭证，随意图一起进完成队列。出队写入时：凭证的 `admittedSeq` 小于「最后写心情的号」→ 不写心情、不发表情事件，回复照常 `ledger.reply`；否则照现在写，并把记录更新为 `admittedSeq`。没有凭证（普通会话、领号失败）照现在写，不更新记录。
-- 显式修改（`pet_emotion_update` 工具、Console）：保留现有 revision 和 hash 校验，写成功后用 `markOwnerEffect` 领一个新号，把「最后写心情的号」更新为它。这样更早开始的轮次不会盖掉刚做的显式修改。
+- 回合 footer：在 `turn/end` 调 `captureEmotionFooter` 的那一刻用 `token(sessionId, turn)` 取凭证，随意图一起进完成队列。出队写入时：凭证的 `admittedSeq` 小于「最后写心情的号」，且凭证与最后一次显式修改的凭证不同，就只记 `ledger.reply`。放行时照常写心情和发表情，心情写入号取原记录与 `admittedSeq` 的较大值。没有凭证（普通会话、领号失败）照原流程写，保留现有写入号。
+- 显式修改（`pet_emotion_update` 工具、Console）：保留现有 revision 和 hash 校验。写成功后用 `issueSequence` 更新「最后写心情的号」，最近主人生效号保持原值。工具写入同时记录该轮凭证，供同轮 footer 通过守卫；Console 写入没有轮次凭证。
 
 ### 3. 计划和闹钟守卫（Life）
 

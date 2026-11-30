@@ -104,9 +104,13 @@ export class CompanionAttention {
     if (stored === token) stored.observedSeq = this.issued;
   }
 
-  markOwnerEffect(binding: HomeBinding): number | undefined {
+  issueSequence(binding: HomeBinding): number | undefined {
     if (!sameHomeBinding(this.refreshBinding(), binding)) return;
-    const seq = this.issue(binding);
+    return this.issue(binding);
+  }
+
+  markOwnerEffect(binding: HomeBinding): number | undefined {
+    const seq = this.issueSequence(binding);
     if (seq !== undefined) this.ownerEffect = seq;
     return seq;
   }

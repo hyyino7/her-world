@@ -31,7 +31,8 @@
       "file": "tests/behavior-list/attention-sequence.test.mjs",
       "name": "Console 显式心情优先于更早准入的生活轮",
       "l1Stage": "阶段 2",
-      "families": []
+      "families": [],
+      "decision": "返工确认：Console 改心情只为心情守卫发号，最近主人生效号保持原值。"
     },
     {
       "id": "SEQ-4",
@@ -85,6 +86,24 @@
       "level": "L1",
       "file": "tests/behavior-list/attention-sequence.test.mjs",
       "name": "顺序号写入失败时保留对话并让无凭证的生活写入继续",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-10",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "生活轮改心情后仍可提交同轮计划",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-11",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "情绪工具保护同轮 footer，其他旧轮仍不能覆盖",
       "l1Stage": "阶段 2",
       "families": []
     },

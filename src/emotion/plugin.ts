@@ -24,7 +24,7 @@ export class CompanionEmotion {
   private readonly catalogs = new Map<string, {token: symbol; value: EmotionCatalog}>();
   private readonly confirmed = new Map<string, EmotionSnapshot>();
   private readonly changes = new Set<(workspaceId:string,snapshot:EmotionSnapshot)=>void>();
-  private readonly lastMoodSequence = new Map<string, number>();
+  private readonly lastMoodWrite = new Map<string, {seq:number; token?:AttentionToken}>();
   private queue: Promise<unknown> = Promise.resolve();
   private closed=false;
   constructor(readonly host: PetCoreHost) {}
@@ -96,7 +96,7 @@ export class CompanionEmotion {
     const current=this.current(workspaceId), roomMood=readRoomMood(current?.roomMood);
     if(current)return {...(roomMood ?? {}),label:current.mood,updatedAt:current.at,...(current.feelings?{feelings:current.feelings}:{})};
   }
-  async update(workspaceId: string, input: EmotionUpdate, assertCurrent?: () => void): Promise<EmotionSnapshot> {
+  async update(workspaceId: string, input: EmotionUpdate, assertCurrent?: () => void, token?: AttentionToken): Promise<EmotionSnapshot> {
     const run=this.queue.then(async()=>{
       if(this.closed)throw Error('Emotion component is closed');
       assertCurrent?.();
@@ -105,8 +105,8 @@ export class CompanionEmotion {
       const binding = this.host.workspace.homeScope();
       const snapshot=this.file(workspaceId).update(input,candidate.at);
       if (binding?.workspaceId === workspaceId) {
-        const seq = this.host.native.attention.markOwnerEffect(binding);
-        if (seq !== undefined) this.lastMoodSequence.set(binding.storageId, seq);
+        const seq = this.host.native.attention.issueSequence(binding);
+        if (seq !== undefined) this.lastMoodWrite.set(binding.storageId, {seq, token});
       }
       this.confirm(workspaceId,snapshot);
       return structuredClone(snapshot);
@@ -135,7 +135,8 @@ export class CompanionEmotion {
     const previousRead=await this.read(turn.workspaceId), previous=previousRead.state;
     if (this.closed || !current()) return;
     const token = turn.attention;
-    if (token && token.admittedSeq < (this.lastMoodSequence.get(token.binding.storageId) ?? 0)) {
+    const lastWrite = token && this.lastMoodWrite.get(token.binding.storageId);
+    if (token && lastWrite && token !== lastWrite.token && token.admittedSeq < lastWrite.seq) {
       ledger.reply(turn.intent, turn.user, turn.memoryIds);
       return;
     }
@@ -150,7 +151,7 @@ export class CompanionEmotion {
         ...(turn.intent.feelings ? {feelings: turn.intent.feelings} : carriesReason && previous?.feelings ? {feelings: previous.feelings} : {}),
         ...(turn.intent.roomMood ? {roomMood: turn.intent.roomMood} : carriesReason && previous?.roomMood ? {roomMood: previous.roomMood} : {}),
       });
-      if (token) this.lastMoodSequence.set(token.binding.storageId, token.admittedSeq);
+      if (token) this.lastMoodWrite.set(token.binding.storageId, {seq:Math.max(token.admittedSeq,lastWrite?.seq ?? 0)});
       this.confirm(turn.workspaceId, next);
       state = next.state;
     }
@@ -165,7 +166,7 @@ export class CompanionEmotion {
       ...(selected ? {actionLabel: selected.label ?? selected.name} : {})};
     for(const listener of this.listeners)listener(event);
   }
-  async close() {this.closed=true;this.catalogs.clear();this.listeners.clear();this.changes.clear();this.confirmed.clear();this.lastMoodSequence.clear();await this.queue;}
+  async close() {this.closed=true;this.catalogs.clear();this.listeners.clear();this.changes.clear();this.confirmed.clear();this.lastMoodWrite.clear();await this.queue;}
 }
 const instances = new WeakMap<PetCoreHost, CompanionEmotion>();
 export function emotionFor(host: PetCoreHost): CompanionEmotion {
@@ -225,7 +226,7 @@ export function installEmotion(ctx: Context, host: PetCoreHost): void {
       };
       assertCurrent();
       const saved=await emotion.update(workspace.id,{expectedRevision:args.expected_revision,expectedHash:args.expected_hash,mood:args.mood,reason:args.reason,
-        ...(args.feelings?{feelings:args.feelings}:{})},assertCurrent);
+        ...(args.feelings?{feelings:args.feelings}:{})},assertCurrent,host.native.attention.token(agent.id,turn.turn));
       return JSON.stringify(saved);
     }});
   ctx.tools.register(updateTool,{when:({agent})=>Boolean(agent && bound(agent.session) && !bound(agent.session)?.guest)});

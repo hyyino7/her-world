@@ -27,6 +27,7 @@ export declare class CompanionAttention {
     token(sessionId: string, turn: number): AttentionToken | undefined;
     current(sessionId: string): AttentionToken | undefined;
     observe(token: AttentionToken): void;
+    issueSequence(binding: HomeBinding): number | undefined;
     markOwnerEffect(binding: HomeBinding): number | undefined;
     latestOwnerEffect(binding: HomeBinding): number;
     bindingCurrent(token: AttentionToken): boolean;

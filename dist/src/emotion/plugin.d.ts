@@ -28,7 +28,7 @@ export declare class CompanionEmotion {
     private readonly catalogs;
     private readonly confirmed;
     private readonly changes;
-    private readonly lastMoodSequence;
+    private readonly lastMoodWrite;
     private queue;
     private closed;
     constructor(host: PetCoreHost);
@@ -49,7 +49,7 @@ export declare class CompanionEmotion {
         mood?: number | undefined;
         dims?: Partial<Record<"happy" | "calm" | "sweet" | "heartache" | "worry" | "sad" | "jealous", number>> | undefined;
     } | undefined;
-    update(workspaceId: string, input: EmotionUpdate, assertCurrent?: () => void): Promise<EmotionSnapshot>;
+    update(workspaceId: string, input: EmotionUpdate, assertCurrent?: () => void, token?: AttentionToken): Promise<EmotionSnapshot>;
     experience(workspaceId: string): Promise<RecentExperience>;
     retire(workspaceId: string, memoryId: string): void;
     complete(sessionId: string, turn: Turn, current?: () => boolean): Promise<void>;
