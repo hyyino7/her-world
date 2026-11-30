@@ -378,6 +378,7 @@
 - `07-execution-record.patch` 更新架构、产品、决定、外置 provider 兼容说明和本执行记录。
 - 通过 `pnpm run build`、`pnpm run check:types`、`pnpm run check:arch`、`pnpm run check:arch -- --report`，架构无新增违规。方案所列六文件 `node --test` 快测最终 59/59 通过，含本机 rc.5 的 C3、C12 假模型请求与重启契约。C4 三份脚本语法检查及 `git diff --check` 通过。
 - `pnpm run test:memory` 环境失败。Python 27/27 通过，Node 3/4 通过，进程生命周期用例被沙箱拒绝 `/bin/ps`（`EPERM`）。`node scripts/measure/companion-requests.mjs --confined` 环境失败，嵌套 `sandbox-exec` 被拒（退出 71），标准预设逐字节对比待复跑。
+- 沙箱外复跑（Claude，在提交 `7f0008e` 上）：`pnpm run build` 通过；`pnpm run test:memory` 通过（Python 全过，Node 4/4，含进程生命周期用例）；`node scripts/measure/companion-requests.mjs --confined` 通过，出厂和覆盖两种 standard 的外部 POST 字节、伙伴身份、完整工具和 write 回执都一致（日志里的 Electron codesign `EPERM` 是只读宿主的签名查询噪音，不影响结果）。
 - 合成测量 `env -i … node /private/tmp/c12-validate-bench.BuYdhf/measure.mjs` 通过。3 份检查点各 50 条来源，一次 Core 校验含回环 HTTP 和 SQLite，首次 28.50 ms，随后 10 次中位数 29.24 ms。
 - 既有证据（拍板点 12）由主人确认，rc.5 冷读「summary＋replace，无 end」接受该前缀，替换仍可见，宿主追加 `session/end-seed`。本批用材料恢复契约检查，只认同一事务和相邻精确替换，刷盘后扣轮一次。
 - 实现细节：压力契约发现宿主区间可多含末尾空投影。来源凭证记录快照中连续的空节点，由实际 `shadowedSeqs` 确认覆盖范围，修复有效检查点被过早撤下的问题。换模型夹具按宿主收敛条件调整合成窗口和输入长度。
