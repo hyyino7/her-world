@@ -5,7 +5,7 @@ import {scanRules,allowed} from './rules.mjs';
 import {scanStorage} from './storage.mjs';
 import {scanVocabulary} from './vocabulary.mjs';
 
-export function scan(root,{objectTables=false}={}) {
+export function scan(root,{objectTables=false,excludeDirectory}={}) {
   root=resolve(root);
   const layers=readJson(join(root,'arch/layers.json')),storage=readJson(join(root,'arch/storage.json'));
   const modules=Object.entries(layers.modules),services=new Set();
@@ -39,7 +39,8 @@ export function scan(root,{objectTables=false}={}) {
     if(!existsSync(join(root,source)))throw Error(`生成源不存在：${source}`);
     if(/\.(ts|js|mjs|cjs)$/.test(source))paths.add(join(root,source));
   }
-  const ast=project(root,[...paths].sort());
+  const excluded=excludeDirectory&&join(root,excludeDirectory)+'/';
+  const ast=project(root,[...paths].filter(path=>!excluded||!path.startsWith(excluded)).sort());
   const rules=scanRules(ast,layers,readJson(join(root,'package.json')).imports??{});
   const vocabulary=scanVocabulary(ast,{objectTables}),writers=scanStorage(ast,layers,storage);
   return {
