@@ -40,6 +40,7 @@ export declare class CoreNative {
     memory?: NativeMemory;
     private memoryEnabled;
     readonly toolTable: CompanionToolTable;
+    browseSessions?: (scope: NativeScope) => readonly string[] | undefined;
     readonly sourceTable: SourceAdapterTable<NativeSourceContext>;
     readonly companionPorts: CompanionPorts;
     readonly voiceTable: VoiceTable;
@@ -64,7 +65,7 @@ export declare class CoreNative {
     registerReviewCompaction(request: (sessionId: string) => void): import("../../contracts/tables.js").TableRegistration;
     requestReviewCompaction(sessionId: string): void;
     /** Native DSH owns the turn. Core retains only input references and selected policy metadata. */
-    observeInputs(sessionId: string, turn: number, messages: readonly UserMessage[], scope?: NativeScope, companionPreset?: boolean): string[];
+    observeInputs(sessionId: string, turn: number, messages: readonly UserMessage[], scope?: NativeScope, companionPreset?: boolean, freshInbox?: ReadonlySet<string>): string[];
     /** Called only by scoped native input/prompt adapters, never a model tool. */
     clearPreparedFacts(sessionId: string): void;
     observeFacts(sessionId: string, facts: readonly CompanionFact[], scope?: NativeScope): string[];

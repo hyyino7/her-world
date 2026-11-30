@@ -6,7 +6,10 @@ export class UsageEvidence {
         if (this.claims.size > 4096)
             this.claims.delete(this.claims.keys().next().value);
     }
-    owner = ({ sessionId, message }) => this.claims.get(JSON.stringify([sessionId, message.id])) ?? 'dsh';
+    owner = ({ sessionId, message }) => this.claimedEntry(sessionId, message.id) ?? 'dsh';
+    claimedEntry(sessionId, messageId) {
+        return this.claims.get(JSON.stringify([sessionId, messageId]));
+    }
     admit(sessionId, accepted) {
         this.beginStep(sessionId, accepted)?.(true);
     }

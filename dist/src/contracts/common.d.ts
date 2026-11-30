@@ -71,10 +71,21 @@ export type CapabilityStatus = {
     supportedOperations: readonly string[];
 });
 /** Core's attributed observation for the existing Memory Bank. */
+export declare const evidenceOccasions: {
+    readonly face: "当面";
+    readonly room: "Room";
+    readonly desktop: "桌宠";
+    readonly life: "生活";
+    readonly tv: "电视";
+    readonly envelope: "生活信封";
+    readonly unknown: "未知";
+};
+export type EvidenceOccasion = typeof evidenceOccasions[keyof typeof evidenceOccasions];
 export interface EvidenceSource {
     sourceId: string;
     origin: 'owner_statement' | 'external_content' | 'model_interpretation' | 'virtual_action' | 'external_action';
     recordedAt: Timestamp;
+    occasion?: EvidenceOccasion;
     eventTime?: {
         from?: Timestamp;
         to?: Timestamp;

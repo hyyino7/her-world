@@ -6,6 +6,7 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session';
 import { finalReply } from '../upstream/messages.js';
 import { readReviewDialogue, type DialogueQuery } from '../review-dialogue.js';
 import { preferences } from '../preferences.js';
+import { browseMemory, unavailableBrowse, type MemoryBrowseQuery, type WrittenEpisode } from '../../memory/browse.js';
 
 /** One asynchronous Memory operation, using the existing configuration revision.
  * This is an ephemeral scope snapshot, not another conversation execution. */
@@ -100,6 +101,21 @@ export class NativeMemory {
     this.assertBinding(binding);
     return page;
   }
+  async browse(input: MemoryBrowseQuery, expected: NativeMemoryBinding | {workspaceId: string; path: string; storageId: string},
+    sessions: () => readonly string[] | undefined) {
+    const binding = this.binding(expected), bank = binding.storageId, connection = this.connection;
+    try { await this.connect({id: binding.workspaceId, path: binding.path}, binding); }
+    catch { this.assertBinding(binding); return unavailableBrowse; }
+    this.assertBinding(binding);
+    const result = await browseMemory(this.runtime, bank, input, Intl.DateTimeFormat().resolvedOptions().timeZone, {
+      sessions,
+      capture: ids => this.capture(ids, binding),
+      async validate(items) { return connection.validateEach(items, bank); },
+      episodes: () => connection.call<WrittenEpisode[]>('written_episodes', {}, bank),
+    });
+    this.assertBinding(binding);
+    return result;
+  }
   private async materialize(sources: Dependencies['sources'], binding: NativeMemoryBinding): Promise<void> {
     this.assertBinding(binding);
     const missing = sources.filter(source => !this.runtime.store.get('source', source.id));
@@ -163,7 +179,8 @@ export class NativeMemory {
         source_id: sourceId, revision: '1', content: source.text, actor_id: source.actorId,
         source_kind: work.sourceKind ?? (source.origin === 'owner_statement' ? 'user_statement' : source.origin === 'model_interpretation' ? 'agent_inference' : 'system'),
         attribution:work.attribution,
-        ...(source.eventTime?.from ? {occurred_at:source.eventTime.from} : {}),
+        ...(source.occasion ? {occasion: source.occasion, occurred_at: source.recordedAt}
+          : source.eventTime?.from ? {occurred_at:source.eventTime.from} : {}),
         conversation_context: work.sourceKind==='user_statement' || source.origin === 'model_interpretation' || source.origin === 'owner_statement',
         roots: source.rootSourceIds.map(id => ({ id, revision: '1' })),
       },bankId);

@@ -306,7 +306,8 @@ class MemoryPort:
 
     def observe(self, scope: dict, *, source_id: str, content: str, revision: str,
                 actor_id: str, source_kind: str = "user_statement", roots: list[dict] | None = None, excerpt_parent: dict | None = None,
-                conversation_context: bool = False, attribution: dict | None = None, occurred_at: str | None = None) -> dict:
+                conversation_context: bool = False, attribution: dict | None = None, occurred_at: str | None = None,
+                occasion: str | None = None) -> dict:
         self.authorize(scope)
         if not all((source_id, revision, actor_id)):
             raise ValueError("attributed source/revision required")
@@ -327,6 +328,7 @@ class MemoryPort:
         metadata = {"workspace_id": scope["workspaceId"], "pet_scope": scope, "actor_id": actor_id,
                     "agent_id": scope["companionId"], "pet_roots": roots or [],
                     "pet_excerpt_parent": excerpt_parent, "attribution": attribution or {},
+                    **({"pet_occasion": occasion} if occasion is not None else {}),
                     **({"pet_context": True, "pet_sources": [{"id": source_id, "revision": revision}]} if conversation_context else {}),
                     "source_ref": {"source_id": source_id, "root_source_id": source_id, "revision": revision}}
         if self.interaction_source(source_id, source_kind, metadata):
@@ -500,7 +502,16 @@ class MemoryPort:
         return (not meta.get("pet_excerpt_parent") and not meta.get("pet_derived")
                 and meta.get("pet_occasion") not in ("电视", "生活信封")
                 and raw["kind"] in ("user_statement", "agent_inference")
-                and (raw["kind"] != "agent_inference" or meta.get("actor_id") == self.scope["companionId"]))
+                and (raw["kind"] != "agent_inference" or meta.get("actor_id") == self.scope["companionId"]
+                     and self.raw_reply_eligible(meta)))
+
+    def raw_reply_eligible(self, metadata: dict) -> bool:
+        if metadata.get("pet_occasion") is not None:
+            return True
+        # Legacy replies to TV and to a Life wake-up share the same persisted
+        # fields. Only an identifiable owner input can establish an old foreground reply.
+        return any((source := self.source(dep["id"])) and source["kind"] == "user_statement"
+                   for dep in metadata.get("pet_roots", []))
 
     def referenced_sources(self, conn) -> dict[str, dict]:
         rows = conn.execute("""
@@ -639,8 +650,9 @@ class MemoryPort:
             elif kind == PROMISE:
                 metadata.update(pet_subject=subject, pet_when=when, pet_status=status)
             else:
-                times = sorted(self.source(quote["source"]["id"])["occurred_at"] for quote in quotes)
-                metadata["pet_episode_time"] = {"from": times[0], "to": times[-1]}
+                raws = sorted((self.source(quote["source"]["id"]) for quote in quotes), key=lambda raw: raw["occurred_at"])
+                metadata["pet_episode_time"] = {"from": raws[0]["occurred_at"], "to": raws[-1]["occurred_at"],
+                                                "occasion": raws[0]["metadata"].get("pet_occasion", "未知")}
             def guard():
                 if self.validate(scope, sources=[derived])["decision"] != "eligible":
                     raise ConflictError("source is unavailable, revised or withdrawn")
@@ -678,6 +690,47 @@ class MemoryPort:
     def derived_quotes(self, sources: list[dict]) -> list[dict]:
         return self.quote_details([quote for dep in sources if (source := self.source(dep["id"]))
             and source["metadata"].get("pet_derived") for quote in source["metadata"].get("pet_quotes", [])])
+
+    @staticmethod
+    def memory_dependencies(row: dict) -> dict:
+        return {"sources": row["metadata"].get("pet_sources", []),
+                "memories": [{"id": row["id"], "revision": str(row["version"])}]}
+
+    def written_episodes(self, scope: dict) -> list[dict]:
+        self.authorize(scope)
+        with self.service.db.exclusive() as conn:
+            return [{"id": row["id"], "text": row["content"], "time": row["metadata"]["pet_episode_time"],
+                     "dependencies": self.memory_dependencies(row)} for row in self.authored_rows(conn, EPISODE)]
+
+    def written_people(self, scope: dict, *, name: str | None = None) -> list[str]:
+        self.authorize(scope)
+        with self.service.db.exclusive() as conn:
+            cards = self.authored_rows(conn, PERSON)
+            facts = self.authored_rows(conn, FACT)
+            names = {row["metadata"]["pet_person_key"] for row in cards}
+            def base(key: str) -> str:
+                return re.sub(r"\s*(?:（[^）]*）|\([^)]*\))$", "", key)
+            lines = []
+            for row in sorted(cards, key=lambda card: card["metadata"]["pet_person_key"]):
+                key = row["metadata"]["pet_person_key"]
+                if name and name not in key:
+                    continue
+                allowed = self.validate(scope, **self.memory_dependencies(row))["decision"] == "eligible"
+                directory = row["content"] if allowed else ""
+                version = row["metadata"].get("pet_version", row["version"])
+                lines.append(f"{key}｜目录：{directory}｜id={row['id']} version={version}")
+                if not allowed:
+                    lines.append("  需要看看：依据的原话已经撤回或改过")
+                if not row["content"].strip():
+                    lines.append("  需要看看：卡上还没有目录")
+                for other in sorted(names - {key}):
+                    if base(key) == base(other):
+                        lines.append(f"  需要看看：有另一张同名的卡（{other}），看看是不是同一个人")
+            missing = {subject for row in facts if (subject := row["metadata"].get("pet_subject"))
+                       and subject not in names and subject not in ("主人", "我")
+                       and self.validate(scope, **self.memory_dependencies(row))["decision"] == "eligible"}
+            lines.extend(f"{subject}：有事实提到，但还没有人物卡" for subject in sorted(missing) if not name or name in subject)
+            return lines
 
     def correct(self, scope: dict, *, memory_id: str, expected_version: int,
                 content: str, sources: list[dict], evidence_quotes: list[str] | None = None) -> dict:

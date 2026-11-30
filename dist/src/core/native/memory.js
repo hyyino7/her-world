@@ -3,6 +3,7 @@ import { canonical, check, digest, reject } from '../storage.js';
 import { finalReply } from '../upstream/messages.js';
 import { readReviewDialogue } from '../review-dialogue.js';
 import { preferences } from '../preferences.js';
+import { browseMemory, unavailableBrowse } from '../../memory/browse.js';
 /** Core-owned durable acknowledgement/source join. Provider owns all decisions. */
 export class NativeMemory {
     runtime;
@@ -100,6 +101,25 @@ export class NativeMemory {
         this.assertBinding(binding);
         return page;
     }
+    async browse(input, expected, sessions) {
+        const binding = this.binding(expected), bank = binding.storageId, connection = this.connection;
+        try {
+            await this.connect({ id: binding.workspaceId, path: binding.path }, binding);
+        }
+        catch {
+            this.assertBinding(binding);
+            return unavailableBrowse;
+        }
+        this.assertBinding(binding);
+        const result = await browseMemory(this.runtime, bank, input, Intl.DateTimeFormat().resolvedOptions().timeZone, {
+            sessions,
+            capture: ids => this.capture(ids, binding),
+            async validate(items) { return connection.validateEach(items, bank); },
+            episodes: () => connection.call('written_episodes', {}, bank),
+        });
+        this.assertBinding(binding);
+        return result;
+    }
     async materialize(sources, binding) {
         this.assertBinding(binding);
         const missing = sources.filter(source => !this.runtime.store.get('source', source.id));
@@ -165,7 +185,8 @@ export class NativeMemory {
                 source_id: sourceId, revision: '1', content: source.text, actor_id: source.actorId,
                 source_kind: work.sourceKind ?? (source.origin === 'owner_statement' ? 'user_statement' : source.origin === 'model_interpretation' ? 'agent_inference' : 'system'),
                 attribution: work.attribution,
-                ...(source.eventTime?.from ? { occurred_at: source.eventTime.from } : {}),
+                ...(source.occasion ? { occasion: source.occasion, occurred_at: source.recordedAt }
+                    : source.eventTime?.from ? { occurred_at: source.eventTime.from } : {}),
                 conversation_context: work.sourceKind === 'user_statement' || source.origin === 'model_interpretation' || source.origin === 'owner_statement',
                 roots: source.rootSourceIds.map(id => ({ id, revision: '1' })),
             }, bankId);

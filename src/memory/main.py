@@ -22,7 +22,7 @@ def main():
     scope = json.loads(os.environ["CHATPET_MEMORY_SCOPE"])
     ctx = build_context(data_dir=args.data_dir, token=args.token, host=args.host, port=args.port)
     port = MemoryPort(ctx.service, companion_id=scope["companionId"], scope_id=scope["scopeId"], workspace_id=scope["bankId"])
-    operations = {name: getattr(port, name) for name in ("observe", "archive", "summary", "propose", "correct", "withdraw", "recover", "recall", "read", "context", "validate", "materialize")}
+    operations = {name: getattr(port, name) for name in ("observe", "archive", "summary", "propose", "correct", "withdraw", "recover", "recall", "read", "context", "validate", "materialize", "written_episodes", "written_people")}
 
     @ctx.app.post("/pet/v1/{operation}")
     async def invoke(operation: str, request: Request):

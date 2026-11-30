@@ -13,7 +13,11 @@ export class UsageEvidence {
   }
 
   owner = ({sessionId, message}: SourceInput): UsageEntry =>
-    this.claims.get(JSON.stringify([sessionId, message.id])) ?? 'dsh';
+    this.claimedEntry(sessionId, message.id) ?? 'dsh';
+
+  claimedEntry(sessionId: string, messageId: string): SenderEntry | undefined {
+    return this.claims.get(JSON.stringify([sessionId, messageId]));
+  }
 
   admit(sessionId: string, accepted: readonly Admission[]) {
     this.beginStep(sessionId, accepted)?.(true);
