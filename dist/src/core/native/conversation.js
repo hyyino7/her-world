@@ -9,6 +9,7 @@ import { CompanionPorts } from '../tables/companion-ports.js';
 import { VoiceTable } from '../tables/voice.js';
 import { UsageEvidence } from '../usage/evidence.js';
 import { ConsoleTable } from '../tables/console.js';
+import { CompanionAttention } from '../attention.js';
 import { measureSwitches } from './measure.js';
 export const OWNER_LIFE_TOOL_SOURCES = Object.freeze(COMPANION_TOOL_SOURCES.filter(source => source === 'owner' || source === 'life' || source === 'review'));
 export function matchesNativeScope(current, expected) {
@@ -53,6 +54,8 @@ export class CoreNative {
     companionPorts = new CompanionPorts();
     voiceTable = new VoiceTable();
     consoleOperations = new ConsoleTable();
+    attention;
+    warnAttentionUnavailable = () => console.warn('Companion attention sequence unavailable');
     playbackProviders = new RegistrationTable();
     reviewCompaction = new RegistrationTable();
     resolveNativeScope;
@@ -78,6 +81,10 @@ export class CoreNative {
         const current = this.turns.get(sessionId);
         if (current?.turn !== turn || current.scope.guest || !matchesNativeScope(this.nativeScopeFor(sessionId), current.scope))
             return;
+        const bindingCurrent = () => !current.attention ||
+            this.attention.bindingCurrent(current.attention);
+        if (!bindingCurrent())
+            return;
         const sources = [...current.sources.values()];
         // The final reply belongs to the whole turn, including any input before an owner takeover.
         if (sources.some(({ emotionUpdate }) => !emotionUpdate.footer))
@@ -86,7 +93,7 @@ export class CoreNative {
         const leases = sources.map(({ lease }) => lease).filter(lease => lease.isCurrent());
         if (!leases.length)
             return;
-        return () => matchesNativeScope(this.nativeScopeFor(sessionId), scope) && leases.some(lease => lease.isCurrent());
+        return () => bindingCurrent() && matchesNativeScope(this.nativeScopeFor(sessionId), scope) && leases.some(lease => lease.isCurrent());
     }
     current(sessionId, expected) {
         const scope = this.nativeScopeFor(sessionId);
@@ -109,12 +116,14 @@ export class CoreNative {
         this.reviewCompaction.get('review')?.value.request(sessionId);
     }
     /** Native DSH owns the turn. Core retains only input references and selected policy metadata. */
-    observeInputs(sessionId, turn, messages, scope = this.current(sessionId)) {
+    observeInputs(sessionId, turn, messages, scope = this.current(sessionId), companionPreset = false) {
         this.current(sessionId, scope);
         let current = this.turns.get(sessionId);
         if (!current || current.turn !== turn) {
-            current = { turn, scope, sourceIds: [], sources: new Map() };
+            const binding = this.runtime.files?.homeScope();
+            current = { turn, scope, binding, sourceIds: [], sources: new Map() };
             this.turns.set(sessionId, current);
+            this.attention.beginTurn(sessionId, turn);
             this.runtime.store.put('native-current-inputs', sessionId, []);
         }
         this.current(sessionId, current.scope);
@@ -123,6 +132,11 @@ export class CoreNative {
             if (selection.kind !== 'accepted')
                 continue;
             const { branch, context, lease } = selection;
+            if (!current.attentionAttempted) {
+                current.attentionAttempted = true;
+                if (companionPreset && !current.scope.guest && current.binding && branch.toolSource !== 'tv')
+                    current.attention = this.attention.admit(sessionId, turn, current.binding);
+            }
             const { memoryObservation } = branch;
             current.sources.set(message.id, { lease, turnKind: branch.turnKind, emotionUpdate: branch.emotionUpdate,
                 guardDuringTakeover: context.guardDuringTakeover, reply: memoryObservation?.reply?.() });
@@ -200,6 +214,7 @@ export class CoreNative {
         return factIds;
     }
     async finishTurn(sessionId, turn, result) {
+        this.attention.finishTurn(sessionId, turn);
         const current = this.turns.get(sessionId);
         if (!current || current.turn !== turn)
             return;
@@ -227,6 +242,7 @@ export class CoreNative {
     closing = false;
     constructor(runtime) {
         this.runtime = runtime;
+        this.attention = new CompanionAttention(runtime.store, () => runtime.files?.homeScope(), () => this.warnAttentionUnavailable());
         this.sourceTable.register({
             id: 'core-owner', sources: ['user'], order: 0, classify: classifyOwner, policyRows: [homePolicy],
             branches: {
@@ -427,11 +443,17 @@ export class CoreNative {
         clearTimeout(work.timer);
         this.active.delete(sessionId);
     }
-    async end(sessionId) { this.finish(sessionId); this.turns.delete(sessionId); this.preparedFactInputs.delete(sessionId); }
+    async end(sessionId) {
+        this.finish(sessionId);
+        this.turns.delete(sessionId);
+        this.preparedFactInputs.delete(sessionId);
+        this.attention.dropSession(sessionId);
+    }
     async close() {
         this.closing = true;
         this.turns.clear();
         this.preparedFactInputs.clear();
+        this.attention.clear();
         for (const work of this.active.values())
             work.cancel();
         await Promise.all([...this.active.values()].map(work => this.end(work.sessionId)));

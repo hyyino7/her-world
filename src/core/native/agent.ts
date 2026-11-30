@@ -57,6 +57,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     return {workspaceId:status.target.id,path:status.target.path,storageId:host.workspace.storageId(),guest};
   };
   host.native.resolveNativeScope=nativeScopeFor;
+  host.native.warnAttentionUnavailable=()=>ctx.logger('chatpet-agent').warn('Companion attention sequence unavailable');
   const stopUsage = installUsageListener(ctx, host, agentFor);
   const sameNativeScope=(id:string,expected:NativeScope)=>matchesNativeScope(nativeScopeFor(id),expected);
   const currentExtensions=(saved:ManagedTurn)=>[...saved.extensionAdmissions].every(lease=>lease.isCurrent());
@@ -264,14 +265,14 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
         await ctx.get('petTranscripts')?.restore();
         if(!currentTurn(payload.agent.id,saved))return {kind:'reject'};
       }
-      firstInputs=host.native.observeInputs(payload.agent.id,payload.turn,accepted.map(({message})=>message),scope);
+      firstInputs=host.native.observeInputs(payload.agent.id,payload.turn,accepted.map(({message})=>message),scope,!!companion);
     }
     if(!sameNativeScope(payload.agent.id,saved!.scope)||!currentExtensions(saved!))return {kind:'reject'};
     if(!first) {
       const admitted=selectStepSources(payload.agent,payload.messages);
       if(!admitted||!trackExtensions(saved!,admitted))return {kind:'reject'};
       stepInputs=admitted;
-      if(admitted.length)host.native.observeInputs(payload.agent.id,payload.turn,admitted.map(({message})=>message),saved!.scope);
+      if(admitted.length)host.native.observeInputs(payload.agent.id,payload.turn,admitted.map(({message})=>message),saved!.scope,!!companion);
       if(saved!.background && admitted.some(({selection})=>selection.branch.turnKind==='foreground')) {
         // A real owner input takes over this native turn; autonomous limits do
         // not become a hidden cap on the owner's subsequent tool work.
