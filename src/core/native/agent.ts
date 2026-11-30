@@ -12,6 +12,7 @@ import type { PetCoreHost } from '../index.js';
 import { registerWorldPrompt, retireLegacyPrompt, retireDynamicContext } from './prompt.js';
 import { WorldRecall } from './recall.js';
 import { NativeMemory } from './memory.js';
+import { Rejection } from '../storage.js';
 import type { PetWorld } from '../../world/service.js';
 import {matchesNativeScope,type NativeScope,type NativeSourceSelection} from './conversation.js';
 import {installCompanionFoundation} from '../companion-foundation.js';
@@ -283,11 +284,11 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     let checkMemory: (()=>void)|undefined;
     try {
       if(saved!.background) {
-        if(!canContinue())return {kind:'reject'};
+        if(first ? !canContinue() : !currentTurn(payload.agent.id,saved!))return {kind:'reject'};
         await host.native.begin(payload.agent.id,payload.turn,payload.messages,payload.signal,{
           cancel:()=>payload.agent.cancel({kind:'user'}),
         });
-        if(!canContinue())return {kind:'reject'};
+        if(first ? !canContinue() : !currentTurn(payload.agent.id,saved!))return {kind:'reject'};
       }
       if(memory)try {
         const binding=await memory.prepare(payload.agent.id,saved!.scope);
@@ -303,7 +304,9 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
         if (deferred) {
           try { await memory.capture(deferred.sourceIds, binding); }
           catch (error) {
-            if (error instanceof Error && 'code' in error && error.code === 'STALE_BINDING') throw error;
+            const code = error instanceof Rejection ? error.detail.code
+              : error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+            if (code === 'STALE_BINDING') throw error;
             memory.unavailable(error);
             ctx.logger('chatpet-memory').warn('Conversation retained; Memory write pending',error);
           }
@@ -316,7 +319,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     } finally {
       deferred?.release();
     }
-    if(!canContinue())return {kind:'reject'};
+    if(first ? !canContinue() : payload.signal.aborted)return {kind:'reject'};
     const finishEntry=host.native.usageEvidence.beginStep(payload.agent.id,stepInputs ?? [],payload.signal);
     let entered=false;
     try {

@@ -96,5 +96,19 @@
 - 行为清单运行器按索引筛跑本文件，6 项全部通过。并发用例验证放行、取消和同名换绑，模型入口核对首步召回及本轮采集回执。
 - 三份补丁按测试、修复、文档排序；已用基于 `3055e6c` 的临时索引逐份执行 `git apply --cached` 并核对文件内容。
 - 完整行为清单和全量门禁留到合并前。隔离机换包、真实模型回答猫名及决定 7 的手动验收待主人完成。
+- 审查返工：非首步的后台 `begin` 前后只检查当前轮次，进入下游前只检查取消状态，已对照 `main` 核对。首步保留取消和轮次复核、暂缓登记及 `finally` 释放，定向采集同时识别 `Rejection.detail.code` 和顶层 `code` 的 `STALE_BINDING`。`pnpm run build` 和 `pnpm run check:arch` 通过，已同步 `agent.js`。Memory 测试由 Claude 在沙箱外复跑。
 
 ## 审查结论
+
+验收会话：Codex 只读审查后由 Claude 逐条回读代码核实。`pnpm run verify` 在 `8f5f4b9` 上沙箱外通过（Node 1706/1706，Python Memory 23 OK，发布与归档检查通过）。
+
+### 必须修
+
+1. **非首步的准入顺序被改了，超出方案范围。** `src/core/native/agent.ts:279-281,285-290,319` 把后台 `begin` 段并进首步的 `try/finally`，又用 `canContinue`（含 `payload.signal.aborted`）替换了原来的 `currentTurn`，最后的 `payload.signal.aborted` 也换成了 `!canContinue()`。这几处对 `first=false` 同样生效：已取消的后台步不再调用 `begin`；后续步在 `next()` 前多做一次 `currentTurn`（含 `workspace.status()` 的同步读），作用域失效时下游中间件不再执行。方案只允许改首步召回段（方案「改动范围」），这些后续步行为没有测试覆盖，也没有拍板。要求：`first=false` 时，后台段和进 `next()` 前的检查与 main 逐字等价（只看 `currentTurn`，最后只看 `payload.signal.aborted`）；首步可以保留新增的取消与轮次复核。
+
+### 建议修（不阻塞合并）
+
+- `src/core/native/agent.ts:306` 只认顶层 `error.code`，Core 的 `Rejection` 把代码放在 `detail.code`（`src/core/storage.ts:8-12`）。紧跟的 `memory.assertBinding(binding)` 会再抛一次，所以结果正确，但会先多记一次「写入待补」。照 `src/console/settings.ts:217-218` 的写法同时认两种形状。
+- 首步有两条以上暂缓发言时，`capture` 逐条写入期间不看取消（`src/core/native/memory.ts:137-172`），已取消的轮还会再发一条 `observe`。最终状态不变：取消的轮在轮末 `finishTurn` 照样 `prepare` 补采（`src/core/native/conversation.ts:259-263`）。
+- 换到 `storageId` 相同、目录不同的库时，A 的暂缓发言释放后会被 B 的整库 `prepare` 采走（`src/core/native/memory.ts:189-191`）。队列只按 `storageId` 认库是原有边界，本次只是把窗口拉长到召回期间；生产上能否形成同 ID 不同目录的布局未证实。
+- 并发用例的等待点在 `prepare` 扫队列之前，没覆盖定向 `observe` 在途时的取消或换绑。

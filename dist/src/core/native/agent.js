@@ -3,6 +3,7 @@ import { nativeResult } from './result.js';
 import { registerWorldPrompt, retireLegacyPrompt, retireDynamicContext } from './prompt.js';
 import { WorldRecall } from './recall.js';
 import { NativeMemory } from './memory.js';
+import { Rejection } from '../storage.js';
 import { matchesNativeScope } from './conversation.js';
 import { installCompanionFoundation } from '../companion-foundation.js';
 import { installSourceFileGuard } from '../life-review-files.js';
@@ -341,12 +342,12 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         let checkMemory;
         try {
             if (saved.background) {
-                if (!canContinue())
+                if (first ? !canContinue() : !currentTurn(payload.agent.id, saved))
                     return { kind: 'reject' };
                 await host.native.begin(payload.agent.id, payload.turn, payload.messages, payload.signal, {
                     cancel: () => payload.agent.cancel({ kind: 'user' }),
                 });
-                if (!canContinue())
+                if (first ? !canContinue() : !currentTurn(payload.agent.id, saved))
                     return { kind: 'reject' };
             }
             if (memory)
@@ -369,7 +370,9 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
                             await memory.capture(deferred.sourceIds, binding);
                         }
                         catch (error) {
-                            if (error instanceof Error && 'code' in error && error.code === 'STALE_BINDING')
+                            const code = error instanceof Rejection ? error.detail.code
+                                : error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+                            if (code === 'STALE_BINDING')
                                 throw error;
                             memory.unavailable(error);
                             ctx.logger('chatpet-memory').warn('Conversation retained; Memory write pending', error);
@@ -390,7 +393,7 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         finally {
             deferred?.release();
         }
-        if (!canContinue())
+        if (first ? !canContinue() : payload.signal.aborted)
             return { kind: 'reject' };
         const finishEntry = host.native.usageEvidence.beginStep(payload.agent.id, stepInputs ?? [], payload.signal);
         let entered = false;
