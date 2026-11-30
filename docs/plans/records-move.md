@@ -145,4 +145,17 @@
 
 ## 执行结果
 
+- 提交 1 `d5a0574` 新增 REC-1、REC-2，验证 Console 重启逐字读回、拒绝旧版本保存及原话与日记联合搜索。索引的 `"l1Stage": "阶段 3"` 已并回本提交。
+- 提交 2 `de5c53f` 将日记和自述读取提取到 `companion-journal.ts`，由 `records.ts` 调用，`record-paths.ts` 追加共用检查，`arch/storage.json` 更新相册证据行号。
+- 提交 3 `22e13bc` 将两个模块移入 `src/memory/records/`，更新 Core、Life、测试与回顾脚本的导入，以及 C4 选路径、架构声明、基线和 `dist/src/`。
+- 产品文档提交 `468047d` 更新当前状态、阶段 3「记录库搬家」及两个往返列。
+- 前四个提交及本次 rebase 后的 `pnpm run build` 和「验收」所列八文件 `node --test` 均通过，每次 58 通过、0 失败，含工作区初始化。
+- 上轮 `pnpm run check:arch -- --write-baseline --move .cache/records-move/arch-move.json` 与 `pnpm run check:arch` 均通过，规则 8 条、R8 391 条，均无新增或消失，4 条 R8 关系逐一改键。`node --test tests/arch/storage-locations.test.mjs tests/arch/known-violations.test.mjs` 通过 22 项。
+- 本机正式标签 `v0.12.0` 缺失，代码证据采用 `v0.12.0-rc.1`。`git diff v0.12.0-rc.1..HEAD -- src/core/workspace.ts src/core/storage.ts` 为空，`record-paths.ts` 只在末尾追加检查函数，存储声明只改证据行号。
+- `git diff -M --color-moved=dimmed-zebra d5a0574..HEAD -- src/` 核对了提取和改名，`saveSelf`、相册与记录分派原样。`git diff d5a0574..HEAD -- tests/behavior-list/` 为空。
+- `pnpm run build && pnpm run test:behavior-list` 全部通过，索引自检 11 项、行为清单 234 项，含 REC-1、REC-2、2A1A-17。
+- `COPYFILE_DISABLE=1 pnpm pack --pack-destination .cache/records-move/pack.4AT30C` 和 `ARCHIVE="$archive" pnpm run check:package "$archive"` 均通过，`archive` 指向本次生成的 `.tgz`。`tar -tzf` 确认包内有 Memory 的 `companion-writing.js`、`journal.js`，两个旧 Core 路径均无残留。
+- `C4_BASELINE=<本地缓存的 0.11.0 .tgz> node --input-type=module -` 调用 `c4-data.mjs` 的 `dataChecks` 中 `exports` 检查，新布局 `dist/src/` 与缓存的 `run-zA8h3B/baseline-0.tgz` 分别加载 `readCompanionWriting`，各读回 3 份合成文件。
+- 待验证包括 `pnpm run check:release` 和主人在隔离机上的 Console 自述重启读回及日记显示。完整 C4 降级往返按拍板点 5 采用代码证据。临时文案无。
+
 ## 审查结论
