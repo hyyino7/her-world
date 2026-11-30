@@ -1,6 +1,6 @@
 {
   "name": "her-world",
-  "version": "0.12.0",
+  "version": "0.13.0-rc.1",
   "type": "module",
   "description": "Her World: a modular DSH-backed companion.",
   "exports": {
