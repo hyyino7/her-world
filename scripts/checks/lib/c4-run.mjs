@@ -131,7 +131,7 @@ async function runProfile({output, app, baseline, candidate, deps, env, prepare,
       result.candidateCompanionPresets = companionIds.filter(id => rosters[1].ids.includes(id));
       result.localizedCompaction = rosters[1].localized;
       if (!result.localizedCompaction) stages = phases.filter(stage => stage !== 'candidate-restart');
-      if (baseline.input === 'v0.10.0') {
+      if (['v0.10.0','v0.10.1'].includes(baseline.input)) {
         assert.ok(companionIds.every(id => rosters[0].ids.includes(id)), 'BASELINE_PRESETS_ABSENT');
       }
       record({phase,item:'offline-install-and-fixture',status:'通过',reason:'OK'});
