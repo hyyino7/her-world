@@ -16919,7 +16919,7 @@ registerCompanion({
         connection: '记忆与档案页显示 DSH 工作区关联的会话数，并提供搜索和精读。续聊沿用 DSH 历史。' },
       { id: 'expression', title: '心情与表达', modules: { mood: '心情状态' },
         connection: '情绪页读取当前心情和可用动作、贴图。' },
-      { id: 'life', title: '生活与接入', modules: { life: '自主生活', reflection: '日记与反思', photos: '长期相册' },
+      { id: 'life', title: '生活', modules: { life: '自主生活', reflection: '日记与反思', photos: '长期相册' },
         connection: '生活页提供作息、活动、日记和相册。' },
       { id: 'activity', title: '运行与用量', modules: { health: '健康与故障', usage: '活动与用量' },
         connection: '当前服务状态见上方，活动日志在生活页，模型调用和估算花费见「用量」页。' },
@@ -17927,7 +17927,7 @@ registerCompanion({
                 ' 块，每块最多 ' + snapshot.companion.memoryRecallBlockChars + ' 字符。'),
               !world.has('history') && !world.has('memory') && !world.has('compaction') && sourceAbsent(),
               snapshot.companion && h('p',{className:'cp-muted'},'记忆召回与整理参数见下方。')),
-            snapshot.companion?h(Card,{id:`${prefix}-recall`,title:'召回与整理',note:'每轮按当前话题刷新记忆，完整聊天记录继续保留。登记的外部聊天共用同一记忆库，内容区分说话人和群。'},fields(
+            snapshot.companion?h(Card,{id:`${prefix}-recall`,title:'召回与整理',note:'每轮按当前话题刷新记忆，完整聊天记录继续保留。'},fields(
               numberField('memorySummaryTurns','积累对话轮数',200,1),numberField('memorySummaryIdleMinutes','空闲多久整理（分钟）',1440,1),numberField('memorySummaryMinimumMinutes','最短整理间隔（分钟）',1440),numberField('memoryRecallCount','每次召回块数',50,1),numberField('memoryRecallBlockChars','每块最多字符',4000,128)),saveCompanion(memoryKeys,'保存记忆设置')):needsWorkspace('记忆设置'));
         }
         if (active === 'role') {

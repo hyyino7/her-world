@@ -396,10 +396,11 @@ test('Life 与回顾在同一 home 留下可跨重启查证的记忆',async t=>{
   assert.ok(!f.schemas(active).includes('bash'));
   await assert.rejects(f.tool(active,'bash',{}),/自主生活仅使用当前生活能力/);
   const owner=input('user');
-  home.steer(owner);
-  assert.ok(home.inbox.nextStep.some(message=>message.id===owner.id));
+  home.followup(owner);
+  await until(()=>home.inbox.nextStep.some(message=>message.id===owner.id),'Life 将主人输入移到 nextStep');
   assert.ok(!home.inbox.nextTurn.some(message=>message.id===owner.id));
   await f.step(active,[owner]);
+  await assert.rejects(f.tool(active,'bash',{}),/不可用/);
   assert.equal(f.host.native.isAutonomous(home.id),false);
   assert.ok(f.schemas(active).includes('edit'));
   await f.end(active);
