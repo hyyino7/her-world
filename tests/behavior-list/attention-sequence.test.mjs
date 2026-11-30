@@ -29,12 +29,16 @@ async function keepRecentMoods(f) {
 }
 
 test('重新绑定与重启继续发顺序号，拒绝的轮次不回收号',async t=>{
-  const f = await fixture(t,{policy:true,life:false,economy:false,openHome:false});
+  const f = await fixture(t,{policy:true,economy:false});
+  await f.enable();
   const first = await f.begin(face), previous = getToken(f,first);
   assert.ok(previous);
   await f.end(first,'blocked');
   assert.equal(f.host.native.attention.current(face),undefined);
   assert.equal(getToken(f,first),previous);
+  const oldLife = await beginLife(f), {revision} = await planRead(f,oldLife);
+  const oldToken = getToken(f,oldLife);
+  assert.equal(oldToken.admittedSeq,previous.admittedSeq+1);
   const secondPath = join(f.root,'second');
   mkdirSync(secondPath);
   const target = await f.registry.create(secondPath);
@@ -48,15 +52,26 @@ test('重新绑定与重启继续发顺序号，拒绝的轮次不回收号',asy
   assert.notEqual(second.storageId,previous.binding.storageId);
   assert.equal(f.host.native.attention.markOwnerEffect(second),1);
   assert.equal(getToken(f,first),undefined);
+  assert.equal(f.host.native.attention.stale(oldToken),true);
   await f.bind(f.repo);
   const rebound = f.host.workspace.homeScope();
   assert.equal(rebound.storageId,previous.binding.storageId);
   assert.notEqual(rebound.generation,previous.binding.generation);
   assert.equal(f.host.native.attention.stale(previous),true);
-  assert.equal(f.host.native.attention.markOwnerEffect(rebound),previous.admittedSeq+1);
+  assert.equal(lastEffect(f),0);
+  const before = await f.life.readPlan(world);
+  await assert.rejects(f.tool(oldLife,'life_plan_update',{expectedRevision:revision,
+    plan:{goal:'过期安排',reason:'合成决定',steps:[],nextConsiderAt:null}}),{...refusal,
+    detail:{code:'STALE_REVISION',message:refusal.message,effect:'none',retry:'refresh'}});
+  await assert.rejects(f.tool(oldLife,'plan_next',{after_minutes:10,note:'过期安排'}),refusal);
+  await assert.rejects(f.tool(oldLife,'cancel_alarm',{}),refusal);
+  assert.deepEqual(await f.life.readPlan(world),before);
+  await f.end(oldLife,'blocked');
+  assert.equal(f.host.native.attention.current(oldLife.agent.id),undefined);
+  assert.equal(f.host.native.attention.markOwnerEffect(rebound),oldToken.admittedSeq+1);
   await f.restart();
   const next = await f.begin(face);
-  assert.equal(getToken(f,next).admittedSeq,previous.admittedSeq+2);
+  assert.equal(getToken(f,next).admittedSeq,oldToken.admittedSeq+2);
   assert.equal(lastEffect(f),0);
   await f.end(next);
 });

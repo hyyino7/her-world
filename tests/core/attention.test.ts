@@ -46,9 +46,16 @@ test('attention issues once on accepted companion input and keeps only recent tu
   native.observeInputs('face', 15, [input], undefined, true);
   assert.equal(native.attention.token('face', 1), undefined);
   assert.equal(native.attention.token('face', 8), second);
+  const active = native.attention.current('face')!;
   binding = {...binding, generation: 3};
   assert.equal(native.attention.stale(second), true);
   assert.equal(native.attention.token('face', 8), undefined);
   assert.equal(native.captureEmotionFooter('face', 15), undefined);
+  assert.equal(native.attention.current('face'), active);
+  native.attention.observe(active);
+  assert.equal(native.attention.stale(active), true);
+  await native.finishTurn('face', 15, {state:'failed', reason:'rejected', hostTurnIds:[], text:''});
+  assert.equal(native.attention.current('face'), undefined);
+  assert.equal(native.attention.token('face', 15), undefined);
   assert.equal(native.attention.markOwnerEffect(binding), 5);
 });

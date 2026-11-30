@@ -34,7 +34,13 @@ export class CompanionAttention {
     if (!sameHomeBinding(binding, this.binding)) {
       this.binding = binding;
       this.issued = this.ownerEffect = 0;
-      this.sessions.clear();
+      // An in-flight tool still needs its original token to reject a stale binding.
+      for (const [id, session] of this.sessions) {
+        if (session.active === undefined) this.sessions.delete(id);
+        else for (const turn of session.tokens.keys()) {
+          if (turn !== session.active) session.tokens.delete(turn);
+        }
+      }
     }
     return binding;
   }
@@ -58,11 +64,13 @@ export class CompanionAttention {
 
   beginTurn(sessionId: string, turn: number) {
     if (!this.sessions.has(sessionId)) return;
-    this.refreshBinding();
+    const binding = this.refreshBinding();
     const session = this.sessions.get(sessionId);
     if (!session) return;
     delete session.active;
-    for (const previous of session.tokens.keys()) if (previous !== session.lastTurn) session.tokens.delete(previous);
+    for (const [previous, token] of session.tokens) {
+      if (previous !== session.lastTurn || !sameHomeBinding(binding,token.binding)) session.tokens.delete(previous);
+    }
     session.lastTurn = turn;
     if (!session.tokens.size) this.sessions.delete(sessionId);
   }
@@ -80,16 +88,21 @@ export class CompanionAttention {
   }
 
   finishTurn(sessionId: string, turn: number) {
+    const binding = this.refreshBinding();
     const session = this.sessions.get(sessionId);
-    if (session?.active === turn) delete session.active;
+    if (session?.active !== turn) return;
+    delete session.active;
+    if (!sameHomeBinding(binding,session.tokens.get(turn)?.binding)) session.tokens.delete(turn);
+    if (!session.tokens.size) this.sessions.delete(sessionId);
   }
 
   dropSession(sessionId: string) { this.sessions.delete(sessionId); }
   clear() { this.sessions.clear(); }
 
   token(sessionId: string, turn: number): AttentionToken | undefined {
-    this.refreshBinding();
-    return this.sessions.get(sessionId)?.tokens.get(turn);
+    const binding = this.refreshBinding();
+    const token = this.sessions.get(sessionId)?.tokens.get(turn);
+    return token && sameHomeBinding(binding,token.binding) ? token : undefined;
   }
 
   current(sessionId: string): AttentionToken | undefined {

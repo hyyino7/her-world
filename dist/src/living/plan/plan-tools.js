@@ -118,20 +118,22 @@ export function registerPlanTools(ctx, host, life) {
             throw Error('Life planning requires an admitted owner conversation in the current workspace');
         return id;
     };
-    const admission = (agent, signal) => {
+    const admission = (agent, signal, write = false) => {
         signal.throwIfAborted();
-        const id = checked(agent);
-        const preset = host.workspace.currentPreset(agent.session);
+        const preset = agent && host.workspace.currentPreset(agent.session);
         const attention = host.native.attention;
         const token = preset === companionPresets.life.id ? attention.current(agent.id) : undefined;
+        const checkFresh = () => {
+            if (token && attention.stale(token))
+                reject('STALE_REVISION', stalePlanMessage);
+        };
+        if (write)
+            checkFresh();
+        const id = checked(agent);
         const validate = () => {
             signal.throwIfAborted();
             if (checked(agent) !== id)
                 throw Error('Life conversation or workspace admission changed');
-        };
-        const checkFresh = () => {
-            if (token && attention.stale(token))
-                reject('STALE_REVISION', stalePlanMessage);
         };
         return { id, validate, checkFresh, owner: preset === companionPresets.face.id, observe: token && (() => attention.observe(token)) };
     };
@@ -149,24 +151,24 @@ export function registerPlanTools(ctx, host, life) {
                             steps: { type: 'array', required: true, description: 'Ordered explicit activities. Empty steps are valid quiet waiting. Each kind has its own required fields; labels alone cannot execute an activity.', items: planStepSchema },
                             reconsiderWhen: { type: 'array', items: { type: 'object', properties: { metric: { type: 'string', enum: [...BODY_METRIC_NAMES], required: true }, comparison: { type: 'string', enum: [...PLAN_COMPARISONS], required: true }, value: { type: 'number', required: true } }, additionalProperties: false } },
                         }, additionalProperties: false },
-                }, output, execute: async (args, exec) => { const guard = admission(exec.agent, exec.signal); return JSON.stringify(await life.updatePlan(guard.id, args.expectedRevision, args.plan, guard.validate, guard.owner, guard.checkFresh)); } }) },
+                }, output, execute: async (args, exec) => { const guard = admission(exec.agent, exec.signal, true); return JSON.stringify(await life.updatePlan(guard.id, args.expectedRevision, args.plan, guard.validate, guard.owner, guard.checkFresh)); } }) },
         { sources: OWNER_LIFE_TOOL_SOURCES, ...defineTool({ name: 'life_read_segment', description: '读取当前生活计划正在执行的真实读物片段。先读计划及版本，使用当前执行的原operationId；返回实际文字和持久receiptToken。取得内容不会自动推进书签，也不代表读懂。读到返回文字后才可明确调用life_read_confirm。沿用当前原生会话，不创建第二个阅读代理。', parameters: {
                     expectedRevision: { type: 'integer', required: true }, operationId: { type: 'string', required: true },
-                }, output, execute: async (args, exec) => { const guard = admission(exec.agent, exec.signal); return JSON.stringify(await life.readPlannedSegment(guard.id, args.expectedRevision, args.operationId, guard.validate, guard.checkFresh)); } }) },
+                }, output, execute: async (args, exec) => { const guard = admission(exec.agent, exec.signal, true); return JSON.stringify(await life.readPlannedSegment(guard.id, args.expectedRevision, args.operationId, guard.validate, guard.checkFresh)); } }) },
         { sources: OWNER_LIFE_TOOL_SOURCES, ...defineTool({ name: 'life_read_confirm', description: '仅在你已经取得并实际阅读life_read_segment返回的文字后，确认当前原operationId及该真实片段的receiptToken。程序核对持有权、内容版本、计划版本与取消状态后推进书签；不记录你已读懂，不以动画或口头意图推进进度。', parameters: {
                     expectedRevision: { type: 'integer', required: true }, operationId: { type: 'string', required: true }, receiptToken: { type: 'string', required: true },
-                }, output, execute: async (args, exec) => { const guard = admission(exec.agent, exec.signal); return JSON.stringify(await life.confirmPlannedReading(guard.id, args.expectedRevision, args.operationId, args.receiptToken, guard.validate, undefined, guard.checkFresh)); } }) },
+                }, output, execute: async (args, exec) => { const guard = admission(exec.agent, exec.signal, true); return JSON.stringify(await life.confirmPlannedReading(guard.id, args.expectedRevision, args.operationId, args.receiptToken, guard.validate, undefined, guard.checkFresh)); } }) },
         { sources: OWNER_LIFE_TOOL_SOURCES, ...defineTool({ name: 'life_plan_keep', description: '考虑后明确保留当前生活计划、活动和进度，不重建或重复派工。先读版本并说明继续或等待的原因；nextConsiderAt可保留原时间、选择新时间或明确为null等待事件。无计划时请用life_plan_update保存安排或空步骤等待，失败的活动要修订计划，已暂停的活动须明确恢复。普通查看不必调用。', parameters: {
                     expectedRevision: { type: 'integer', required: true }, reason: { type: 'string', required: true },
                     nextConsiderAt: { oneOf: [{ type: 'string' }, { type: 'null' }], required: true },
                 }, output, execute: async (args, exec) => {
-                    const guard = admission(exec.agent, exec.signal);
+                    const guard = admission(exec.agent, exec.signal, true);
                     const validate = () => { guard.validate(); guard.checkFresh(); };
                     return JSON.stringify(await life.keepPlan(guard.id, args.expectedRevision, args.reason, args.nextConsiderAt, validate, guard.owner));
                 } }) },
         { sources: OWNER_LIFE_TOOL_SOURCES, ...defineTool({ name: 'life_activity_control', description: '明确暂停、恢复或取消当前生活计划。普通聊天不必暂停；暂停保留进度，恢复不重新消费已完成步骤。自主生活关闭时只能暂停或取消，不能偷偷开启。', parameters: {
                     expectedRevision: { type: 'integer', required: true }, action: { type: 'string', enum: ['pause', 'resume', 'cancel'], required: true }, reason: { type: 'string', required: true },
-                }, output, execute: async (args, exec) => { const guard = admission(exec.agent, exec.signal); return JSON.stringify(await life.controlPlan(guard.id, args.expectedRevision, args.action, args.reason, guard.validate, guard.owner, guard.checkFresh)); } }) },
+                }, output, execute: async (args, exec) => { const guard = admission(exec.agent, exec.signal, true); return JSON.stringify(await life.controlPlan(guard.id, args.expectedRevision, args.action, args.reason, guard.validate, guard.owner, guard.checkFresh)); } }) },
     ];
     registerLifeToolPolicy(ctx, host.native.toolTable);
     return catalog.map(tool => registerPlanTool(ctx, host.native.toolTable, tool, ({ agent }) => !!scope(agent)));
