@@ -135,7 +135,7 @@ rc.5 的原生附件库首次保存电视帧时会逐级打开父目录并执行
 - `test:room-voice`：Room 语音窗口和请求生命周期。
 - `test:native-life`：限定作用域的回顾读写、越界拒绝、纠正/撤回、原生历史恢复及压缩连续性。
 - `test:room-refresh`：可选的 macOS Room 合成器与窗口检查。
-- `test:room-window`：构建后运行独立 Room 回归窗口，使用合成工作区和画面源。检查点击与拖放落点、快照和显示时钟、投屏与取消观后感、3D 记忆板及立绘外观。可设 `DSH_CHATBOT_ELECTRON_PATH` 指定 Electron，设 `ROOM_STAGE0_ONLY='立绘外观'` 单跑立绘场景，设 `ROOM_STAGE0_SCREENSHOT_DIR` 将同一版本的两张立绘 PNG 保存到指定临时目录。跨版本对照时，在对应标签的一次性检出上使用同一套窗口脚本、Electron 和视口出图。
+- `test:room-window`：构建后运行独立 Room 回归窗口，使用合成工作区和画面源。检查点击与拖放落点、快照和显示时钟、投屏与取消观后感、3D 记忆板及立绘外观。可设 `DSH_CHATBOT_ELECTRON_PATH` 指定 Electron，设 `ROOM_STAGE0_ONLY='立绘外观'` 单跑立绘场景，设 `ROOM_STAGE0_SCREENSHOT_DIR` 将通过校验的两张立绘 PNG 保存到新的临时目录。跨版本对照时，在对应标签的一次性检出上使用同一套窗口脚本、Electron 和视口出图。
 - 以下窗口检查需手动运行。先 `pnpm run build`，Electron 用 DSH 自带的 `~/.dsh/electron/Electron.app/Contents/MacOS/Electron`。
   - `tests/manual/room-canvas.cjs`：用 Electron 直接运行，隔离的 Chromium 合成回归，不连正在运行的 Room。
   - `tests/manual/companion-settings-window.cjs`：用 Electron 直接运行，需要已安装的 DSH（`DSH_APP` 改安装路径），设置页处理器用临时 Repo。
@@ -164,7 +164,7 @@ pnpm run check:context-payload -- /absolute/events.jsonl.zstd --day YYYY-MM-DD -
 1. 在 Room 打开点击移动，点空地并等她到达。完全退出 DSH，再启动并打开同一 Room，确认她仍在该落点。
 2. 安排一条先移动、再做另一件事的生活计划。观察她实际走到指定地点后再开始下一件事，确认后继动作只做一次。
 3. 用系统选屏器选合成画面 A。查看 3D 电视上有持续变化的画面，点击「一起看」后确认观看面板里的画面一致。点击停止，确认电视、控制条和面板一起关闭。
-4. 用系统选屏器选合成画面 B，确认能看到另一份画面。隐藏 Room 后再显示，确认投屏已停止，并且需要重新选屏才能继续看。
+4. 用系统选屏器选合成画面 B，确认能看到另一份画面。隐藏 Room 后再显示，确认投屏已停止。重新打开系统选屏器选中画面 B，确认 3D 电视恢复播放。
 
 <a id="measure-cost"></a>
 

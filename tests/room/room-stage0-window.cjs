@@ -3,7 +3,7 @@
 const {app, BrowserWindow, ipcMain, nativeImage, protocol, session} = require('electron');
 const assert = require('node:assert/strict');
 const {mock} = require('node:test');
-const {mkdtempSync, mkdirSync, rmSync, writeFileSync} = require('node:fs');
+const {closeSync, mkdtempSync, mkdirSync, openSync, rmSync, writeFileSync} = require('node:fs');
 const {tmpdir} = require('node:os');
 const {join, resolve} = require('node:path');
 const {performance} = require('node:perf_hooks');
@@ -53,10 +53,7 @@ const browserFixture = `(() => {
   if (FIXED_TIME !== null) Date.now = () => FIXED_TIME + offset;
   // Screenshot poses may read the monotonic clock even with a fixed animation step.
   if (new URLSearchParams(location.search).get('shot') === '1') performance.now = () => ${shotMonotonicMs};
-  if (!navigator.mediaDevices) {
-    api.sourceUnavailable = 'no mediaDevices in this Electron window';
-    return;
-  }
+  if (!navigator.mediaDevices) return;
   // Only return streams of the patterns made here. Never ask for a real screen.
   navigator.mediaDevices.getDisplayMedia = async () => {
     selections++;
@@ -84,7 +81,7 @@ const browserFixture = `(() => {
       addEventListener('pagehide', () => { clearInterval(timer); track.stop(); }, {once:true});
       return stream;
     } catch (error) {
-      api.sourceUnavailable = String(error.message);
+      api.sourceError = String(error.message);
       throw error;
     }
   };
@@ -175,7 +172,10 @@ async function createRoomWindow({now = null, width = viewport.width, height = vi
 
   const cleanup = [];
   const pending = new Map();
+  const rendererGone = Promise.withResolvers();
+  rendererGone.promise.catch(() => {});
   let win, isolated, hold, fixture, visibilityRevision = 0;
+  let rendererFailure;
   const visibility = () => ({visible:!!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized(),
     revision:visibilityRevision});
   const close = async () => {
@@ -198,10 +198,7 @@ async function createRoomWindow({now = null, width = viewport.width, height = vi
       import('../behavior-list/fixture.mjs'), import('../../dist/src/room/assets.js')
     ]);
     fixture = await mount({after: fn => cleanup.push(fn), mock: now === null ? {timers:{enable(){}}} : mock}, {
-      ...(now === null ? {} : {now:new Date(now).toISOString()}), policy:true, room:true, life:false, economy:false,
-      configure(services) {
-        services.set('attachments', {admitPromptContent: async content => structuredClone(content)});
-      }
+      ...(now === null ? {} : {now:new Date(now).toISOString()}), policy:true, room:true, life:false, economy:false
     });
     if (now !== null) cleanup.unshift(() => mock.timers.reset());
     await app.whenReady();
@@ -244,7 +241,11 @@ async function createRoomWindow({now = null, width = viewport.width, height = vi
     win.webContents.on('console-message', (_event,details,message) => {
       if (details.level === 'error' || details === 3) recordError(details.message ?? message);
     });
-    win.webContents.on('render-process-gone', (_event,details) => recordError('Room 渲染进程退出 '+details.reason));
+    win.webContents.once('render-process-gone', (_event,details) => {
+      rendererFailure = Error(`Room 渲染进程退出：${details.reason}（${details.exitCode}）`);
+      recordError(rendererFailure.message);
+      rendererGone.reject(rendererFailure);
+    });
     const publishVisibility = () => {
       visibilityRevision++;
       win.webContents.send('chatpet-room:visibility',visibility());
@@ -271,7 +272,7 @@ async function createRoomWindow({now = null, width = viewport.width, height = vi
           tv:{casting:view?.tvCasting,barHidden:element('tvBar')?.hidden,
             overlay:element('tvOverlay')?.getAttribute('aria-hidden'),
             videoReady:element('tvOverlayVideo')?.readyState, selections:probe?.selectionCount(),
-            tracks:probe?.tracks(), sourceUnavailable:probe?.sourceUnavailable}};
+            tracks:probe?.tracks(), sourceError:probe?.sourceError}};
       })()`).catch(error => ({error:error.message})), delay(750,{error:'读取页面状态超时'},{ref:false})]),
       recentErrors:errors.slice()});
     const waitFor = (label, read, timeout) => until(label,read,timeout,diagnose);
@@ -307,6 +308,8 @@ async function createRoomWindow({now = null, width = viewport.width, height = vi
     const notify = behavior => win.webContents.send('chatpet-room:changed',{...behavior,workspaceId:'world',reason:'world'});
     return {
       win,run,debug,fixture,actions,close,notify,createdAt,until:waitFor,
+      rendererGone:rendererGone.promise,
+      get rendererFailure() { return rendererFailure; },
       drawCount: () => run('window.__roomFixture.draws'),
       async syncWindowVisibility(visible) {
         const state = visible ? '显示' : '隐藏';
@@ -426,19 +429,26 @@ async function movement(room) {
 
   await room.fixture.restart();
   await room.load();
+  await room.until('重建后的 Room 已绘制',room.drawCount);
   assert.deepEqual((await room.debug()).statePos,arrived.her.pos,'重建 Room 后点击落点保留');
-  const start = (await room.debug()).charScreen;
+  // Grab at floor level so the drag does not inherit an offset from the sprite's body.
+  const start = await floorScreen(room,...arrived.her.pos);
   await pointer(room,'pointerdown',start);
   await room.until('长按拾起角色',() => room.run("document.getElementById('scene').classList.contains('grabbing')"));
-  const landing = await floorScreen(room,5.0,3.6);
+  const goal = [5.0,3.6];
+  const landing = await floorScreen(room,...goal);
   await pointer(room,'pointermove',landing);
   await pointer(room,'pointerup',landing);
   const place = await room.until('拖拽落点写回',() => room.actions.find(row => row.input.action === 'place'));
   assert.ok(place.result.changed && place.input.free);
   assert.ok(distance(place.result.home.her.pos,arrived.her.pos)>.7,'角色确实放到了另一处');
   assert.equal(place.result.home.her.spot,'free');
+  assert.ok(distance(place.result.home.her.pos,goal)<.2,'拖放写回坐标在指针目标附近');
   await room.load();
-  assert.deepEqual((await room.debug()).statePos,place.result.home.her.pos,'重载后拖拽落点保留');
+  await room.until('重载后的 Room 已绘制',room.drawCount);
+  const reloaded = await room.debug();
+  assert.deepEqual(reloaded.statePos,place.result.home.her.pos,'重载后拖拽落点保留');
+  assert.ok(reloaded.displayPos && distance(reloaded.displayPos,reloaded.statePos)<.02,'重载后实际绘制在写回的拖放落点');
 }
 
 async function sampleFrame(room) {
@@ -459,11 +469,16 @@ function centerBitmap(image,width,height) {
 async function television(room) {
   await room.load();
   await room.until('Room 已绘制初始快照',room.drawCount);
+  const capabilities = await room.run(`({secure:isSecureContext, mediaDevices:!!navigator.mediaDevices,
+    canvasCapture:typeof HTMLCanvasElement.prototype.captureStream === 'function'})`);
+  if (Object.values(capabilities).some(supported => !supported)) {
+    return '未适用（Electron 缺少合成画面所需的能力：'+JSON.stringify(capabilities)+'）';
+  }
   const cast = async source => {
     await room.run(`window.__roomFixture.select(${JSON.stringify(source)})`);
     await click(room,'tvChip');
-    return room.until('选择合成画面 '+source, () => room.run(`window.__roomFixture.sourceUnavailable ||
-      (!document.getElementById('tvBar').hidden && window.__homeDebug().tvCasting)`));
+    return room.until('选择合成画面 '+source, () => room.run(
+      `!document.getElementById('tvBar').hidden && window.__homeDebug().tvCasting`));
   };
   const off = async count => {
     await room.until('投屏和面板关闭', () => room.run(`!window.__homeDebug().tvCasting &&
@@ -476,12 +491,17 @@ async function television(room) {
   };
   const isA = ([r,g,b]) => b+35 < Math.max(r,g) && Math.min(r,g)+35 < Math.max(r,g);
   const isB = ([r,g,b]) => b > r+45 || Math.min(r,g) > b+50;
+  const seeB = async label => {
+    const colors = new Set();
+    await room.until(label,async () => {
+      const pixel = await center();
+      if (isB(pixel)) colors.add(pixel[2] > pixel[0] ? 'blue' : 'yellow');
+      return colors.size === 2;
+    });
+  };
   await fixedView(room,[6.3,1.2,2.1],[6.3,1.2,.3]);
-  const above = await cast('A');
-  if (typeof above === 'string') {
-    return '未适用（合成画面源不可用：'+above+'）';
-  }
-  const first = await room.until('画面 A 映射到 3D 电视',async () => {
+  await cast('A');
+  await room.until('画面 A 映射到 3D 电视',async () => {
     const pixel = await center();
     return isA(pixel) && pixel;
   });
@@ -515,12 +535,11 @@ async function television(room) {
     const pixel = await center();
     return isA(pixel) && isA(playing) && (pixel[0]>pixel[1]) !== (playing[0]>playing[1]);
   });
-  assert.ok(isA(first));
-
   await click(room,'tvStopBtn');
   await off(1);
+  await room.until('停投后 3D 电视不再绘制画面 A',async () => !isA(await center()));
   assert.equal(await cast('B'),true);
-  await room.until('换屏后 3D 电视显示画面 B',async () => isB(await center()));
+  await seeB('换屏后 3D 电视绘制画面 B 的两种颜色');
   room.win.hide();
   let hiddenDraws;
   try {
@@ -536,6 +555,7 @@ async function television(room) {
   assert.equal(await room.run('window.__roomFixture.selectionCount()'),2);
   assert.equal(await cast('B'),true);
   assert.equal(await room.run('window.__roomFixture.selectionCount()'),3,'恢复播放必须重新选择');
+  await seeB('重选后 3D 电视恢复绘制画面 B 的两种颜色');
   await click(room,'tvStopBtn');
   await off(3);
 }
@@ -548,14 +568,31 @@ async function memoryBoard(room) {
   const board = async () => centerBitmap(await sampleFrame(room),360,280);
   const before = await board();
   assert.ok((await board()).equals(before),'未写留言时固定镜头下记忆板像素可重拍');
+  const leaveNote = async (text, count) => {
+    await room.action('talk',{text});
+    room.notify((await room.state()).behavior);
+    await room.until('窗口已显示合成留言',() => room.run(`(() => {
+      const notes = document.getElementById('visitorNotes').children;
+      return notes.length === ${count} && notes[notes.length-1].textContent === ${JSON.stringify(text)};
+    })()`));
+  };
   const note = '海边的蓝色灯塔';
-  await room.action('talk',{text:note});
-  room.notify((await room.state()).behavior);
-  await room.until('窗口已显示合成留言',
-    () => room.run(`document.getElementById('visitorNotes').textContent.includes(${JSON.stringify(note)})`));
+  await leaveNote(note,1);
   const after = await board();
   assert.ok(!after.equals(before),'固定镜头下的 3D 记忆板随留言改变');
   assert.ok((await board()).equals(after),'同一条留言的 3D 记忆板可以重拍');
+
+  // world.js maps the 512×384 texture to a 0.8×0.6 plane. Center on the second
+  // card's first line (344,76), so the crop stays inside the opaque paper.
+  const cardY = 1.45 + (192-76)/640;
+  const cardZ = 3.85 + (256-344)/640;
+  await fixedView(room,[10.31,cardY,cardZ],[8.41,cardY,cardZ],[8.39,cardY,cardZ]);
+  const cardText = async () => centerBitmap(await sampleFrame(room),110,36);
+  await leaveNote(note,2);
+  const originalText = await cardText();
+  assert.ok((await cardText()).equals(originalText),'同一张卡片的文字区域可以重拍');
+  await leaveNote('山顶的红色风车',3);
+  assert.ok(!(await cardText()).equals(originalText),'保持两张卡片时，第二张卡片的绘制文字随等长留言改变');
 }
 
 function pixelDifference(before,after,width) {
@@ -579,7 +616,6 @@ function pixelDifference(before,after,width) {
 
 async function spriteAppearance(room) {
   const output = process.env.ROOM_STAGE0_SCREENSHOT_DIR;
-  if (output) mkdirSync(output,{recursive:true});
   const position = [6.0,2.4];
   room.advance(clockStart);
   const placed = await room.action('place',{pos:position,free:true});
@@ -587,14 +623,13 @@ async function spriteAppearance(room) {
   const {width,height} = viewport;
   console.log('外观截图环境',JSON.stringify({electron:process.versions.electron,width,height,quality:shotQuality,output}));
   const shots = [];
-  for (const run of [1,2]) {
+  for (let run = 0; run < 2; run++) {
     await room.load({query:{shot:'1',shotView:'overview',focus:'1',hud:'0',q:shotQuality,char:'webm'}});
     const {data,inputs} = await room.until('Room 立绘出图完成',
       () => room.run("document.title === 'HOME_READY' && window.__roomFixture.shot"));
     const image = nativeImage.createFromDataURL(data);
     assert.ok(!image.isEmpty(),'截图包含场景');
-    if (output) writeFileSync(join(output,`webm-${run}.png`),image.toPNG());
-    shots.push({inputs,size:image.getSize(),bitmap:image.toBitmap()});
+    shots.push({image,inputs,size:image.getSize(),bitmap:image.toBitmap()});
   }
   const [first,second] = shots;
   assert.deepEqual(second.size,first.size,'两张立绘截图尺寸一致');
@@ -617,6 +652,22 @@ async function spriteAppearance(room) {
   }
   assert.deepEqual(second.inputs,first.inputs,'两次立绘截图的渲染输入一致');
   assert.ok(pixelsMatch,'同版本固定镜头的两张立绘截图不一致，外观对比不可测');
+  if (output) {
+    mkdirSync(output,{recursive:true});
+    const created = [];
+    try {
+      for (const [i,{image}] of shots.entries()) {
+        const path = join(output,`webm-${i+1}.png`);
+        const fd = openSync(path,'wx');
+        created.push(path);
+        try { writeFileSync(fd,image.toPNG()); }
+        finally { closeSync(fd); }
+      }
+    } catch (error) {
+      for (const path of created) rmSync(path,{force:true});
+      throw error;
+    }
+  }
 }
 
 async function main() {
@@ -635,10 +686,14 @@ async function main() {
     for (const [label, check] of scenarios) {
       if (!selected.has(label)) continue;
       try {
-        console.log(label,await check(room) ?? '通过');
+        if (room.rendererFailure) throw room.rendererFailure;
+        const result = await Promise.race([room.rendererGone,check(room)]);
+        if (room.rendererFailure) throw room.rendererFailure;
+        console.log(label,result ?? '通过');
       } catch (error) {
         failures.push(error);
         console.error(label,error.stack);
+        if (room.rendererFailure) break;
       }
     }
   } finally { await room.close(); }
@@ -646,6 +701,8 @@ async function main() {
 }
 
 if (require.main === module || (process.argv[1] && resolve(process.argv[1]) === __filename)) {
+  // Closing the test window must leave time for main() to report its result.
+  app.on('window-all-closed', () => {});
   main().then(() => app.exit(0), error => {
     console.error(error.stack);
     app.exit(1);
