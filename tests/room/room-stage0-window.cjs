@@ -12,6 +12,10 @@ const {setTimeout: delay} = require('node:timers/promises');
 const scheme = 'room-stage0';
 const origin = scheme + '://fixture';
 const clockStart = Date.parse('2026-11-15T12:00:00+07:00');
+const shotMonotonicMs = 1000;
+const shotFacing = 0;
+const viewport = {width:1280,height:900};
+const shotQuality = 'balanced';
 
 async function until(label, read, timeout = 10000, diagnose) {
   const deadline = performance.now() + timeout;
@@ -47,6 +51,8 @@ const browserFixture = `(() => {
     tracks: () => sources.map(track => track.readyState)
   };
   if (FIXED_TIME !== null) Date.now = () => FIXED_TIME + offset;
+  // Screenshot poses may read the monotonic clock even with a fixed animation step.
+  if (new URLSearchParams(location.search).get('shot') === '1') performance.now = () => ${shotMonotonicMs};
   if (!navigator.mediaDevices) {
     api.sourceUnavailable = 'no mediaDevices in this Electron window';
     return;
@@ -106,14 +112,60 @@ renderer.render = (scene,camera) => {
   probe.firstDrawAt ??= performance.timeOrigin + start;
   probe.draws++;
   probe.onDraw?.({at:start,elapsed:performance.now()-start,position:camera.position.toArray()});
-  if (probe.sampleFrame || location.search.includes('shot=1')) {
+  if (probe.sampleFrame) {
     probe.sampleFrame = false;
     probe.frame = renderer.domElement.toDataURL('image/png');
   }
+  if (SHOT && probe.draws === 2) {
+    // The second Room shot draw precedes HOME_READY. Read the WebGL canvas
+    // in this draw call, while its drawing buffer still holds this frame.
+    const gl = renderer.getContext();
+    const layer = actor.layers[actor.active];
+    const poster = !layer.material.map?.isVideoTexture && layer.material.map?.image;
+    const spriteReady = actor.group.visible && layer.mesh.visible && layer.material.opacity === 1
+      && layer.video.paused && poster?.complete && poster.naturalWidth > 0;
+    probe.shot = {
+      data: renderer.domElement.toDataURL('image/png'),
+      inputs: {
+        viewport: [innerWidth,innerHeight,gl.drawingBufferWidth,gl.drawingBufferHeight,devicePixelRatio,renderer.getPixelRatio()],
+        tier, contextLost: gl.isContextLost(),
+        clock: [state?.now,Date.now(),performance.now()],
+        environment: [state?.hour,state?.env?.lamp,state?.her?.asleep,state?.her?.kind],
+        position: state?.her?.pos, facing: state?.her?.facing,
+        camera: [view.matrixWorld.toArray(),view.projectionMatrix.toArray()],
+        appearance: spriteReady ? 'webm' : null, poster: poster?.src ?? null, clip: actor.current,
+        sprite: {visible:layer.mesh.visible,opacity:layer.material.opacity,
+          paused:layer.video.paused,seeking:layer.video.seeking,time:layer.video.currentTime,ready:layer.video.readyState},
+        pose: actor.group.matrixWorld.toArray(), phase: actor._time
+      }
+    };
+  }
 };`;
 
+function instrumentRoom(source) {
+  const replace = (before,after) => {
+    assert.equal(source.split(before).length,2,'找不到唯一的 Room 测试注入点：'+before);
+    source = source.replace(before,() => after);
+  };
+  const renderSetup = '\nrenderer.setSize(innerWidth, innerHeight, false);';
+  replace(renderSetup,renderSetup + observeDraw);
+  // Placing the actor preserves her previous heading, which the shot camera follows.
+  const applyState = 'function applyState(next) {';
+  replace(applyState,applyState + `
+  if (SHOT && next?.her) next = {...next, her:{...next.her, facing:${shotFacing}}};`);
+  // The shot boot prepares its own sprite and pose. Keep live clip loading
+  // from changing the active layer and fading the shot poster asynchronously.
+  replace('function syncCharacter() {','function syncCharacter() {\n  if (SHOT) return;');
+  const prepareSprite = 'if (!ok) await actor.prepareShot(n, 2.4);\n      actor.setVisible(true);';
+  replace(prepareSprite,prepareSprite + `
+      const layer = actor.layers[actor.active];
+      layer.fade = 1;
+      layer.setTarget(1);`);
+  return source;
+}
+
 // Call before Electron is ready. The default clock runs in real time for C.
-async function createRoomWindow({now = null, width = 1280, height = 900} = {}) {
+async function createRoomWindow({now = null, width = viewport.width, height = viewport.height} = {}) {
   const temporary = mkdtempSync(join(tmpdir(),'room-stage0-window-'));
   app.setPath('userData', temporary);
   app.setPath('sessionData', temporary);
@@ -170,17 +222,14 @@ async function createRoomWindow({now = null, width = 1280, height = 900} = {}) {
           {headers:{'content-type':'text/html; charset=utf-8'}});
       }
       if (path === '/chatpet-room/app.js') {
-        const source = await response.text();
-        const renderSetup = '\nrenderer.setSize(innerWidth, innerHeight, false);';
-        assert.equal(source.split(renderSetup).length,2,'找不到唯一的 Room 绘制观察点');
-        return new Response(source.replace(renderSetup,renderSetup + observeDraw),
+        return new Response(instrumentRoom(await response.text()),
           {headers:{'content-type':'text/javascript; charset=utf-8'}});
       }
       return response;
     });
 
     const createdAt = performance.timeOrigin + performance.now();
-    win = new BrowserWindow({width,height,useContentSize:true,show:false,webPreferences:{
+    win = new BrowserWindow({width,height,useContentSize:true,enableLargerThanScreen:true,show:false,webPreferences:{
       session:isolated,preload,sandbox:true,contextIsolation:true,nodeIntegration:false,
       backgroundThrottling:false,spellcheck:false
     }});
@@ -509,22 +558,65 @@ async function memoryBoard(room) {
   assert.ok((await board()).equals(after),'同一条留言的 3D 记忆板可以重拍');
 }
 
+function pixelDifference(before,after,width) {
+  let pixels = 0, maxChannelDelta = 0;
+  let minX = width, minY = before.length / 4 / width, maxX = -1, maxY = -1;
+  for (let byte = 0; byte < before.length; byte += 4) {
+    const delta = Math.max(
+      Math.abs(before[byte]-after[byte]), Math.abs(before[byte+1]-after[byte+1]),
+      Math.abs(before[byte+2]-after[byte+2]), Math.abs(before[byte+3]-after[byte+3]));
+    if (!delta) continue;
+    const x = (byte/4) % width;
+    const y = Math.floor(byte/4/width);
+    pixels++;
+    maxChannelDelta = Math.max(maxChannelDelta,delta);
+    minX = Math.min(minX,x); minY = Math.min(minY,y);
+    maxX = Math.max(maxX,x); maxY = Math.max(maxY,y);
+  }
+  return {pixels,ratio:pixels/(before.length/4),maxChannelDelta,
+    bounds:pixels ? {x:minX,y:minY,width:maxX-minX+1,height:maxY-minY+1} : null};
+}
+
 async function spriteAppearance(room) {
   const output = process.env.ROOM_STAGE0_SCREENSHOT_DIR;
   if (output) mkdirSync(output,{recursive:true});
-  const placed = await room.action('place',{pos:[6.0,2.4],free:true});
+  const position = [6.0,2.4];
+  room.advance(clockStart);
+  const placed = await room.action('place',{pos:position,free:true});
   assert.ok(placed.changed);
-  const images = [];
+  const {width,height} = viewport;
+  console.log('外观截图环境',JSON.stringify({electron:process.versions.electron,width,height,quality:shotQuality,output}));
+  const shots = [];
   for (const run of [1,2]) {
-    await room.load({query:{shot:'1',shotView:'overview',focus:'1',hud:'0',char:'webm'}});
-    assert.equal((await room.debug()).actorVisible,true,'截图使用立绘角色');
-    const data = await room.run('window.__roomFixture.frame');
+    await room.load({query:{shot:'1',shotView:'overview',focus:'1',hud:'0',q:shotQuality,char:'webm'}});
+    const {data,inputs} = await room.until('Room 立绘出图完成',
+      () => room.run("document.title === 'HOME_READY' && window.__roomFixture.shot"));
     const image = nativeImage.createFromDataURL(data);
     assert.ok(!image.isEmpty(),'截图包含场景');
     if (output) writeFileSync(join(output,`webm-${run}.png`),image.toPNG());
-    images.push(image.toBitmap());
+    shots.push({inputs,size:image.getSize(),bitmap:image.toBitmap()});
   }
-  assert.ok(images[1].equals(images[0]),'同版本固定镜头的两张立绘截图一致');
+  const [first,second] = shots;
+  assert.deepEqual(second.size,first.size,'两张立绘截图尺寸一致');
+  const pixelsMatch = first.bitmap.equals(second.bitmap);
+  if (!pixelsMatch) {
+    console.error('截图差异 webm',JSON.stringify(pixelDifference(first.bitmap,second.bitmap,first.size.width)));
+  }
+  for (const {inputs,size} of shots) {
+    const [cssWidth,cssHeight,bufferWidth,bufferHeight,,pixelRatio] = inputs.viewport;
+    assert.deepEqual([cssWidth,cssHeight],[width,height],'截图 CSS 视口尺寸固定');
+    const expectedSize = {width:Math.round(width*pixelRatio),height:Math.round(height*pixelRatio)};
+    assert.deepEqual(size,expectedSize,'截图 PNG 尺寸等于视口乘以实际像素比');
+    assert.deepEqual([bufferWidth,bufferHeight],[expectedSize.width,expectedSize.height],'绘图缓冲尺寸与截图一致');
+    assert.equal(inputs.tier,shotQuality,'截图画质固定');
+    assert.deepEqual(inputs.clock,[clockStart,clockStart,shotMonotonicMs],'截图合成时钟固定');
+    assert.deepEqual(inputs.position,position,'截图使用指定落点');
+    assert.equal(inputs.facing,shotFacing,'截图镜头使用指定朝向');
+    assert.equal(inputs.contextLost,false,'WebGL 上下文可用');
+    assert.equal(inputs.appearance,'webm','截图使用立绘角色：'+JSON.stringify(inputs));
+  }
+  assert.deepEqual(second.inputs,first.inputs,'两次立绘截图的渲染输入一致');
+  assert.ok(pixelsMatch,'同版本固定镜头的两张立绘截图不一致，外观对比不可测');
 }
 
 async function main() {
