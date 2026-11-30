@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {existsSync} from 'node:fs';
+import {join} from 'node:path';
 import {until} from '../../measure/lib/confinement.mjs';
 import {rawLog, talk} from './c4-sessions.mjs';
 
@@ -270,7 +272,11 @@ async function changeReadySpan(p,entry) {
 export async function runMaterialRoundtrip(phase,p,state) {
   if (phase==='baseline') {
     state.supportsFace = p.presets.includes(face);
-    return {supportsFace:state.supportsFace};
+    const sourcesModule = 'dist/src/core/companion-sources.js';
+    state.baselineChecksCheckpointWithdrawal = state.supportsFace
+      && existsSync(join(p.profile,'node_modules/her-world',sourcesModule))
+      && typeof (await p.fromInstalled(sourcesModule)).withdrawCompactionCheckpoints === 'function';
+    return {supportsFace:state.supportsFace, checksCheckpointWithdrawal:state.baselineChecksCheckpointWithdrawal};
   }
   if (phase==='candidate') {
     await seedMaterials(p,state);
@@ -284,15 +290,14 @@ export async function runMaterialRoundtrip(phase,p,state) {
     }
     await materialContinuation(p,phase,'landed',rows.landed,true);
     await materialContinuation(p,phase,'removed',rows.removed,false);
-    if (phase==='downgrade') {
-      await withdrawFact(p,rows['withdraw-in-old']);
-      await materialContinuation(p,phase,'withdraw-in-old',rows['withdraw-in-old'],true);
-      await changeReadySpan(p,rows.changed);
-    } else {
-      await materialContinuation(p,phase,'withdraw-in-old',rows['withdraw-in-old'],false);
-      await materialContinuation(p,phase,'unchanged',rows.unchanged,true);
-    }
-    return {supportsFace:true, withdrawnInOldStillVisible:phase==='downgrade'};
+    const downgrading = phase==='downgrade';
+    if (downgrading) await withdrawFact(p,rows['withdraw-in-old']);
+    // 再降级前，候选版已在 settle 阶段撤下检查点。
+    const withdrawnInOldStillVisible = downgrading && !state.baselineChecksCheckpointWithdrawal;
+    await materialContinuation(p,phase,'withdraw-in-old',rows['withdraw-in-old'],withdrawnInOldStillVisible);
+    if (downgrading) await changeReadySpan(p,rows.changed);
+    else await materialContinuation(p,phase,'unchanged',rows.unchanged,true);
+    return {supportsFace:true, withdrawnInOldStillVisible};
   }
   await materialContinuation(p,phase,'landed',rows.landed,true);
   for (const key of ['removed','withdraw-in-old']) {
