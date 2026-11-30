@@ -77,14 +77,17 @@ export async function joinAfterRestart(p, checkpoint, oldId, originalSettings) {
   const pending = store.get('memory-batch', session);
   assert.ok(pending?.turns && !pending.summary, 'EXPECTED_LOG_ONLY_CHECKPOINT');
   const held = workspace.companionConfiguration();
-  await saveThreshold(p, 'settle', {...held, memorySummaryTurns:1, memorySummaryMinimumMinutes:0});
+  // 阈值取当前待整理轮数：接上旧检查点后只扣它覆盖的轮数（0.10.2 起），
+  // 剩下的轮数低于阈值，后台不会紧接着去压一段过短的尾巴。
+  await saveThreshold(p, 'settle', {...held, memorySummaryTurns:pending.turns, memorySummaryMinimumMinutes:0});
   try {
     await until(() => {
       const row = store.get('memory-batch', session);
       assert.ok(!row?.error, row?.error);
-      if (!row?.lastSummary || row.turns) return false;
+      if (!row?.lastSummary) return false;
       assert.equal(row.lastSummary.seq, seq, 'BACKGROUND_USED_ANOTHER_CHECKPOINT');
       assert.equal(row.lastSummary.state, 'joined', row.lastSummary.reason);
+      assert.ok(row.turns >= 0 && row.turns < pending.turns, 'JOIN_DID_NOT_DEDUCT_COVERED_TURNS');
       return true;
     }, 'BACKGROUND_SUMMARY_MISSING');
   } finally {
