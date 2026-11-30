@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import fs, { copyFileSync, existsSync, mkdirSync, readdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import fs, { copyFileSync, existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { mock } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -33,7 +33,7 @@ export const roomExpectations = Object.freeze({
   corrupt: '保留坏档原件，拒绝放行',
 });
 
-// 整个样本只有一个时钟。挂载夹具的定时回调由测试时钟持有，演练用公开入口推进。
+// Room 阶段共用一个测试时钟。挂载夹具的定时回调由它持有，演练用公开入口推进。
 export async function withRoomRuntime(fixture, clock, work, { legacyGarden = false, plan = false } = {}) {
   const cleanups = [];
   const t = {
@@ -99,10 +99,10 @@ async function preparePlan(state, fixture, runtime, setTime) {
   if (unknown) {
     // 只在合成 Body 检查点制造一次真实写入故障，Plan 的等待记录由公开命令写入。
     const rename = fs.renameSync;
-    let failed = false;
+    let temporaryHome;
     const fault = mock.method(fs, 'renameSync', (from, to) => {
-      if (to === fixture.homeFile && !failed) {
-        failed = true;
+      if (to === fixture.homeFile && !temporaryHome) {
+        temporaryHome = from;
         throw Error('SYNTHETIC_BODY_COMMIT_817');
       }
       return rename(from, to);
@@ -112,15 +112,18 @@ async function preparePlan(state, fixture, runtime, setTime) {
       assert.equal(result.ok, false);
       assert.equal(result.error.code, 'OUTCOME_UNKNOWN');
       assert.equal(result.error.operationId, operationId);
-      assert.ok(failed);
-    } finally { fault.mock.restore(); }
+      assert.ok(temporaryHome);
+    } finally {
+      fault.mock.restore();
+      if (temporaryHome) rmSync(temporaryHome, { force: true });
+    }
   } else {
     await executeStep(runtime, requestId);
   }
   const plan = await readPlan(runtime);
   assert.equal(plan.operationId, operationId);
   assert.equal(plan.cursor, 0);
-  const baseline = { operationId, planId: plan.id, feeds, step: steps[0] };
+  const baseline = { operationId, planId: plan.id, feeds, steps: plan.steps };
   if (state === 'plan-paused') {
     const until = Date.parse(plan.execution.until);
     await life.controlPlan(id, plan.revision, 'pause', 'SYNTHETIC_ROOM_PAUSE_817');
@@ -130,7 +133,9 @@ async function preparePlan(state, fixture, runtime, setTime) {
   if (admission) {
     assert.equal(plan.admissionWait?.operationId, operationId);
     assert.equal(await body.inspectPlanned(id, operationId), undefined);
-    return { ...baseline, until: read(fixture.homeFile).reactionUntil };
+    const { kind, activity, action } = feed;
+    return { ...baseline, input: { operationId, kind, activity, action },
+      admissionRequestId: plan.admissionWait.requestId, until: read(fixture.homeFile).reactionUntil };
   }
   if (unknown) {
     assert.equal(plan.status, 'waiting');
@@ -144,9 +149,13 @@ async function preparePlan(state, fixture, runtime, setTime) {
   setTime(Math.floor(arriveAt) - 1);
   assert.equal((await body.inspectPlanned(id, operationId)).status, 'running');
   setTime(arriveAt + 1);
-  assert.equal((await body.inspectPlanned(id, operationId)).status, 'completed');
+  const arrival = await body.inspectPlanned(id, operationId);
+  assert.equal(arrival.status, 'completed');
   assert.equal((await readPlan(runtime)).cursor, 0);
-  return { ...baseline, arriveAt, nextStep: steps[1] };
+  const { input } = read(fixture.homeFile).plannedExecutions[operationId];
+  const { id: nextStepId, kind, activity, action } = steps[1];
+  const nextInput = { operationId: `life:${plan.id}:${nextStepId}`, kind, activity, action };
+  return { ...baseline, arriveAt, arrival, input, nextInput };
 }
 
 async function prepareBody(state, fixture, runtime, setTime) {
@@ -162,6 +171,8 @@ async function prepareBody(state, fixture, runtime, setTime) {
     const pending = (await body.garden(id, 'state')).garden.care.task;
     assert.equal(pending.requestId, input.requestId);
     assert.equal(pending.phase, 'working');
+    const jobId = pending.id;
+    assert.ok(jobId);
     const until = home().dwell.until;
     if (state === 'wallet-unadopted') {
       setTime(until + 1);
@@ -169,7 +180,7 @@ async function prepareBody(state, fixture, runtime, setTime) {
       assert.equal(result.garden.plots[0].tilled, true);
       assert.equal(result.garden.care.receipts.find(row => row.requestId === input.requestId).status, 'completed');
     }
-    return { input, until };
+    return { input, jobId, until };
   }
   if (state === 'ended-on-furniture') {
     const until = Date.now() + 45_000;
@@ -189,17 +200,20 @@ async function prepareBody(state, fixture, runtime, setTime) {
   const { fact } = await roomAction(runtime, fixture, request);
   const arriveAt = home().route.arriveAt;
   if (sleep) assert.equal(home().sleepPending, true);
-  if (state === 'sleeping' || state === 'dwelling') {
-    setTime(arriveAt + 1);
-    await body.snapshot(id);
+  const arrived = state === 'sleeping' || state === 'dwelling';
+  setTime(arrived ? arriveAt + 1 : (Date.now() + arriveAt) / 2);
+  const { home: view } = await body.snapshot(id);
+  const target = sleep ? { room: 'her_room', spot: 'bed' } : sofa;
+  const destination = view.layout.spots[target.room][target.spot].pos;
+  if (arrived) {
     assert.equal(home().route, null);
     assert.equal(home().asleep, sleep);
   } else {
-    setTime((Date.now() + arriveAt) / 2);
-    await body.snapshot(id);
     assert.equal(home().route.arriveAt, arriveAt);
+    assert.notDeepEqual(view.her.pos, destination);
   }
-  return { request, fact, arriveAt, until: home().dwell?.until, sleepStartedAt: home().sleepStartedAt };
+  return { request, fact, arriveAt, until: home().dwell?.until, sleepStartedAt: home().sleepStartedAt,
+    counts: view.env.counts, destination, ...(arrived ? {} : { midRoutePos: view.her.pos }) };
 }
 
 function emptyOutput(out) {
@@ -226,16 +240,10 @@ export async function generateSyntheticRoom(out, state) {
   out = emptyOutput(out);
   const legacy = ['legacy-body', 'both-body-files', 'wallet-unadopted'].includes(state);
   const offline = legacy || state === 'corrupt';
-  let base;
-  if (offline) base = await offlineBase(out);
-  else {
-    mock.timers.enable({ apis: ['Date'], now: epoch });
-    try { base = await generateSynthetic(out); }
-    finally { mock.timers.reset(); }
-  }
+  const base = offline ? await offlineBase(out) : await generateSynthetic(out);
   const currentHome = join(base.data, 'behavior/home.json');
   const legacyHome = join(base.data, 'life/home.json');
-  const fixture = { ...base, homeFile: currentHome, at: epoch, state, expected: roomExpectations[state] };
+  const fixture = { ...base, homeFile: currentHome, at: offline ? epoch : Date.now(), state, expected: roomExpectations[state] };
   if (state === 'corrupt') {
     mkdirSync(dirname(currentHome), { recursive: true });
     writeFileSync(currentHome, '{"SYNTHETIC_ROOM_BROKEN_817":');

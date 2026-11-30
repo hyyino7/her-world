@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -12,22 +12,31 @@ import { createOfflineBackup, restoreOfflineBackup } from '../../scripts/lib/off
 import { planFor, read } from '../migrate/helpers.mjs';
 import { runRoomMigration } from './harness.mjs';
 
+const requiredStates = [
+  'walking', 'dwelling', 'sleeping', 'going-to-bed', 'plan-paused', 'pending-admission',
+  'pending-receipt', 'outcome-unknown', 'garden-pending', 'ended-on-furniture', 'wallet-adopted',
+  'wallet-unadopted', 'legacy-body', 'both-body-files', 'corrupt',
+];
+
 function workspace(t) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'room-migration-drill-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
 }
 
+function factFields({ version, id, requestId, domain, type, occurredAt, actor, result, operationId }) {
+  return { version, id, requestId, domain, type, occurredAt, actor, result, operationId };
+}
+
 async function assertFact(runtime, fixture) {
   const { request, fact } = fixture.oracle;
   const { fact: replay } = await roomAction(runtime, fixture, request);
-  assert.deepEqual(
-    [replay.id, replay.requestId, replay.type, replay.occurredAt, replay.result.status],
-    [fact.id, request.requestId, fact.type, fact.occurredAt, 'completed'],
-  );
+  assert.equal(replay.requestId, request.requestId);
+  assert.equal(replay.result.status, 'completed');
+  assert.deepEqual(factFields(replay), factFields(fact));
   const facts = await runtime.body.readFacts(runtime.id, [fact.id]);
   assert.equal(facts.length, 1);
-  assert.equal(facts[0].requestId, request.requestId);
+  assert.deepEqual(factFields(facts[0]), factFields(fact));
   const home = read(fixture.homeFile);
   assert.equal(Object.values(home.interactionReceipts).filter(row => row.fact.requestId === request.requestId).length, 1);
   return home;
@@ -36,11 +45,12 @@ async function assertFact(runtime, fixture) {
 async function assertPlan(runtime, fixture, setTime) {
   const { body, id } = runtime;
   const { state, oracle } = fixture;
-  const { operationId, planId, feeds, until, nextStep } = oracle;
+  const { operationId, planId, feeds, until, input, nextInput } = oracle;
   const before = await readPlan(runtime);
   assert.equal(before.id, planId);
   assert.equal(before.operationId, operationId);
   assert.equal(before.cursor, 0);
+  assert.deepEqual(before.steps, oracle.steps);
   if (state === 'plan-paused') {
     setTime(until + 1);
     const paused = await readPlan(runtime);
@@ -66,44 +76,56 @@ async function assertPlan(runtime, fixture, setTime) {
 
   if (state === 'pending-admission') {
     assert.equal(before.admissionWait.operationId, operationId);
-    setTime(until + 1);
+    setTime(Math.ceil(until) - 1);
+    const deferred = value(await executeStep(runtime, 'room-drill-before-admission'));
+    assert.deepEqual([deferred.operationId, deferred.execution], [operationId, null]);
+    const waiting = await readPlan(runtime);
+    assert.deepEqual([waiting.id, waiting.operationId, waiting.cursor, waiting.status],
+      [planId, operationId, 0, 'active']);
+    assert.deepEqual([waiting.admissionWait.kind, waiting.admissionWait.operationId, waiting.admissionWait.requestId],
+      ['owner-activity', operationId, oracle.admissionRequestId]);
+    assert.equal(await body.inspectPlanned(id, operationId), undefined);
+    assert.equal((await body.snapshot(id)).home.env.counts.feed, feeds);
+    setTime(Math.ceil(until) + 1);
   } else {
     const arrival = await body.inspectPlanned(id, operationId);
     assert.deepEqual([arrival.operationId, arrival.status, arrival.completion], [operationId, 'completed', 'arrival']);
+    assert.deepEqual(arrival, oracle.arrival);
     const home = read(fixture.homeFile);
     assert.deepEqual([home.room, home.spot, home.route], ['living', 'sofa', null]);
   }
 
   value(await executeStep(runtime, 'room-drill-recover'));
-  if (nextStep) value(await executeStep(runtime, 'room-drill-next'));
+  if (nextInput) value(await executeStep(runtime, 'room-drill-next'));
   const after = await readPlan(runtime);
   assert.equal(after.id, planId);
-  assert.equal(after.cursor, nextStep ? 2 : 1);
+  assert.equal(after.cursor, nextInput ? 2 : 1);
   assert.equal(after.admissionWait, undefined);
   assert.equal(read(fixture.homeFile).counts.feed, feeds + 1);
-  for (const op of [operationId, ...(nextStep ? [`life:${planId}:${nextStep.id}`] : [])]) {
-    const recorded = read(fixture.homeFile).plannedExecutions[op];
-    const replay = await body.startPlanned(id, recorded.input);
-    assert.equal(replay.operationId, op);
+  for (const original of [input, ...(nextInput ? [nextInput] : [])]) {
+    const recorded = read(fixture.homeFile).plannedExecutions[original.operationId];
+    assert.deepEqual(recorded.input, original);
+    const replay = await body.startPlanned(id, original);
+    assert.equal(replay.operationId, original.operationId);
     assert.equal(replay.status, 'completed');
   }
   assert.equal(read(fixture.homeFile).counts.feed, feeds + 1);
 }
 
 async function assertGarden(runtime, fixture, setTime) {
-  const { input, until } = fixture.oracle;
+  const { input, jobId, until } = fixture.oracle;
   setTime(Math.max(Date.now(), Math.ceil(until) + 1));
   const check = ({ garden }) => {
     const receipts = garden.care.receipts.filter(row => row.requestId === input.requestId);
     assert.equal(receipts.length, 1);
+    assert.equal(receipts[0].jobId, jobId);
     assert.equal(receipts[0].status, 'completed');
     assert.equal(garden.care.task, null);
     assert.equal(garden.plots.find(plot => plot.id === input.plotId).tilled, true);
     assert.equal(garden.log.filter(row => row.text === receipts[0].message).length, 1);
-    return receipts[0].jobId;
   };
-  const job = check(await runtime.body.garden(runtime.id, 'state'));
-  assert.equal(check(await runtime.body.garden(runtime.id, 'control', input)), job);
+  check(await runtime.body.garden(runtime.id, 'state'));
+  check(await runtime.body.garden(runtime.id, 'control', input));
   if (fixture.state === 'wallet-unadopted') {
     assert.ok(existsSync(join(dirname(fixture.homeFile), 'garden.json')));
     const adoption = inspectEconomyAdoption(fixture.repo, {
@@ -132,6 +154,7 @@ async function settleFixture(t, fixture) {
       const facts = (await runtime.economy.pendingFacts(runtime.id)).filter(row => row.requestId === oracle.operationId);
       assert.deepEqual(facts.map(row => [row.id, row.type, row.operationId]),
         [[oracle.fact.id, 'item-gift', oracle.operationId]]);
+      assert.deepEqual(factFields(facts[0]), factFields(oracle.fact));
       return;
     }
     if (state === 'ended-on-furniture') {
@@ -152,14 +175,37 @@ async function settleFixture(t, fixture) {
       return;
     }
 
-    if (state === 'walking' || state === 'going-to-bed') {
+    const walking = state === 'walking' || state === 'going-to-bed';
+    const dwelling = state === 'dwelling';
+    if (walking) {
       const inFlight = read(fixture.homeFile);
       assert.equal(inFlight.route.arriveAt, oracle.arriveAt);
       if (state === 'going-to-bed') assert.equal(inFlight.sleepPending, true);
+      const { home: reopened } = await runtime.body.snapshot(runtime.id);
+      assert.equal(reopened.now, fixture.at);
+      assert.deepEqual(reopened.her.pos, oracle.midRoutePos);
     }
-    if (state === 'dwelling') assert.equal(read(fixture.homeFile).dwell.until, oracle.until);
-    setTime(Math.max(Date.now(), Math.ceil(oracle.until ?? oracle.arriveAt) + 1));
-    await runtime.body.snapshot(runtime.id);
+    if (dwelling) assert.equal(read(fixture.homeFile).dwell.until, oracle.until);
+    const deadline = dwelling ? oracle.until : oracle.arriveAt;
+    if (walking || dwelling) {
+      setTime(Math.ceil(deadline) - 1);
+      const { home: before } = await runtime.body.snapshot(runtime.id);
+      assert.ok(before.now < deadline);
+      assert.deepEqual(before.env.counts, oracle.counts);
+      if (walking) {
+        assert.equal(before.her.walking, true);
+        assert.ok(before.her.route.length > 0);
+        assert.equal(before.her.etaMs, oracle.arriveAt - before.now);
+        assert.equal(before.her.asleep, false);
+      } else {
+        assert.equal(before.her.busy, true);
+      }
+    }
+    setTime(Math.max(Date.now(), Math.ceil(deadline) + 1));
+    const { home: after } = await runtime.body.snapshot(runtime.id);
+    assert.deepEqual([after.her.walking, after.her.route, after.her.etaMs], [false, [], 0]);
+    assert.deepEqual(after.her.pos, oracle.destination);
+    if (dwelling) assert.equal(after.her.busy, false);
     const home = await assertFact(runtime, fixture);
     const asleep = state === 'sleeping' || state === 'going-to-bed';
     assert.deepEqual([home.room, home.spot, home.asleep, home.route],
@@ -172,7 +218,8 @@ async function settleFixture(t, fixture) {
 
 test('Room 合成存档通过迁移骨架后按原操作续行与重试', async t => {
   const root = workspace(t);
-  for (const state of Object.keys(roomExpectations)) {
+  assert.deepEqual(Object.keys(roomExpectations).sort(), [...requiredStates].sort());
+  for (const state of requiredStates) {
     await t.test(state, async () => {
       const fixture = await generateSyntheticRoom(join(root, state), state);
       const completionFile = join(fixture.out, 'migration-completion.json');
@@ -183,6 +230,9 @@ test('Room 合成存档通过迁移骨架后按原操作续行与重试', async 
         assert.equal(existsSync(completionFile), false);
         return;
       }
+      if (state === 'outcome-unknown') {
+        assert.equal(readdirSync(dirname(fixture.homeFile)).some(name => /^home\.json\..+\.tmp$/.test(name)), false);
+      }
       assert.equal(runRoomMigration({ ...fixture, completionFile }).released, true);
       await settleFixture(t, fixture);
     });
@@ -192,6 +242,9 @@ test('Room 合成存档通过迁移骨架后按原操作续行与重试', async 
 test('Room 离线恢复后读回备份时刻的原回执并只结算一次', async t => {
   const root = workspace(t);
   const fixture = await generateSyntheticRoom(join(root, 'fixture'), 'pending-receipt');
+  const { planId, operationId, feeds, nextInput } = fixture.oracle;
+  const backedUpArrival = read(fixture.homeFile).plannedExecutions[operationId];
+  assert.equal(backedUpArrival.status, 'completed');
   const plan = planFor(fixture);
   const backup = join(root, 'backup');
   // 此目录只有关闭后的合成服务。恢复器自己的绑定及停写检查照常执行。
@@ -201,7 +254,11 @@ test('Room 离线恢复后读回备份时刻的原回执并只结算一次', asy
   assert.equal(read(join(fixture.data, 'life/life.json')).currentPlan.cursor, 2);
   restoreOfflineBackup(plan, backup, join(root, 'before-restore'), options);
   const restored = read(join(fixture.data, 'life/life.json')).currentPlan;
-  assert.deepEqual([restored.id, restored.operationId, restored.cursor], [fixture.oracle.planId, fixture.oracle.operationId, 0]);
+  assert.deepEqual([restored.id, restored.operationId, restored.cursor], [planId, operationId, 0]);
+  const restoredBody = read(fixture.homeFile);
+  assert.deepEqual(restoredBody.plannedExecutions[operationId], backedUpArrival);
+  assert.equal(restoredBody.counts.feed, feeds);
+  assert.equal(Object.hasOwn(restoredBody.plannedExecutions, nextInput.operationId), false);
   await settleFixture(t, fixture);
 });
 // 双恢复互斥和恢复后的单次结算参见 ../migrate/concurrency.test.mjs 与 ../migrate/settlement.test.mjs。
