@@ -263,7 +263,7 @@ Room 直接使用 DSH 的工具与 `webServer`，窗口默认使用 DSH 自带�
 | Core 数据库：`native-memory-view / native-memory-action` | 第一层（只保留） | 无：旧版本写入，当前 `src/` 不读不写 | 原样保留，是否清理另议；登记后盘点不再报未知 kind |
 | Core 数据库：`companion-compaction-template` | 第一层·Core | 伙伴压缩引擎 | Core 知道哪次原生压缩使用了伙伴模板。每个会话、每次压缩事务保存模板版本和正文摘要值，供后台整理恢复时核对。新 kind，旧版本不读。 |
 | Core 数据库：`companion-compaction-sources` | 第一层·Core | 伙伴压缩引擎 | 按会话和压缩事务记录送去整理的来源版本，以持久日志的区间和正文摘要值核对。 |
-| Core 数据库：`companion-compaction-material` | 第一层·Memory | 后台整理 | 每个会话保留一份材料，写入协议见[伙伴压缩](#companion-compaction)。 |
+| Core 数据库：`companion-compaction-material` | 第一层·Memory | 后台整理 | **原位例外**，每个会话保留一份材料，随 Core 中的待整理轮数和检查点记忆绑定一并提交结清，写入协议见[伙伴压缩](#companion-compaction)。 |
 | Mnemosyne 记忆库 `data/memory/data/memory.db` 等 | 第一层·记忆 | Mnemosyne 服务、Pet 接口 | 不变 |
 | 情绪 `data/emotion/state.json`；近期账本 `.chatpet/data/memory/recent-interactions.sqlite`（`src/emotion/recent.ts:11-17,47-56`） | 第一层·情绪 | Emotion | Core 显式初始化当前情绪文件，Emotion 登记并写近期账本；近期账本在 Memory 目录，业务拥有者仍是 Emotion |
 | 共享 home 会话身份 | 第一层·Core | Core | 每个 `storageId` 对应一条 `companion-life-home`，保存 `{sessionId, arrivalPending?}`。升级时读取旧 `companion-home`，等原凭证结清，再由 `ensureCompanionHomeSession` 比较并写入新指针。旧指针留给降级后的版本。 |
