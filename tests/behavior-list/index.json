@@ -7,6 +7,170 @@
   },
   "entries": [
     {
+      "id": "SEQ-1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "重新绑定与重启继续发顺序号，拒绝的轮次不回收号",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-2",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "晚到的生活轮心情留在经历，不覆盖当面或发表情",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-3",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "Console 显式心情优先于更早准入的生活轮",
+      "l1Stage": "阶段 2",
+      "families": [],
+      "decision": "返工确认：Console 改心情只为心情守卫发号，最近主人生效号保持原值。"
+    },
+    {
+      "id": "SEQ-4",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "两个当面轮倒序完成时保留后准入的心情",
+      "l1Stage": "阶段 2",
+      "families": [],
+      "decision": "经拍板改变：情绪快测原先断言随后完成的回复留下心情，现按轮次准入顺序断言。"
+    },
+    {
+      "id": "SEQ-5",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "房间改动后旧计划判断被拒，原身体回执保留",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-6",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "生活重读计划后可在同一轮恢复原活动",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-7",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "当面设置的闹钟拦住较早生活轮的两种闹钟修改",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-8",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "聊天摸摸与库存投喂后按同一操作号种地且只结算一次",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-9",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "顺序号写入失败时保留对话并让无凭证的生活写入继续",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-10",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "生活轮改心情后仍可提交同轮计划",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-11",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "情绪工具保护同轮 footer，其他旧轮仍不能覆盖",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-12",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "Body 已生效后主人另有安排，计划照常替换",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-13",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "Body 已生效后主人另有安排，计划照常暂停",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-14",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "Body 已生效后主人另有安排，计划照常恢复",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-15",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "Body 已生效后主人另有安排，计划照常取消",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-16",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "Body 已交付片段或推进书签后主人另有安排，阅读照常结算",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-17",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "新请求直接去菜园撤掉延后，纯重放保持生效号",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-18",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "新请求直接去菜园打断原计划，纯重放保持生效号",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
       "id": "B01",
       "categories": [
         "计划续行"

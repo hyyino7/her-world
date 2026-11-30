@@ -815,7 +815,7 @@ export class CompanionRoom {
         this.tick(now);
         return this.publicExecution(this.executions()[row.operationId]);
     }
-    consumeFood(input, now = Date.now()) {
+    consumeFood(input, now = Date.now(), ownerEffect) {
         if (!input || typeof input.operationId !== 'string' || !input.operationId || input.operationId.length > 96
             || /[\u0000-\u001f\u007f]/.test(input.operationId) || ['__proto__', 'constructor', 'prototype'].includes(input.operationId)
             || typeof input.itemId !== 'string' || !input.itemId.trim() || input.itemId.length > 256)
@@ -879,7 +879,10 @@ export class CompanionRoom {
         }
         // Store trusted attribution with the accepted intent before dispatch; a
         // restart before the effect must retain the original owner and request.
-        return this.startOwnerFood(activity, input.interaction, now);
+        const execution = this.startOwnerFood(activity, input.interaction, now);
+        if (execution.status !== 'failed' && execution.status !== 'cancelled')
+            ownerEffect?.();
+        return execution;
     }
     startOwnerFood(activity, interaction, now) {
         // startPlanned owns validation and the durable dispatch boundary.
@@ -1142,11 +1145,12 @@ export class CompanionRoom {
     interruptPlanned(now, reason) {
         let row = this.currentExecution();
         if (!row || row.status !== 'running')
-            return;
+            return false;
         this.updateExecution(row, { ...this.pausePresentation(row), status: 'interrupted', phase: 'waiting', reason, pausedAt: now,
             ...(row.until && row.input.freezeOnPause !== false ? { remainingMs: Math.max(0, Date.parse(row.until) - now) } : { remainingMs: undefined }) }, now);
         row = this.executions()[row.operationId];
         this.parkExecution(row, now);
+        return true;
     }
     /** Older same-bed waits have a real execution receipt but no explicit wait
      * flag. Restore only that semantic distinction before either physics path;
@@ -1295,7 +1299,7 @@ export class CompanionRoom {
         const room = roomView(this.state.visitors, now);
         return { ...view, basicLiving: { feed: { free: true, label: '免费基础餐食' }, water: { free: true, label: '免费基础饮水' } }, room: { ...room, lamp: view.env.lamp } };
     }
-    act(input, by = '伙伴', now = Date.now(), interaction) {
+    act(input, by = '伙伴', now = Date.now(), interaction, ownerEffect) {
         const data = record(input), action = data.action;
         if (typeof action !== 'string' || !HOME_ACTIONS.includes(action))
             throw Error('未知的房间动作');
@@ -1371,6 +1375,8 @@ export class CompanionRoom {
                 result.state.visitors = visitors.state;
             }
             this.checkpoint(result.state, now);
+            if (!incidental)
+                ownerEffect?.();
             this.tick(now);
         }
         else if (fact)
@@ -1378,7 +1384,7 @@ export class CompanionRoom {
         const home = this.view(now);
         return { ok: true, changed: result.changed, event: fact ? { ...result.event, type: action, text: fact.result.summary } : result.event, home, room: home.room, ...(fact ? { fact } : {}) };
     }
-    garden(operation, input, now = Date.now()) {
+    garden(operation, input, now = Date.now(), ownerEffect) {
         if (operation === 'state') {
             const garden = this.tick(now);
             return { ok: garden?.unavailable !== true, garden };
@@ -1390,24 +1396,35 @@ export class CompanionRoom {
             if (operation === 'control') {
                 this.gardenClock();
                 const planned = this.currentExecution();
-                if (['pause', 'resume', 'cancel'].includes(String(action.type)) && typeof action.requestId === 'string'
-                    && this.executions()[action.requestId]?.kind === 'garden') {
+                const control = ['pause', 'resume', 'cancel'].includes(String(action.type));
+                const original = typeof action.requestId === 'string' ? this.executions()[action.requestId] : undefined;
+                if (control && typeof action.requestId === 'string' && original?.kind === 'garden') {
+                    const status = original.status;
                     const execution = action.type === 'pause' ? this.pausePlanned(action.requestId, now)
                         : action.type === 'resume' ? this.resumePlanned(action.requestId, now) : this.cancelPlanned(action.requestId, now);
+                    if (execution.status !== 'failed' && execution.status !== status)
+                        ownerEffect?.();
                     return { ok: execution.status !== 'failed', accepted: execution.status === 'running', status: execution.status,
                         message: execution.reason || (execution.status === 'running' ? '本次园艺已继续；后续生活安排是否恢复以生活计划为准' : '已更新原园艺执行状态'), execution,
                         garden: this.tick(now), home: this.view(now) };
                 }
                 // Asking or deferring care must not first interrupt the very activity
                 // the owner chose to finish. Reuse a running garden operation unchanged.
+                const force = action.type === 'careNow' && action.decision === 'force';
+                const direct = !['careNow', 'auto', 'state'].includes(String(action.type));
+                const requestId = action.requestId;
+                const care = ownerEffect && (force || (direct && !control && typeof requestId === 'string'))
+                    ? this.loadGardenState(now).care : undefined;
+                const prior = direct && care?.receipts.some((receipt) => receipt.requestId === requestId);
                 let result = this.caretaker.control(action, now);
-                if (action.type === 'careNow' && action.decision === 'force') {
+                if (force) {
                     if (planned?.kind === 'garden' && ['paused', 'interrupted'].includes(planned.status) && result.ok
                         && (result.status === 'paused' || result.accepted === true)) {
                         const execution = this.resumePlanned(planned.operationId, now);
                         if (execution.status !== 'running')
                             return { ok: execution.status === 'completed', accepted: false, status: execution.status,
                                 message: execution.reason || '原园艺任务没有继续执行', execution, garden: this.tick(now), home: this.view(now) };
+                        ownerEffect?.();
                         // The original paused response has no write/effect. Only that case
                         // needs control again after resuming; an accepted result is reused.
                         if (result.accepted !== true)
@@ -1415,15 +1432,31 @@ export class CompanionRoom {
                         return { ...result, message: '仅继续本次园艺；后续生活安排是否恢复以生活计划为准', execution,
                             garden: this.tick(now), home: this.view(now) };
                     }
-                    if (result.ok && result.accepted === true && planned?.kind !== 'garden') {
-                        this.interruptPlanned(now, '主人选择先去菜园，原活动已暂停');
-                        result = { ...result, garden: this.tick(now), home: this.view(now) };
+                    if (result.ok && result.accepted === true) {
+                        const jobs = care ? [care.task, ...care.queue] : undefined;
+                        const changed = jobs && [result.garden.care.task, ...result.garden.care.queue].some((job, priority) => {
+                            if (!job)
+                                return false;
+                            const previousPriority = jobs.findIndex(previous => previous?.id === job.id);
+                            const previous = jobs[previousPriority];
+                            return !previous || priority < previousPriority || (previous.deferUntilIdle && !job.deferUntilIdle)
+                                || (previous.deferOperationId && !job.deferOperationId) || (previous.pausedAt && !job.pausedAt);
+                        });
+                        const mayInterrupt = planned?.kind !== 'garden';
+                        const interrupted = mayInterrupt && this.interruptPlanned(now, '主人选择先去菜园，原活动已暂停');
+                        if (changed || interrupted)
+                            ownerEffect?.();
+                        if (mayInterrupt)
+                            result = { ...result, garden: this.tick(now), home: this.view(now) };
                     }
                 }
-                else if (result.ok && result.accepted === true && result.status !== 'completed' && !['careNow', 'auto', 'state'].includes(String(action.type))) {
+                else if (result.ok && result.accepted === true && result.status !== 'completed' && direct) {
                     this.interruptPlanned(now, '新的菜园安排打断了当前计划');
                     result = { ...result, garden: this.tick(now), home: this.view(now) };
                 }
+                const reused = 'reused' in result && result.reused;
+                if (direct && result.ok && result.accepted && !reused && !prior)
+                    ownerEffect?.();
                 if (result.home?.emotion)
                     result.home.emotion.source = 'chatpet-emotion';
                 return result;
@@ -1441,8 +1474,10 @@ export class CompanionRoom {
             // accepted Body work. An old Economy receipt has no new revision; a new
             // commit interrupts against the latest checkpoint.
             const committed = result.ok && !(Number.isSafeInteger(revision) && result.garden?.economyRevision === revision);
-            if (committed && action.type !== 'state')
+            if (committed && action.type !== 'state') {
                 this.interruptPlanned(now, '新的菜园安排打断了当前计划');
+                ownerEffect?.();
+            }
             return { ...result, garden: committed ? this.tick(now) : result.garden };
         }
         catch (error) {

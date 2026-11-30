@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { companionPresets } from '../../core/companion-presets.js';
 import { closedDiaryRefusal } from '#dsh-world/life/diary';
 import { formatLocalTime } from '#dsh-world/timeContext';
@@ -17,7 +18,7 @@ import { defaultLifePreferences, parseLifePreferences } from './library.js';
 import { companionRecordPaths } from '../../core/record-paths.js';
 import { installLifeReview, REVIEW_ALARM_FILE } from './review.js';
 import { PersistentLifePlan, canContinuePlan, expiredDispatchDeadline, parsePlanDraft } from './plan.js';
-import { registerPlanTools } from './plan-tools.js';
+import { registerPlanTools, stalePlanMessage } from './plan-tools.js';
 import { presentFacts } from '../../core/interaction-presentation.js';
 import { FACT_DOMAIN_NAMES } from '../../contracts/interaction.js';
 import { isCareAction } from '../../contracts/behavior.js';
@@ -53,6 +54,7 @@ export class CompanionLife {
     tickGuards = [];
     subscriptions = [];
     sourceRegistration;
+    ownerAlarm = new AsyncLocalStorage();
     timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     constructor(ctx, host, preset, ports = {}) {
         this.ctx = ctx;
@@ -84,6 +86,14 @@ export class CompanionLife {
                 open.add(state.reviewWake.day);
             return closedDiaryRefusal(name, args, bound.library.paths.diaryDir, agent?.session.header.cwd ?? bound.path, open, today, new Set(state.pendingReviews?.map(item => item.day)));
         }));
+        ctx.effect(() => ctx.tools.guard(({ name, agent }) => {
+            if ((name !== 'plan_next' && name !== 'cancel_alarm') || !agent
+                || host.workspace.currentPreset(agent.session) !== companionPresets.life.id)
+                return;
+            const token = host.native.attention.current(agent.id);
+            if (token && host.native.attention.stale(token))
+                return stalePlanMessage;
+        }));
         const alarmTools = (runtime, current) => lifeTools({
             notifier: { outlets: [] },
             planNext: (input, note, validate) => runtime.planNext(input, note, () => { current(); validate?.(); }),
@@ -96,7 +106,8 @@ export class CompanionLife {
                     const validate = () => { if (!runtime || alarmHost(execution.agent) !== runtime)
                         throw Error('会话已离开生活工作区'); };
                     validate();
-                    return alarmTools(runtime, validate)[index].execute(args, execution);
+                    const execute = () => alarmTools(runtime, validate)[index].execute(args, execution);
+                    return tool.name === 'check_alarm' ? execute() : this.ownerAlarm.run(this.binding.scope, execute);
                 } }, { when: ({ agent }) => !!alarmHost(agent) });
         }
         for (const dispose of registerPlanTools(ctx, host, this))
@@ -197,6 +208,9 @@ export class CompanionLife {
     assertCurrentBinding(bound) {
         if (!this.isCurrentBinding(bound))
             throw Error('生活工作区已切换');
+    }
+    ownerEffect(scope) {
+        return () => { this.host.native.attention.markOwnerEffect(scope); };
     }
     running() {
         return this.isOpen() && this.enabled && !!this.runtime && !!this.binding && this.isCurrentBinding(this.binding);
@@ -379,7 +393,10 @@ export class CompanionLife {
                     throw Error('生活工作区或执行通道已变化，请刷新当前计划');
                 return work();
             }),
-            setNextConsideration: (at, note, reason) => bound.plan.setNextConsideration(at, note, reason),
+            setNextConsideration: (at, note, reason) => {
+                const owner = this.ownerAlarm.getStore();
+                bound.plan.setNextConsideration(at, note, reason, owner && this.ownerEffect(owner));
+            },
             onPlanningFailure: (at, reason) => bound.plan.retryAt(at, reason),
             facts: {
                 pending: async () => (await this.pendingFacts(bound, active)).map(fact => ({ domain: fact.domain, id: fact.id })),
@@ -678,11 +695,13 @@ export class CompanionLife {
             throw Error('生活工作区已切换');
         return this.binding;
     }
-    readPlan(workspaceId, validate = () => { }) {
+    readPlan(workspaceId, validate = () => { }, observe) {
         return this.enqueue(async () => {
             const bound = await this.checkedPlan(workspaceId);
             validate();
-            return { enabled: this.enabled, running: this.running(), ...bound.plan.read() };
+            const result = { enabled: this.enabled, running: this.running(), ...bound.plan.read() };
+            observe?.();
+            return result;
         });
     }
     worldCommands = {
@@ -743,24 +762,24 @@ export class CompanionLife {
             return execution;
         }),
     };
-    updatePlan(workspaceId, expectedRevision, raw, validate = () => { }) {
+    updatePlan(workspaceId, expectedRevision, raw, validate = () => { }, owner = false, checkFresh) {
         const draft = parsePlanDraft(raw);
         return this.enqueue(async () => {
             const bound = await this.checkedPlan(workspaceId);
             validate();
-            const body = this.living.lookup('body'), admit = this.guardArea(body, validate);
-            const result = await bound.plan.commit(expectedRevision, draft, body?.value, workspaceId, admit);
+            const body = this.living.lookup('body'), admit = this.guardArea(body, () => { validate(); this.assertCurrentBinding(bound); });
+            const result = await bound.plan.commit(expectedRevision, draft, body?.value, workspaceId, admit, owner ? this.ownerEffect(bound.scope) : undefined, checkFresh);
             admit();
             this.runtime?.reschedulePlan();
             this.notifyLife(bound.scope);
             return { enabled: this.enabled, running: this.running(), ...result };
         });
     }
-    keepPlan(workspaceId, expectedRevision, reason, nextConsiderAt, validate = () => { }) {
+    keepPlan(workspaceId, expectedRevision, reason, nextConsiderAt, validate = () => { }, owner = false) {
         return this.enqueue(async () => {
             const bound = await this.checkedPlan(workspaceId);
             validate();
-            const result = bound.plan.keep(expectedRevision, reason, nextConsiderAt);
+            const result = bound.plan.keep(expectedRevision, reason, nextConsiderAt, owner ? this.ownerEffect(bound.scope) : undefined);
             this.runtime?.reschedulePlan();
             this.notifyLife(bound.scope);
             return result;
@@ -784,28 +803,26 @@ export class CompanionLife {
         }
         return plan;
     }
-    readPlannedSegment(workspaceId, expectedRevision, operationId, validate = () => { }) {
+    readPlannedSegment(workspaceId, expectedRevision, operationId, validate = () => { }, checkFresh) {
         return this.enqueue(async () => {
             const bound = await this.checkedPlan(workspaceId);
-            const guard = () => { validate(); this.checkReadingPlan(bound, expectedRevision, operationId); };
+            const body = this.behavior(), admit = this.guardArea(body, () => { validate(); this.assertCurrentBinding(bound); });
+            const guard = () => { admit(); checkFresh?.(); this.checkReadingPlan(bound, expectedRevision, operationId); };
             guard();
-            const body = this.behavior(), admit = this.guardArea(body);
             const segment = await withLivingCaller(admit, () => body.value.readPlannedSegment(workspaceId, operationId, guard));
             admit();
-            guard();
             return { ...segment, operationId, confirmation: 'Read this actual text before calling life_read_confirm with the returned receiptToken. Receiving an animation or owning the item does not advance the bookmark or establish understanding.' };
         });
     }
-    confirmPlannedReading(workspaceId, expectedRevision, operationId, receiptToken, validate = () => { }, command) {
+    confirmPlannedReading(workspaceId, expectedRevision, operationId, receiptToken, validate = () => { }, command, checkFresh) {
         return this.enqueue(async () => {
             command?.validate();
             const bound = await this.checkedPlan(workspaceId);
-            const guard = () => { validate(); return this.checkReadingPlan(bound, expectedRevision, operationId, true, !!command); };
+            const body = this.behavior(), admit = this.guardArea(body, () => { validate(); this.assertCurrentBinding(bound); });
+            const guard = () => { admit(); checkFresh?.(); return this.checkReadingPlan(bound, expectedRevision, operationId, true, !!command); };
             const original = guard();
-            const body = this.behavior(), admit = this.guardArea(body, validate);
             const execution = await withLivingCaller(admit, () => body.value.confirmPlannedReading(workspaceId, operationId, receiptToken, guard, command?.effect));
             admit();
-            guard();
             if (command && original.operationId !== operationId)
                 return { execution, ...bound.plan.read() };
             // Completion is still accounted by the same persistent-plan executor.
@@ -817,7 +834,7 @@ export class CompanionLife {
             return { execution, ...bound.plan.read() };
         });
     }
-    controlPlan(workspaceId, expectedRevision, action, reason, validate = () => { }) {
+    controlPlan(workspaceId, expectedRevision, action, reason, validate = () => { }, owner = false, checkFresh) {
         if (!['pause', 'resume', 'cancel'].includes(action) || typeof reason !== 'string' || !reason.trim())
             throw Error('Invalid life activity control');
         return this.enqueue(async () => {
@@ -825,8 +842,8 @@ export class CompanionLife {
             validate();
             if (action === 'resume' && !this.running())
                 throw Error('Enable autonomous Life before resuming; this tool does not change that setting');
-            const body = this.living.lookup('body'), admit = this.guardArea(body, validate);
-            const result = await bound.plan.control(expectedRevision, action, reason, body?.value, workspaceId, admit);
+            const body = this.living.lookup('body'), admit = this.guardArea(body, () => { validate(); this.assertCurrentBinding(bound); });
+            const result = await bound.plan.control(expectedRevision, action, reason, body?.value, workspaceId, admit, owner ? this.ownerEffect(bound.scope) : undefined, checkFresh);
             admit();
             this.runtime?.reschedulePlan();
             this.notifyLife(bound.scope);
@@ -867,8 +884,10 @@ export class CompanionLife {
             this.enabled = enabled;
             this.restoredClock = false;
             this.fault = undefined;
-            if (changed)
+            if (changed) {
+                this.host.native.attention.markOwnerEffect(bound.scope);
                 this.notifyWorld(bound);
+            }
             // Body observes committed intent now, before native home/model startup.
             this.notifyLife(bound.scope, enabled);
             if (enabled) {
@@ -917,6 +936,8 @@ export class CompanionLife {
             validate?.();
             this.writeControl(bound, this.enabled, preferences, this.pauses);
             this.preferences = preferences;
+            if (JSON.stringify(before) !== JSON.stringify(preferences))
+                this.host.native.attention.markOwnerEffect(bound.scope);
             if (before.wake !== preferences.wake || before.review !== preferences.review)
                 this.runtime?.reschedule();
             return { preferences };

@@ -11,6 +11,7 @@ import { CompanionPorts, type CompanionBinding } from '../tables/companion-ports
 import { VoiceTable } from '../tables/voice.js';
 import { UsageEvidence } from '../usage/evidence.js';
 import { ConsoleTable } from '../tables/console.js';
+import { type Attention } from '../attention.js';
 export declare const OWNER_LIFE_TOOL_SOURCES: readonly ("life" | "owner" | "review")[];
 export interface NativeScope extends CompanionBinding {
     guest: boolean;
@@ -32,6 +33,7 @@ type ResolvePlaybackEvidence = (sessionId: string, playbackId: string) => {
 } | undefined;
 /** Scoped services for the existing DSH Agent; only autonomous inputs have extra allowances. */
 export declare class CoreNative {
+    #private;
     readonly runtime: CoreRuntime;
     readonly measureOff: import("./measure.js").MeasureSwitches;
     readonly usageEvidence: UsageEvidence;
@@ -42,6 +44,8 @@ export declare class CoreNative {
     readonly companionPorts: CompanionPorts;
     readonly voiceTable: VoiceTable;
     readonly consoleOperations: ConsoleTable;
+    readonly attention: Attention;
+    warnAttentionUnavailable: () => void;
     private readonly playbackProviders;
     private readonly reviewCompaction;
     resolveNativeScope?: (sessionId: string) => NativeScope | undefined;
@@ -60,7 +64,7 @@ export declare class CoreNative {
     registerReviewCompaction(request: (sessionId: string) => void): import("../../contracts/tables.js").TableRegistration;
     requestReviewCompaction(sessionId: string): void;
     /** Native DSH owns the turn. Core retains only input references and selected policy metadata. */
-    observeInputs(sessionId: string, turn: number, messages: readonly UserMessage[], scope?: NativeScope): string[];
+    observeInputs(sessionId: string, turn: number, messages: readonly UserMessage[], scope?: NativeScope, companionPreset?: boolean): string[];
     /** Called only by scoped native input/prompt adapters, never a model tool. */
     clearPreparedFacts(sessionId: string): void;
     observeFacts(sessionId: string, facts: readonly CompanionFact[], scope?: NativeScope): string[];

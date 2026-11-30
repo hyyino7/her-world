@@ -1,4 +1,5 @@
 import {createRequire} from 'node:module';
+import {AsyncLocalStorage} from 'node:async_hooks';
 import type {ToolDefinition} from '@deepseek-ai/dsh-tools';
 import {companionPresets} from '../../core/companion-presets.js';
 import {closedDiaryRefusal} from '#dsh-world/life/diary';
@@ -25,7 +26,7 @@ import { companionRecordPaths } from '../../core/record-paths.js';
 import { installLifeReview, REVIEW_ALARM_FILE } from './review.js';
 import type {CompanionBehavior} from '../body/plugin.js';
 import { PersistentLifePlan, canContinuePlan, expiredDispatchDeadline, parsePlanDraft, type CurrentLifePlan } from './plan.js';
-import { registerPlanTools } from './plan-tools.js';
+import { registerPlanTools, stalePlanMessage } from './plan-tools.js';
 import {presentFacts} from '../../core/interaction-presentation.js';
 import { FACT_DOMAIN_NAMES, type CompanionFact, type FactDomain } from '../../contracts/interaction.js';
 import { isCareAction, type PlannedExecution } from '../../contracts/behavior.js';
@@ -78,6 +79,7 @@ export class CompanionLife {
   private tickGuards: (()=>boolean)[] = [];
   private subscriptions: (()=>void)[] = [];
   private sourceRegistration?: TableRegistration;
+  private readonly ownerAlarm = new AsyncLocalStorage<HomeBinding>();
   readonly timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   constructor(private ctx: Context, private host: PetCoreHost, private preset: string, ports: LivingPorts | LivingView = {}) {
     this.living = ports instanceof LivingView ? ports : new LivingView(ports);
@@ -102,6 +104,12 @@ export class CompanionLife {
       return closedDiaryRefusal(name,args,bound.library.paths.diaryDir,agent?.session.header.cwd ?? bound.path,
         open,today,new Set(state.pendingReviews?.map(item=>item.day)));
     }));
+    ctx.effect(() => ctx.tools.guard(({name, agent}) => {
+      if ((name !== 'plan_next' && name !== 'cancel_alarm') || !agent
+        || host.workspace.currentPreset(agent.session) !== companionPresets.life.id) return;
+      const token = host.native.attention.current(agent.id);
+      if (token && host.native.attention.stale(token)) return stalePlanMessage;
+    }));
     const alarmTools = (runtime?:Runtime, current?:()=>void) => lifeTools({
       notifier:{outlets:[]},
       planNext:(input,note,validate)=>runtime!.planNext(input,note,()=>{current!();validate?.();}),
@@ -113,7 +121,8 @@ export class CompanionLife {
         const runtime=alarmHost(execution.agent);
         const validate=()=>{if (!runtime || alarmHost(execution.agent)!==runtime) throw Error('会话已离开生活工作区');};
         validate();
-        return alarmTools(runtime,validate)[index].execute(args,execution);
+        const execute = () => alarmTools(runtime,validate)[index].execute(args,execution);
+        return tool.name === 'check_alarm' ? execute() : this.ownerAlarm.run(this.binding!.scope,execute);
       }},{when:({agent})=>!!alarmHost(agent)});
     }
     for(const dispose of registerPlanTools(ctx,host,this))ctx.effect(()=>dispose);
@@ -198,6 +207,9 @@ export class CompanionLife {
   }
   private assertCurrentBinding(bound: Bound) {
     if (!this.isCurrentBinding(bound)) throw Error('生活工作区已切换');
+  }
+  private ownerEffect(scope: HomeBinding) {
+    return () => { this.host.native.attention.markOwnerEffect(scope); };
   }
   running() {
     return this.isOpen() && this.enabled && !!this.runtime && !!this.binding && this.isCurrentBinding(this.binding);
@@ -353,7 +365,10 @@ export class CompanionLife {
         if(!active())throw Error('生活工作区或执行通道已变化，请刷新当前计划');
         return work();
       }),
-      setNextConsideration: (at,note,reason) => bound.plan.setNextConsideration(at,note,reason),
+      setNextConsideration: (at,note,reason) => {
+        const owner = this.ownerAlarm.getStore();
+        bound.plan.setNextConsideration(at,note,reason,owner && this.ownerEffect(owner));
+      },
       onPlanningFailure: (at,reason) => bound.plan.retryAt(at,reason),
       facts: {
         pending:async()=> (await this.pendingFacts(bound,active)).map(fact=>({domain:fact.domain,id:fact.id})),
@@ -592,10 +607,12 @@ export class CompanionLife {
     if(!this.binding || this.binding.id!==workspaceId)throw Error('生活工作区已切换');
     return this.binding;
   }
-  readPlan(workspaceId:string,validate:()=>void=()=>{}) {
+  readPlan(workspaceId:string,validate:()=>void=()=>{},observe?:()=>void) {
     return this.enqueue(async()=>{
       const bound=await this.checkedPlan(workspaceId);validate();
-      return {enabled:this.enabled,running:this.running(),...bound.plan.read()};
+      const result = {enabled:this.enabled,running:this.running(),...bound.plan.read()};
+      observe?.();
+      return result;
     });
   }
   readonly worldCommands: Pick<WorldCommands, 'executePlanStep' | 'confirmReading'> = {
@@ -648,20 +665,21 @@ export class CompanionLife {
         return execution;
       }),
   };
-  updatePlan(workspaceId:string,expectedRevision:number,raw:unknown,validate:()=>void=()=>{}) {
+  updatePlan(workspaceId:string,expectedRevision:number,raw:unknown,validate:()=>void=()=>{},owner=false,checkFresh?:()=>void) {
     const draft=parsePlanDraft(raw);
     return this.enqueue(async()=>{
       const bound=await this.checkedPlan(workspaceId);validate();
-      const body=this.living.lookup('body'), admit=this.guardArea(body,validate);
-      const result=await bound.plan.commit(expectedRevision,draft,body?.value,workspaceId,admit);admit();
+      const body=this.living.lookup('body'), admit=this.guardArea(body,()=>{validate();this.assertCurrentBinding(bound);});
+      const result=await bound.plan.commit(expectedRevision,draft,body?.value,workspaceId,admit,
+        owner ? this.ownerEffect(bound.scope) : undefined,checkFresh);admit();
       this.runtime?.reschedulePlan();this.notifyLife(bound.scope);
       return {enabled:this.enabled,running:this.running(),...result};
     });
   }
-  keepPlan(workspaceId:string,expectedRevision:number,reason:string,nextConsiderAt:string|null,validate:()=>void=()=>{}) {
+  keepPlan(workspaceId:string,expectedRevision:number,reason:string,nextConsiderAt:string|null,validate:()=>void=()=>{},owner=false) {
     return this.enqueue(async()=>{
       const bound=await this.checkedPlan(workspaceId);validate();
-      const result=bound.plan.keep(expectedRevision,reason,nextConsiderAt);
+      const result=bound.plan.keep(expectedRevision,reason,nextConsiderAt,owner ? this.ownerEffect(bound.scope) : undefined);
       this.runtime?.reschedulePlan();this.notifyLife(bound.scope);return result;
     });
   }
@@ -681,24 +699,24 @@ export class CompanionLife {
     }
     return plan;
   }
-  readPlannedSegment(workspaceId:string,expectedRevision:number,operationId:string,validate:()=>void=()=>{}) {
+  readPlannedSegment(workspaceId:string,expectedRevision:number,operationId:string,validate:()=>void=()=>{},checkFresh?:()=>void) {
     return this.enqueue(async()=>{
       const bound=await this.checkedPlan(workspaceId);
-      const guard=()=>{validate();this.checkReadingPlan(bound,expectedRevision,operationId);};guard();
-      const body=this.behavior(), admit=this.guardArea(body);
-      const segment=await withLivingCaller(admit,()=>body.value.readPlannedSegment(workspaceId,operationId,guard));admit();guard();
+      const body=this.behavior(), admit=this.guardArea(body,()=>{validate();this.assertCurrentBinding(bound);});
+      const guard=()=>{admit();checkFresh?.();this.checkReadingPlan(bound,expectedRevision,operationId);};guard();
+      const segment=await withLivingCaller(admit,()=>body.value.readPlannedSegment(workspaceId,operationId,guard));admit();
       return {...segment,operationId,confirmation:'Read this actual text before calling life_read_confirm with the returned receiptToken. Receiving an animation or owning the item does not advance the bookmark or establish understanding.'};
     });
   }
   confirmPlannedReading(workspaceId:string,expectedRevision:number,operationId:string,receiptToken:string,validate:()=>void=()=>{},
-    command?: CommandAdmission) {
+    command?: CommandAdmission,checkFresh?:()=>void) {
     return this.enqueue(async()=>{
       command?.validate();
       const bound=await this.checkedPlan(workspaceId);
-      const guard=()=>{validate();return this.checkReadingPlan(bound,expectedRevision,operationId,true,!!command);};
+      const body=this.behavior(), admit=this.guardArea(body,()=>{validate();this.assertCurrentBinding(bound);});
+      const guard=()=>{admit();checkFresh?.();return this.checkReadingPlan(bound,expectedRevision,operationId,true,!!command);};
       const original=guard();
-      const body=this.behavior(), admit=this.guardArea(body,validate);
-      const execution=await withLivingCaller(admit,()=>body.value.confirmPlannedReading(workspaceId,operationId,receiptToken,guard,command?.effect));admit();guard();
+      const execution=await withLivingCaller(admit,()=>body.value.confirmPlannedReading(workspaceId,operationId,receiptToken,guard,command?.effect));admit();
       if(command && original.operationId!==operationId)return {execution,...bound.plan.read()};
       // Completion is still accounted by the same persistent-plan executor.
       // The tool's confirmation records actual text receipt, never comprehension.
@@ -706,13 +724,14 @@ export class CompanionLife {
       this.runtime?.reschedulePlan();this.notifyLife(bound.scope);return {execution,...bound.plan.read()};
     });
   }
-  controlPlan(workspaceId:string,expectedRevision:number,action:'pause'|'resume'|'cancel',reason:string,validate:()=>void=()=>{}) {
+  controlPlan(workspaceId:string,expectedRevision:number,action:'pause'|'resume'|'cancel',reason:string,validate:()=>void=()=>{},owner=false,checkFresh?:()=>void) {
     if(!['pause','resume','cancel'].includes(action) || typeof reason!=='string' || !reason.trim())throw Error('Invalid life activity control');
     return this.enqueue(async()=>{
       const bound=await this.checkedPlan(workspaceId);validate();
       if(action==='resume' && !this.running())throw Error('Enable autonomous Life before resuming; this tool does not change that setting');
-      const body=this.living.lookup('body'), admit=this.guardArea(body,validate);
-      const result=await bound.plan.control(expectedRevision,action,reason,body?.value,workspaceId,admit);admit();
+      const body=this.living.lookup('body'), admit=this.guardArea(body,()=>{validate();this.assertCurrentBinding(bound);});
+      const result=await bound.plan.control(expectedRevision,action,reason,body?.value,workspaceId,admit,
+        owner ? this.ownerEffect(bound.scope) : undefined,checkFresh);admit();
       this.runtime?.reschedulePlan();this.notifyLife(bound.scope);return result;
     });
   }
@@ -741,7 +760,10 @@ export class CompanionLife {
       const pauses=changed ? recordGardenPause(this.pauses,enabled,Date.now()) : this.pauses;
       this.writeControl(bound,enabled,this.preferences,pauses);
       this.enabled = enabled;this.restoredClock=false;this.fault = undefined;
-      if(changed)this.notifyWorld(bound);
+      if(changed) {
+        this.host.native.attention.markOwnerEffect(bound.scope);
+        this.notifyWorld(bound);
+      }
       // Body observes committed intent now, before native home/model startup.
       this.notifyLife(bound.scope,enabled);
       if (enabled) {
@@ -784,6 +806,7 @@ export class CompanionLife {
       validate?.();
       this.writeControl(bound,this.enabled,preferences,this.pauses);
       this.preferences = preferences;
+      if (JSON.stringify(before) !== JSON.stringify(preferences)) this.host.native.attention.markOwnerEffect(bound.scope);
       if (before.wake !== preferences.wake || before.review !== preferences.review) this.runtime?.reschedule();
       return {preferences};
     });

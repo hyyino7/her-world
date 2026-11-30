@@ -86,20 +86,20 @@ export declare class PersistentLifePlan {
     };
     private projection;
     private change;
-    commit(expectedRevision: number, draft: PlanDraft, behavior?: CompanionBehavior, workspaceId?: string, validate?: () => void): Promise<{
+    commit(expectedRevision: number, draft: PlanDraft, behavior?: CompanionBehavior, workspaceId?: string, validate?: () => void, ownerEffect?: () => void, checkFresh?: () => void): Promise<{
         revision: number;
         plan: CurrentLifePlan | null;
     }>;
     /** Used by native plan_next/cancel_alarm and consumption of the same pending wake. */
-    setNextConsideration(at: string | undefined, note: string, reason?: string): void;
+    setNextConsideration(at: string | undefined, note: string, reason?: string, ownerEffect?: () => void): void;
     retryAt(at: string, reason: string): void;
     /** An explicit consideration receipt, preserving operation IDs and progress. */
-    keep(expectedRevision: number, reason: string, nextConsiderAt: string | null): {
+    keep(expectedRevision: number, reason: string, nextConsiderAt: string | null, ownerEffect?: () => void): {
         revision: number;
         plan: CurrentLifePlan | null;
     };
     markAutoResume(enabled: boolean): void;
-    control(expectedRevision: number, action: 'pause' | 'resume' | 'cancel', reason: string, behavior?: CompanionBehavior, workspaceId?: string, validate?: () => void): Promise<{
+    control(expectedRevision: number, action: 'pause' | 'resume' | 'cancel', reason: string, behavior?: CompanionBehavior, workspaceId?: string, validate?: () => void, ownerEffect?: () => void, checkFresh?: () => void): Promise<{
         revision: number;
         plan: CurrentLifePlan | null;
     }>;

@@ -392,7 +392,7 @@ export class CompanionBehavior {
       const source=interaction ?? {requestId:randomUUID(),actor:{kind:by==='大肥鱼'?'companion':'owner',
         id:by==='大肥鱼'?(config?.companionId ?? 'companion'):(config?.ownerActorId ?? 'owner'),channel:'room'} as CompanionFactActor};
       recordEffect?.('unknown');
-      const result = bound.room.act(input,by,Date.now(),source);
+      const result = bound.room.act(input,by,Date.now(),source,this.ownerEffect(bound.scope));
       recordEffect?.('partial');
       this.publish();
       const behavior=this.publicBehavior(result.home.her);
@@ -409,12 +409,15 @@ export class CompanionBehavior {
   acknowledgeFacts(workspaceId: string, ids: readonly string[]) {
     return this.enqueue(()=>{this.checked(workspaceId).room.acknowledgeFacts(ids);});
   }
+  private ownerEffect(scope?: HomeBinding) {
+    return scope && (() => { this.host.native.attention.markOwnerEffect(scope); });
+  }
   garden(workspaceId: string, operation: 'state'|'act'|'control', input?: unknown): Promise<ReturnType<CompanionRoom['garden']> & {behavior: VersionedBehavior; home?: any}> {
     return this.enqueue(async validate => {
       const before=this.checked(workspaceId);await this.refreshEmotion(workspaceId);validate();
       const bound=this.checked(workspaceId);if(bound!==before)throw Error('身体工作区已切换');
       const execution=JSON.stringify(bound.room.plannedState());
-      const result = bound.room.garden(operation,input);
+      const result = bound.room.garden(operation,input,Date.now(),this.ownerEffect(bound.scope));
       this.publish(operation==='state' && execution===JSON.stringify(bound.room.plannedState())?'observation':'transition');
       const home='home' in result ? result.home : undefined;
       const behavior=this.publicBehavior((home || bound.room.view()).her);
@@ -432,16 +435,16 @@ export class CompanionBehavior {
   gardenClockState(workspaceId:string):boolean|undefined {
     return this.currentBound(workspaceId)?.room.gardenClockState();
   }
-  private plannedCall<T>(workspaceId: string, work: (room: CompanionRoom) => T, validate:()=>void=()=>{},observation=false): Promise<T> {
+  private plannedCall<T>(workspaceId: string, work: (room: CompanionRoom, scope?: HomeBinding) => T, validate:()=>void=()=>{},observation=false): Promise<T> {
     return this.enqueue(async admit => {
       const before=this.checked(workspaceId);await this.refreshEmotion(workspaceId);admit();
       const bound=this.checked(workspaceId);if(bound!==before)throw Error('身体工作区已切换');
-      validate();const execution=JSON.stringify(bound.room.plannedState()),result=work(bound.room);this.awaitingRecovery=false;
+      validate();const execution=JSON.stringify(bound.room.plannedState()),result=work(bound.room,bound.scope);this.awaitingRecovery=false;
       this.publish(observation && execution===JSON.stringify(bound.room.plannedState())?'observation':'transition');return result;
     });
   }
   consumeFood(workspaceId: string, input: {operationId: string; itemId: string; interaction?: RoomInteractionContext}, validate:()=>void=()=>{}): Promise<PlannedExecution> {
-    return this.plannedCall(workspaceId,room=>room.consumeFood(input),validate);
+    return this.plannedCall(workspaceId,(room,scope)=>room.consumeFood(input,Date.now(),this.ownerEffect(scope)),validate);
   }
   readPlannedSegment(workspaceId: string, operationId: string, validate:()=>void=()=>{}) {
     return this.plannedCall(workspaceId,room=>room.readPlannedSegment(operationId),validate);

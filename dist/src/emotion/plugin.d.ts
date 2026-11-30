@@ -1,6 +1,7 @@
 import { type ConsoleOperation } from '../core/tables/console.js';
 import type { Context } from '@deepseek-ai/cordis';
 import type { PetCoreHost } from '../core/index.js';
+import type { AttentionToken } from '../core/attention.js';
 import { type ExpressionEvent, type PlaybackReceipt, type ReplyIntent } from './index.js';
 import { RecentLedger, type RecentExperience } from './recent.js';
 import type { EmotionCatalog, EmotionSnapshot, EmotionState, EmotionUpdate } from '../contracts/emotion.js';
@@ -9,6 +10,7 @@ interface Turn {
     workspaceId: string;
     path: string;
     intent?: ReplyIntent;
+    attention?: AttentionToken;
     user?: {
         id: string;
         text: string;
@@ -26,6 +28,7 @@ export declare class CompanionEmotion {
     private readonly catalogs;
     private readonly confirmed;
     private readonly changes;
+    private readonly lastMoodWrite;
     private queue;
     private closed;
     constructor(host: PetCoreHost);
@@ -46,7 +49,7 @@ export declare class CompanionEmotion {
         mood?: number | undefined;
         dims?: Partial<Record<"happy" | "calm" | "sweet" | "heartache" | "worry" | "sad" | "jealous", number>> | undefined;
     } | undefined;
-    update(workspaceId: string, input: EmotionUpdate, assertCurrent?: () => void): Promise<EmotionSnapshot>;
+    update(workspaceId: string, input: EmotionUpdate, assertCurrent?: () => void, token?: AttentionToken): Promise<EmotionSnapshot>;
     experience(workspaceId: string): Promise<RecentExperience>;
     retire(workspaceId: string, memoryId: string): void;
     complete(sessionId: string, turn: Turn, current?: () => boolean): Promise<void>;

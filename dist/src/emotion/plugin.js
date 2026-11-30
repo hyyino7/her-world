@@ -13,6 +13,7 @@ export class CompanionEmotion {
     catalogs = new Map();
     confirmed = new Map();
     changes = new Set();
+    lastMoodWrite = new Map();
     queue = Promise.resolve();
     closed = false;
     constructor(host) {
@@ -106,14 +107,20 @@ export class CompanionEmotion {
         if (current)
             return { ...(roomMood ?? {}), label: current.mood, updatedAt: current.at, ...(current.feelings ? { feelings: current.feelings } : {}) };
     }
-    async update(workspaceId, input, assertCurrent) {
+    async update(workspaceId, input, assertCurrent, token) {
         const run = this.queue.then(async () => {
             if (this.closed)
                 throw Error('Emotion component is closed');
             assertCurrent?.();
             const { expectedRevision: _revision, expectedHash: _hash, ...values } = input;
             const candidate = readEmotionState({ ...values, reason: input.reason ?? '', at: Date.now(), memories: input.memories ?? [] });
+            const binding = this.host.workspace.homeScope();
             const snapshot = this.file(workspaceId).update(input, candidate.at);
+            if (binding?.workspaceId === workspaceId) {
+                const seq = this.host.native.attention.issueSequence(binding);
+                if (seq !== undefined)
+                    this.lastMoodWrite.set(binding.storageId, { seq, token });
+            }
             this.confirm(workspaceId, snapshot);
             return structuredClone(snapshot);
         });
@@ -145,6 +152,12 @@ export class CompanionEmotion {
         const previousRead = await this.read(turn.workspaceId), previous = previousRead.state;
         if (this.closed || !current())
             return;
+        const token = turn.attention;
+        const lastWrite = token && this.lastMoodWrite.get(token.binding.storageId);
+        if (token && lastWrite && token !== lastWrite.token && token.admittedSeq < lastWrite.seq) {
+            ledger.reply(turn.intent, turn.user, turn.memoryIds);
+            return;
+        }
         const carriesReason = !turn.intent.reason && (!turn.intent.mood || turn.intent.mood === previous?.mood);
         let state = previous;
         if (turn.intent.mood || turn.intent.feelings || turn.intent.roomMood || turn.intent.reason) {
@@ -156,6 +169,8 @@ export class CompanionEmotion {
                 ...(turn.intent.feelings ? { feelings: turn.intent.feelings } : carriesReason && previous?.feelings ? { feelings: previous.feelings } : {}),
                 ...(turn.intent.roomMood ? { roomMood: turn.intent.roomMood } : carriesReason && previous?.roomMood ? { roomMood: previous.roomMood } : {}),
             });
+            if (token)
+                this.lastMoodWrite.set(token.binding.storageId, { seq: Math.max(token.admittedSeq, lastWrite?.seq ?? 0) });
             this.confirm(turn.workspaceId, next);
             state = next.state;
         }
@@ -172,7 +187,7 @@ export class CompanionEmotion {
         for (const listener of this.listeners)
             listener(event);
     }
-    async close() { this.closed = true; this.catalogs.clear(); this.listeners.clear(); this.changes.clear(); this.confirmed.clear(); await this.queue; }
+    async close() { this.closed = true; this.catalogs.clear(); this.listeners.clear(); this.changes.clear(); this.confirmed.clear(); this.lastMoodWrite.clear(); await this.queue; }
 }
 const instances = new WeakMap();
 export function emotionFor(host) {
@@ -242,7 +257,7 @@ export function installEmotion(ctx, host) {
             };
             assertCurrent();
             const saved = await emotion.update(workspace.id, { expectedRevision: args.expected_revision, expectedHash: args.expected_hash, mood: args.mood, reason: args.reason,
-                ...(args.feelings ? { feelings: args.feelings } : {}) }, assertCurrent);
+                ...(args.feelings ? { feelings: args.feelings } : {}) }, assertCurrent, host.native.attention.token(agent.id, turn.turn));
             return JSON.stringify(saved);
         } });
     ctx.tools.register(updateTool, { when: ({ agent }) => Boolean(agent && bound(agent.session) && !bound(agent.session)?.guest) });
@@ -317,8 +332,10 @@ export function installEmotion(ctx, host) {
                 const w = bound(session);
                 if (w?.id === turn.workspaceId && w.path === turn.path) {
                     const footerAllowed = host.native.captureEmotionFooter(session.id, turn.turn);
-                    if (footerAllowed)
+                    if (footerAllowed) {
+                        turn.attention = host.native.attention.token(session.id, turn.turn);
                         await emotion.complete(session.id, turn, () => playback.lease.isCurrent() && footerAllowed());
+                    }
                 }
             }
         }

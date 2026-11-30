@@ -27,7 +27,7 @@ async function fixture(t:TestContext,enabled:boolean,sleeping=false) {
   const events=new Map<string,Set<(...args:any[])=>unknown>>();
   const emit=(name:string,...args:any[])=>{for(const fn of events.get(name)??[])fn(...args);};
   let calls=0,nativeOpens=0,features!:DesktopFeatures,life!:CompanionLife;
-  const host={native:{context:()=>({identity:'Fixture companion'})},records:{getLibrary:()=>new CompanionRecordLibrary(root,'UTC')},
+  const host={native:{context:()=>({identity:'Fixture companion'}),attention:{markOwnerEffect(){}}},records:{getLibrary:()=>new CompanionRecordLibrary(root,'UTC')},
     workspace:{status:()=>({state:'ready',target}),storageId:()=> 'fixture-storage',companionSettings:()=>settings,
       homeScope(){return {workspaceId:target.id,path:target.path,storageId:this.storageId(),bootId:'fixture-boot',generation:0};},
       readCompanionHome:()=>undefined,

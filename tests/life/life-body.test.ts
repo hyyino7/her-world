@@ -79,7 +79,7 @@ test('the desktop and room use one saved body through pending sleep, arrival, ca
     writeFileSync(join(directory, 'garden.json'), JSON.stringify(garden));
   }
   const registry = {get: (id: string) => workspaces.find(w => w.id === id)};
-  const host = {native: {}, workspace: {status: () => ({state: 'ready', target}), storageId: () => target.id,
+  const host = {native: {attention:{markOwnerEffect(){}}}, workspace: {status: () => ({state: 'ready', target}), storageId: () => target.id,
     homeScope: () => ({workspaceId: target.id, path: target.path, storageId: target.id, bootId: 'fixture', generation}),
     runtime:{config:{ownerActorId:'owner',companionId:'fish'},identity:()=>({displayName:'Fixture'}),store:{meta:()=>undefined}}}} as unknown as PetCoreHost;
   const frames: {type: string; value: any}[] = [];
@@ -169,7 +169,7 @@ test('paused or absent Life permits explicit body and garden work without passiv
   const garden = createGarden(now); garden.care.autoEnabled = true;
   writeFileSync(join(directory,'home.json'),JSON.stringify(body));
   writeFileSync(join(directory,'garden.json'),JSON.stringify(garden));
-  const host = {native:{},records:{getLibrary:()=>new CompanionRecordLibrary(base,'Asia/Ho_Chi_Minh')},workspace:{status:()=>({state:'ready',target}),storageId:()=>target.id,
+  const host = {native:{attention:{markOwnerEffect(){}}},records:{getLibrary:()=>new CompanionRecordLibrary(base,'Asia/Ho_Chi_Minh')},workspace:{status:()=>({state:'ready',target}),storageId:()=>target.id,
     homeScope(){return {workspaceId:target.id,path:target.path,storageId:this.storageId(),bootId:'fixture-boot',generation:0};},
     readCompanionHome:()=>undefined,
     runtime:{config:{ownerActorId:'owner',companionId:'fish'},identity:()=>({displayName:'Fixture',companionId:'fish'}),store:{meta:()=>undefined}}}} as unknown as PetCoreHost;

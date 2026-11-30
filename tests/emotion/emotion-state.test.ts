@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import {createUserMessage} from '@deepseek-ai/dsh-llm';
 import { createCore } from '../../src/core/index.js';
 import { emotionFor, CompanionEmotion } from '../../src/emotion/plugin.js';
 import type { Result } from '../../src/contracts/common.js';
@@ -96,6 +97,9 @@ test('all nine semantic feelings work without displays, Memory or invented numer
     const saved=ok(await host.services.preferences.save(host.operator.request('bind'),{expectedRevision:prefs.revision,workspace:{id:'repo',path:repo,title:'Repo'},conversation:prefs.conversation}));
     ok(await host.services.workspace.initialize(host.operator.request('init'),{expectedPreferencesRevision:saved.revision}));
     const emotion=new CompanionEmotion(host),feelings=['happy','calm','sweet','heartache','worry','sad','jealous','anger','boredom'];
+    const settings = host.workspace.companionConfiguration();
+    ok(await host.services.workspace.saveCompanion(host.operator.request('recent'),{workspaceId:'repo',expectedSettings:settings,
+      settings:{...settings,recentMoodCount:8,recentMoodHours:24}}));
     assert.deepEqual(emotion.catalog.supportedFeelings,feelings);
     for (const [index,feeling] of feelings.entries()) {
       await emotion.complete('session',{turn:index+1,workspaceId:'repo',path:repo,memoryIds:[],memoryCalls:new Map(),intent:{feelings:[feeling]}});
@@ -104,11 +108,21 @@ test('all nine semantic feelings work without displays, Memory or invented numer
       assert.equal(emotion.roomSnapshot('repo')?.mood,undefined);
     }
     const events:string[]=[];emotion.onExpression(event=>{if(event.mood)events.push(event.mood);});
+    const binding = host.workspace.homeScope()!;
+    host.native.resolveNativeScope = () => ({...binding, guest:false});
+    const input = createUserMessage({source:{kind:'user'}, content:[{type:'text', text:'继续聊聊'}]});
+    host.native.observeInputs('room',101,[input],undefined,true);
+    host.native.observeInputs('face',100,[input],undefined,true);
+    const turn = {workspaceId:'repo',path:repo,memoryIds:[],memoryCalls:new Map()};
+    const later = {...turn,turn:100,attention:host.native.attention.token('face',100),intent:{mood:'开心',feelings:['happy']}};
+    const earlier = {...turn,turn:101,attention:host.native.attention.token('room',101),intent:{mood:'平静',feelings:['calm']}};
+    assert.ok(later.attention && earlier.attention);
     await Promise.all([
-      emotion.complete('compact',{turn:100,workspaceId:'repo',path:repo,memoryIds:[],memoryCalls:new Map(),intent:{mood:'先完成的回复',feelings:['happy']}}),
-      emotion.complete('room',{turn:101,workspaceId:'repo',path:repo,memoryIds:[],memoryCalls:new Map(),intent:{mood:'随后完成的回复',feelings:['calm']}}),
+      emotion.complete('face',later),
+      emotion.complete('room',earlier),
     ]);
-    assert.deepEqual(events,['先完成的回复','随后完成的回复'],'Concurrent surfaces both publish their accepted emotional updates');
-    assert.equal(emotion.current('repo')?.mood,'随后完成的回复');
+    assert.deepEqual(events,['开心']);
+    assert.equal(emotion.current('repo')?.mood,'开心','按准入顺序保留后领号的心情');
+    assert.equal((await emotion.experience('repo')).moods.at(-1)?.mood,'平静','旧轮的感受仍进入情绪经历');
   } finally {await host.close();rmSync(root,{recursive:true,force:true});}
 });
