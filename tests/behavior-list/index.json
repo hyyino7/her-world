@@ -141,36 +141,6 @@
       "families": []
     },
     {
-      "id": "B12",
-      "categories": [
-        "QQ 收件恢复"
-      ],
-      "level": "L2",
-      "file": "tests/behavior-list/channels.test.mjs",
-      "name": "QQ 渠道入口收件后重启不丢失且不重复送达",
-      "l1Stage": "阶段 3",
-      "families": [],
-      "policyCells": [
-        "5.8.2#5/来源",
-        "5.8.2#5/选择",
-        "5.8.2#5/生命周期"
-      ]
-    },
-    {
-      "id": "B13",
-      "categories": [
-        "换目录时在途请求不写旧目录"
-      ],
-      "level": "L2",
-      "file": "tests/behavior-list/channels.test.mjs",
-      "name": "换目录使在途渠道请求失效且不写旧目录",
-      "l1Stage": "阶段 3",
-      "families": [],
-      "policyCells": [
-        "5.8.2#5/绑定"
-      ]
-    },
-    {
       "id": "B14",
       "categories": [
         "隐藏后取消显示定时器"
@@ -355,7 +325,7 @@
         "5.8.4#room/历史",
         "5.8.4#room/组装"
       ],
-      "decision": "经拍板改变（伙伴预设第 2 点）：QQ 接管和 Room 电视均没有 bash。电视继续拒绝执行所有可见工具。"
+      "decision": "经拍板改变（伙伴预设第 2 点）：Room 电视没有 bash。电视继续拒绝执行所有可见工具。"
     },
     {
       "id": "M2A-03",
@@ -588,16 +558,11 @@
       "id": "M2A-19",
       "categories": [],
       "level": "L2",
-      "file": "tests/behavior-list/policy-qq.test.mjs",
-      "name": "QQ 主人私聊进 home，同一收件可重查且不能授权另一消息",
+      "file": "tests/behavior-list/policy-life.test.mjs",
+      "name": "共享 home 的主人输入、文件权限、记忆与情绪保持同一归属",
       "l1Stage": "阶段 1",
       "families": [],
       "policyCells": [
-        "5.8.2#5/来源",
-        "5.8.2#5/选择",
-        "5.8.3#5/工具",
-        "5.8.3#5/记忆",
-        "5.8.3#5/情绪",
         "5.8.3#2/工具",
         "5.8.3#2/情绪"
       ],
@@ -607,55 +572,17 @@
       "id": "EMOTION-IDENTITY-01",
       "categories": [],
       "level": "L2",
-      "file": "tests/behavior-list/policy-qq.test.mjs",
+      "file": "tests/behavior-list/policy-life.test.mjs",
       "name": "普通 home 的情绪说明沿用 Core 配置的伙伴身份",
       "l1Stage": "阶段 1",
       "families": []
     },
     {
-      "id": "GUEST-IDENTITY-01",
-      "categories": [],
-      "level": "L2",
-      "file": "tests/behavior-list/policy-qq.test.mjs",
-      "name": "QQ guest 的公开前缀沿用 Core 配置的伙伴身份",
-      "l1Stage": "阶段 1",
-      "families": []
-    },
-    {
-      "id": "M2A-20",
-      "categories": [],
-      "level": "L2",
-      "file": "tests/behavior-list/policy-qq.test.mjs",
-      "name": "guest 预设屏蔽继承和晚登记工具，仅组装公开角色卡、身份、情绪与召回",
-      "l1Stage": "阶段 1",
-      "families": [],
-      "policyCells": [
-        "5.8.2#6/来源",
-        "5.8.2#6/选择",
-        "5.8.3#6/工具",
-        "5.8.3#6/记忆",
-        "5.8.4#guest/历史",
-        "5.8.4#guest/组装"
-      ]
-    },
-    {
-      "id": "M2A-21",
-      "categories": [],
-      "level": "L2",
-      "file": "tests/behavior-list/policy-qq.test.mjs",
-      "name": "guest 回复剥离 footer，混入其他来源也不写共享情绪",
-      "l1Stage": "阶段 1",
-      "families": [],
-      "policyCells": [
-        "5.8.3#6/情绪"
-      ]
-    },
-    {
       "id": "M2A-22",
       "categories": [],
       "level": "L1",
-      "file": "tests/behavior-list/policy-qq.test.mjs",
-      "name": "QQ 真实收件在 Life 后续步接管，回顾日记和 Memory 来源跨重启保留",
+      "file": "tests/behavior-list/policy-life.test.mjs",
+      "name": "Life 与回顾在同一 home 留下可跨重启查证的记忆",
       "l1Stage": "阶段 1",
       "families": [],
       "policyCells": [
@@ -669,32 +596,18 @@
         "5.8.3#4/记忆",
         "5.8.4#home/历史"
       ],
-      "decision": "经拍板改变（伙伴预设第 2 点）：QQ 接管和 Room 电视均没有 bash。电视继续拒绝执行所有可见工具。"
+      "decision": "经拍板改变（伙伴预设第 2 点）：主人接管后仍没有 bash，回顾继续写入日记和记忆。"
     },
     {
       "id": "M2A-23",
       "categories": [],
       "level": "L2",
-      "file": "tests/behavior-list/policy-qq.test.mjs",
-      "name": "QQ 补答重查原消息，同名换绑后旧授权失效",
+      "file": "tests/behavior-list/policy-life.test.mjs",
+      "name": "同名换绑后旧共享 home 的主人输入失去资格",
       "l1Stage": "阶段 1",
       "families": [],
       "policyCells": [
-        "5.8.2#5/来源",
-        "5.8.2#5/绑定",
         "5.8.2#2/绑定"
-      ]
-    },
-    {
-      "id": "M2A-24",
-      "categories": [],
-      "level": "L2",
-      "file": "tests/behavior-list/policy-qq.test.mjs",
-      "name": "QQ 补答在途关闭渠道，晚到回复不能送出",
-      "l1Stage": "阶段 1",
-      "families": [],
-      "policyCells": [
-        "5.8.2#5/生命周期"
       ]
     },
     {
@@ -749,18 +662,6 @@
       ]
     },
     {
-      "id": "M2A-29",
-      "categories": [],
-      "level": "L2",
-      "file": "tests/regressions/audit-qq-recovery.test.mjs",
-      "name": "guest input recovers as a guest, while a closed component preserves it until re-enabled",
-      "l1Stage": "阶段 1",
-      "families": [],
-      "policyCells": [
-        "5.8.2#6/生命周期"
-      ]
-    },
-    {
       "id": "M2A-30",
       "categories": [],
       "level": "L2",
@@ -798,18 +699,6 @@
       ]
     },
     {
-      "id": "M2A-33",
-      "categories": [],
-      "level": "L2",
-      "file": "tests/behavior-list/policy-qq.test.mjs",
-      "name": "QQ guest 已准入的消息在会话 cwd 或组合预设变化后被拒",
-      "l1Stage": "阶段 1",
-      "families": [],
-      "policyCells": [
-        "5.8.2#6/绑定"
-      ]
-    },
-    {
       "id": "M2A-34",
       "categories": [],
       "level": "L2",
@@ -819,30 +708,6 @@
       "families": [],
       "policyCells": [
         "5.8.2#9/绑定"
-      ]
-    },
-    {
-      "id": "M2A-35",
-      "categories": [],
-      "level": "L2",
-      "file": "tests/behavior-list/policy-qq.test.mjs",
-      "name": "关闭渠道取消 home 里已准入的 QQ 主人轮次",
-      "l1Stage": "阶段 1",
-      "families": [],
-      "policyCells": [
-        "5.8.2#5/生命周期"
-      ]
-    },
-    {
-      "id": "M2A-36",
-      "categories": [],
-      "level": "L2",
-      "file": "tests/behavior-list/policy-qq.test.mjs",
-      "name": "关闭渠道取消已准入的 QQ guest 轮次",
-      "l1Stage": "阶段 1",
-      "families": [],
-      "policyCells": [
-        "5.8.2#6/生命周期"
       ]
     },
     {
@@ -897,7 +762,7 @@
       "categories": [],
       "level": "L1",
       "file": "dist/tests/core/context-contracts.test.js",
-      "name": "重启按目录和前缀恢复 guest 与 Room 且拒绝不匹配的 guest 预设",
+      "name": "重启后 Room 复用当面会话及原生日志",
       "l1Stage": "阶段 2",
       "families": []
     },
@@ -1291,20 +1156,11 @@
       "families": []
     },
     {
-      "id": "2A3D-03",
-      "categories": [],
-      "level": "L1",
-      "file": "tests/behavior-list/entries-lifecycle.test.mjs",
-      "name": "3D 桌宠探测抛错时保留告警并继续送达 QQ",
-      "l1Stage": "阶段 2",
-      "families": []
-    },
-    {
       "id": "2A3D-04",
       "categories": [],
       "level": "L1",
       "file": "tests/behavior-list/entries-lifecycle.test.mjs",
-      "name": "3D 主动消息先呈现再走渠道且无送达时报错",
+      "name": "3D 主动消息在桌宠呈现并在无法送达时报错",
       "l1Stage": "阶段 2",
       "families": []
     },
@@ -1531,7 +1387,7 @@
       ],
       "level": "L1",
       "file": "tests/behavior-list/presentation-r7.test.mjs",
-      "name": "六个外围入口全关时原生聊天、Memory、身体与钱包仍可用",
+      "name": "五个外围入口全关时原生聊天、Memory、身体与钱包仍可用",
       "l1Stage": "阶段 3",
       "families": []
     },
@@ -1542,7 +1398,7 @@
       ],
       "level": "L1",
       "file": "tests/behavior-list/presentation-r7.test.mjs",
-      "name": "反序挂载、逐关和重载六个外围入口时在途生活计划继续且可撤销资源随入口切换",
+      "name": "反序挂载、逐关和重载五个外围入口时在途生活计划继续且可撤销资源随入口切换",
       "l1Stage": "阶段 3",
       "families": [
         "关闭后晚到的录音与取消"
@@ -1625,26 +1481,6 @@
       "families": []
     },
     {
-      "id": "3-VOICE-03",
-      "categories": [],
-      "level": "L1",
-      "file": "tests/behavior-list/presentation-voice.test.mjs",
-      "name": "启用 QQ 语音但 Voice 缺席时，一条语音回复降级为一条纯文字",
-      "l1Stage": "阶段 3",
-      "families": []
-    },
-    {
-      "id": "3-VOICE-04",
-      "categories": [],
-      "level": "L1",
-      "file": "tests/behavior-list/presentation-voice.test.mjs",
-      "name": "关闭 Channels 时，即使查询尚未结束也会立即取消 QQ 语音",
-      "l1Stage": "阶段 3",
-      "families": [
-        "关闭后晚到的录音与取消"
-      ]
-    },
-    {
       "id": "3-ROOM-IMAGES-01",
       "categories": [],
       "level": "L2",
@@ -1679,24 +1515,6 @@
       "level": "L2",
       "file": "tests/behavior-list/room-images.test.mjs",
       "name": "Room 图片拒绝越过目录所有者的符号链接",
-      "l1Stage": "阶段 3",
-      "families": []
-    },
-    {
-      "id": "3-CHANNELS-01",
-      "categories": [],
-      "level": "L2",
-      "file": "tests/behavior-list/channels.test.mjs",
-      "name": "Channels 只刷新当前绑定并跟随 home 写入、运行、暂停和卸载",
-      "l1Stage": "阶段 3",
-      "families": []
-    },
-    {
-      "id": "3-CHANNELS-02",
-      "categories": [],
-      "level": "L2",
-      "file": "tests/behavior-list/channels.test.mjs",
-      "name": "钱包的 world.changed 刷新不发送 QQ 主动消息",
       "l1Stage": "阶段 3",
       "families": []
     },
@@ -1857,26 +1675,6 @@
       "families": []
     },
     {
-      "id": "3-CHANNELS-04",
-      "categories": [],
-      "level": "L2",
-      "file": "tests/regressions/mapped-channel-path-binding.test.mjs",
-      "name": "queued world notice cannot reuse the same workspace after its binding generation changes",
-      "l1Stage": "阶段 3",
-      "families": []
-    },
-    {
-      "id": "3-VOICE-05",
-      "categories": [],
-      "level": "L1",
-      "file": "tests/behavior-list/presentation-voice.test.mjs",
-      "name": "撤销在途的 QQ 语音合成不会改发文字",
-      "l1Stage": "阶段 3",
-      "families": [
-        "关闭后晚到的录音与取消"
-      ]
-    },
-    {
       "id": "3-ROOM-CHAT-01",
       "categories": [],
       "level": "L2",
@@ -2003,17 +1801,6 @@
       "families": []
     },
     {
-      "id": "3-VOICE-06",
-      "categories": [],
-      "level": "L1",
-      "file": "tests/behavior-list/presentation-voice.test.mjs",
-      "name": "回到 A 后取消旧 QQ 合成并保持零送达",
-      "l1Stage": "阶段 3",
-      "families": [
-        "关闭后晚到的录音与取消"
-      ]
-    },
-    {
       "id": "LEDGER-BINDING-01",
       "categories": [
         "换目录时在途请求不写旧目录"
@@ -2052,15 +1839,6 @@
       "families": []
     },
     {
-      "id": "LEDGER-CHANNEL-01",
-      "categories": [],
-      "level": "L1",
-      "file": "tests/behavior-list/usage-ledger.test.mjs",
-      "name": "QQ 主人和访客跨账号合计，旧记录停写，账本不可读时渠道设置仍可保存",
-      "l1Stage": "阶段 3",
-      "families": []
-    },
-    {
       "id": "COST-BASELINE-01",
       "categories": [],
       "level": "L1",
@@ -2075,15 +1853,6 @@
       "level": "L1",
       "file": "tests/behavior-list/companion-preset.test.mjs",
       "name": "C1 标准会话在绑定区内仍使用普通首步权限",
-      "l1Stage": "阶段 1",
-      "families": []
-    },
-    {
-      "id": "C1-PRESET-2",
-      "categories": [],
-      "level": "L1",
-      "file": "tests/behavior-list/companion-preset.test.mjs",
-      "name": "C1 原 QQ 凭证在过渡期旧 home 结清，换家后旧 home 失去资格",
       "l1Stage": "阶段 1",
       "families": []
     },
@@ -2187,15 +1956,6 @@
       "families": []
     },
     {
-      "id": "C1-PRESET-13",
-      "categories": [],
-      "level": "L1",
-      "file": "tests/behavior-list/companion-preset.test.mjs",
-      "name": "C1 旧 home 等待渠道与生活都能确认，微信重试空记录允许换家",
-      "l1Stage": "阶段 1",
-      "families": []
-    },
-    {
       "id": "C1-PRESET-14",
       "categories": [],
       "level": "L1",
@@ -2205,20 +1965,11 @@
       "families": []
     },
     {
-      "id": "C1-PRESET-15",
-      "categories": [],
-      "level": "L1",
-      "file": "tests/behavior-list/companion-preset.test.mjs",
-      "name": "C1 渠道单独运行时保留旧 home",
-      "l1Stage": "阶段 1",
-      "families": []
-    },
-    {
       "id": "C1-PRESET-16",
       "categories": [],
       "level": "L1",
       "file": "tests/behavior-list/companion-preset.test.mjs",
-      "name": "C1 运行中的 home 切到当面后撤销生活段、唤醒、主人收件和上游世界工具",
+      "name": "C1 运行中的 home 切到当面后撤销生活段、唤醒和上游世界工具",
       "l1Stage": "阶段 1",
       "families": []
     },
@@ -2228,15 +1979,6 @@
       "level": "L1",
       "file": "tests/behavior-list/companion-preset.test.mjs",
       "name": "C1 当面文件工具保护已合上的日记，今天和待补写日期按原规则开放",
-      "l1Stage": "阶段 1",
-      "families": []
-    },
-    {
-      "id": "C1-PRESET-18",
-      "categories": [],
-      "level": "L1",
-      "file": "tests/behavior-list/companion-preset.test.mjs",
-      "name": "C1 渠道补复制按冷日志的当前预设排除切成标准的 guest",
       "l1Stage": "阶段 1",
       "families": []
     },

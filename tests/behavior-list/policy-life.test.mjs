@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdirSync,symlinkSync,unlinkSync,writeFileSync} from 'node:fs';
+import {mkdirSync,symlinkSync,unlinkSync,readFileSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
 import {fixture,until,value} from './fixture.mjs';
-import {assertEmotion,footer,nextReview,prepareMemory} from './policy-evidence.mjs';
+import {assertEmotion,assertObservation,footer,nextReview,prepareMemory} from './policy-evidence.mjs';
 import {cordisFixture,eventually} from './entries-lifecycle.test.mjs';
 
 const beforeReview=new Date(2026,10,15,22,59).toISOString();
@@ -350,4 +350,100 @@ test('Life 自主输入只准 home，途中绑定变化使下一步被拒',async
     f.workspace.path=f.repo;
     await f.end(active,'aborted');
   }
+});
+
+test('普通 home 的情绪说明沿用 Core 配置的伙伴身份',async t=>{
+  const f=await fixture(t,{policy:true,emotion:true,economy:false,life:false});
+  const active=await f.begin((await f.home()).id);
+  const section=name=>active.prompt.sections.find(row=>row.name===name).text;
+  assert.match(section('chatpet.profile'),/Fixture\nSynthetic companion/);
+  const guide=section('chatpet.expression-guide').split('\n')[0];
+  await f.end(active);
+  assert.doesNotMatch(guide,/大肥鱼/);
+  assert.match(guide,/桌面和房间里的都是你/);
+});
+
+test('共享 home 的主人输入、文件权限、记忆与情绪保持同一归属',async t=>{
+  const f=await fixture(t,{policy:true,memory:true,emotion:true,life:false,economy:false});
+  const home=await f.home();
+  await prepareMemory(f,home.id);
+  const message=input('user');
+  assert.equal(f.host.native.acceptsInput(home.id,message),true);
+  const active=await f.begin(home.id,message);
+  assert.equal(f.host.native.isAutonomous(home.id),false);
+  for (let step=0;step<2;step++) {
+    assert.ok(['read','write','edit'].every(name=>f.schemas(active).includes(name)));
+    assert.ok(!f.schemas(active).includes('bash'));
+    await assert.rejects(f.tool(active,'bash',{}),/不可用/);
+    if (step===0) await f.step(active);
+  }
+  await f.end(active,'completed',footer('Native owner'));
+  await assertEmotion(f,'Native owner');
+  assertObservation(f,home.id,message.id,'owner_statement','owner');
+});
+
+test('Life 与回顾在同一 home 留下可跨重启查证的记忆',async t=>{
+  let createSession;
+  const f=await fixture(t,{policy:true,emotion:true,economy:false,now:beforeReview,memory:true,
+    configure(services){createSession=t.mock.method(services.get('sessionController'),'create');}});
+  await f.enable();
+  const home=await f.home();
+  assert.equal(createSession.mock.callCount(),1);
+  await prepareMemory(f,home.id);
+  const autonomous=input('dsh-world-life');
+  const active=await f.begin(home.id,autonomous);
+  assert.equal(f.host.native.isAutonomous(home.id),true);
+  assert.ok(!f.schemas(active).includes('bash'));
+  await assert.rejects(f.tool(active,'bash',{}),/自主生活仅使用当前生活能力/);
+  const owner=input('user');
+  home.steer(owner);
+  assert.ok(home.inbox.nextStep.some(message=>message.id===owner.id));
+  assert.ok(!home.inbox.nextTurn.some(message=>message.id===owner.id));
+  await f.step(active,[owner]);
+  assert.equal(f.host.native.isAutonomous(home.id),false);
+  assert.ok(f.schemas(active).includes('edit'));
+  await f.end(active);
+  assert.equal(home.session.snapshotEvents().filter(event=>event.type==='turn/start').length,1);
+  const lifeSource=assertObservation(f,home.id,autonomous.id,'virtual_action','fish');
+  const review=await nextReview(f,t);
+  assert.equal(review.home.id,home.id);
+  const path=join(f.repo,'.chatpet/diary',review.message.source.reviewDay+'.md');
+  const writing=await f.begin(home.id,review.message);
+  await f.tool(writing,'write',{file_path:path,content:'Synthetic diary after Life.'});
+  await f.end(writing,'completed','Synthetic review recorded in Memory');
+  const reviewSource=assertObservation(f,home.id,review.message.id,'virtual_action','fish');
+  const reply=assertObservation(f,home.id,null,'model_interpretation','fish');
+  assert.ok(reply.rootSourceIds.includes(reviewSource.sourceId));
+  assert.equal(reply.text,'Synthetic review recorded in Memory');
+  await f.restart();
+  assert.equal((await f.home()).id,home.id);
+  assert.equal(createSession.mock.callCount(),0);
+  assert.equal(readFileSync(path,'utf8'),'Synthetic diary after Life.');
+  await prepareMemory(f,home.id);
+  assert.deepEqual(assertObservation(f,home.id,null,'model_interpretation','fish'),reply);
+  const received=assertObservation(f,home.id,owner.id,'owner_statement','owner');
+  assert.equal(await f.service('petMemory').connection.validate({
+    sources:[lifeSource,received,reviewSource,reply].map(row=>({id:row.sourceId,revision:'1'})),memories:[],
+  },f.host.workspace.storageId()),'eligible');
+});
+
+test('同名换绑后旧共享 home 的主人输入失去资格',async t=>{
+  const {cpSync}=await import('node:fs');
+  const f=await fixture(t,{policy:true,life:false,economy:false});
+  const home=await f.home(), message=input('user');
+  const accept=()=>f.host.native.acceptsInput(home.id,message);
+  assert.equal(accept(),true);
+  const active=await f.begin(home.id,message);
+  const old=f.host.workspace.status().target;
+  const replacement=join(f.root,'same-named-binding');
+  mkdirSync(replacement);
+  cpSync(join(f.repo,'.chatpet'),join(replacement,'.chatpet'),{recursive:true});
+  await f.bind(replacement);
+  assert.equal(f.host.workspace.status().target.id,old.id);
+  assert.equal(f.host.workspace.status().target.title,old.title);
+  assert.equal(f.host.native.nativeScopeFor(home.id),undefined);
+  const decision=await f.middleware('agent/pre-step', [{agent:home,turn:active.turn,step:2,
+    messages:[input('user')],signal:new AbortController().signal}], async()=>({kind:'enter',messages:[]}));
+  assert.equal(decision.kind,'reject');
+  await f.end(active,'aborted');
 });

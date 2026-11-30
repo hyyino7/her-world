@@ -5,9 +5,9 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
 const index = JSON.parse(readFileSync(new URL('./index.json', import.meta.url), 'utf8'));
-const categories = ['计划续行','同请求重试不重复生效','效果已落盘后结算失败再重启','睡眠中投喂的终态','种地时钟不倒退','离线消耗额度','日记按原日期恢复','历史日记保护','输入持久化先于确认','送达与记忆召回分开','阅读必须有真实文本','QQ 收件恢复','换目录时在途请求不写旧目录','隐藏后取消显示定时器','缺库不得空白替代'];
+const categories = ['计划续行','同请求重试不重复生效','效果已落盘后结算失败再重启','睡眠中投喂的终态','种地时钟不倒退','离线消耗额度','日记按原日期恢复','历史日记保护','输入持久化先于确认','送达与记忆召回分开','阅读必须有真实文本','换目录时在途请求不写旧目录','隐藏后取消显示定时器','缺库不得空白替代'];
 const families = ['日记与回顾','种地时钟','计划推进与完成契约','关闭后晚到的录音与取消','换包后 Core 配置仍在'];
-test('索引覆盖十五类和五个 L1 故障家族并保留合法固定身份', () => {
+test('索引覆盖十四类和五个 L1 故障家族并保留合法固定身份', () => {
   assert.equal(index.version, 1);
   const ids = new Set(), identities = new Set();
   for (const row of index.entries) {
@@ -26,11 +26,11 @@ test('索引覆盖十五类和五个 L1 故障家族并保留合法固定身份'
 });
 
 test('5.8 会话策略每格都有有效的非 L3 行为测试', () => {
-  const rows = ['1','2','3','4','5','6','7','8-chat','8-tv','9'];
+  const rows = ['1','2','3','4','7','8-chat','8-tv','9'];
   const expected = new Set([
     ...rows.flatMap(row => ['来源','选择','生命周期','绑定'].map(cell => `5.8.2#${row}/${cell}`)),
     ...rows.flatMap(row => ['工具','记忆','情绪'].map(cell => `5.8.3#${row}/${cell}`)),
-    ...['home','owner','desktop','room','guest','whisper'].flatMap(row =>
+    ...['home','owner','desktop','room','whisper'].flatMap(row =>
       ['历史','组装'].map(cell => `5.8.4#${row}/${cell}`)),
   ]);
   const covered = new Set();

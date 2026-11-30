@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {existsSync, mkdirSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {qqTransport} from './qq-transport.mjs';
 import {fixture, until, value} from './fixture.mjs';
 
 const route = {sessionId:'home',provider:'deepseek-official',model:'deepseek-flash'};
@@ -188,48 +187,4 @@ test('home 预算按账本跨线每天送达一次，压缩等下一条助手消
   assert.deepEqual(unreadable.life.spend,saved);
   assert.equal(unreadable.running,true);
   assert.equal(messages().length,2);
-});
-
-test('QQ 主人和访客跨账号合计，旧记录停写，账本不可读时渠道设置仍可保存', async t => {
-  const transport = qqTransport(t);
-  const f = await fixture(t,{channels:true,console:true,life:false,economy:false,now,configure(services){
-    services.set('agentPresets',{composedPreset:scope=>services.get('agents').list()
-      .find(agent=>agent.ctx===scope)?.session.header.agentPreset});
-  }});
-  const request = async (endpoint, input={}) => value(await f.settings(endpoint,{workspaceId:'world',...input}));
-  const configure = async qq => {
-    const {messaging} = await request('channelStatus');
-    return (await request('messagingSettings',{expected:messaging.config,next:{qq}})).messaging;
-  };
-  const old = () => ['channel-usage','channel-usage-event'].map(kind=>f.host.workspace.runtime.store.all(kind));
-  assert.deepEqual(old(),[[],[]]);
-  for (const [i,accountId,userId] of [[1,'100','200'],[2,'101','201']]) {
-    await configure({enabled:true,accountId,ownerSpeakerId:'200',allowPrivate:['200','201']});
-    const messageId='usage-'+i;
-    transport.gateway.onPrivateMessage({kind:'private',selfId:accountId,userId,messageId,text:'Synthetic QQ'});
-    const pending = () => f.agents().find(agent=>agent.inbox.nextTurn.some(row=>row.source.identity?.platformMessageId===messageId));
-    await until(pending,'QQ 输入按身份投递到原生会话');
-    const agent = pending(), message = agent.inbox.nextTurn.find(row=>row.source.identity?.platformMessageId===messageId);
-    assert.equal(agent.id === (await f.home()).id,i===1);
-    const active = await f.begin(agent.id,message);
-    await run(f,{...route,sessionId:agent.id});
-    await f.end(active);
-    await until(()=>transport.sent.length===i,'QQ 回复已送达');
-    const {qq,wechat} = (await request('channelStatus')).messaging;
-    assert.deepEqual([qq.usage.calls,qq.usage.input,qq.usage.read,qq.usage.write,qq.usage.output,wechat.usage.calls],
-      [i,i*100,i*40,i*5,i*10,0]);
-    assert.deepEqual(old(),[[],[]]);
-  }
-  const page = await report(f);
-  assert.deepEqual(page.groups.map(row=>row.entry).sort(),['qq-guest','qq-owner']);
-  await f.restart();
-  const {messaging} = await request('channelStatus');
-  assert.equal(messaging.qq.usage.yuan,page.summary.yuan);
-  writeFileSync(join(f.repo,'.chatpet/data/usage/ledger.sqlite'),'synthetic unreadable ledger');
-  const saved = await configure({enabled:false});
-  assert.equal(saved.qq.usage.issue,'unavailable');
-  assert.equal(saved.wechat.usage.issue,'unavailable');
-  assert.equal(saved.qq.state,'off');
-  assert.equal((await request('channelStatus')).messaging.config.qq.enabled,false);
-  assert.deepEqual(old(),[[],[]]);
 });

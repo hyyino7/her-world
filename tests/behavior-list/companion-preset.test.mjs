@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
-import {createChannelHomes} from '../../dist/src/channels/sessions.js';
-import {createQQInbox, probeQQAdmission} from '../../dist/src/channels/qq-inbox.js';
 
 test('C1 标准会话在绑定区内仍使用普通首步权限', async t => {
   const f = await fixture(t, {policy:true, life:false, emotion:true});
@@ -14,43 +12,6 @@ test('C1 标准会话在绑定区内仍使用普通首步权限', async t => {
   assert.ok(!JSON.stringify(turn.prompt.sections).includes('Synthetic companion'));
   await assert.rejects(f.tool(turn,'pet_emotion_update',{}),/不可用/);
   await f.end(turn);
-});
-
-test('C1 原 QQ 凭证在过渡期旧 home 结清，换家后旧 home 失去资格', async t => {
-  const f = await fixture(t, {economy:false,openHome:false});
-  const api = f.service('sessionController');
-  const {sessionId} = await api.create({sessionId:'legacy-home', workspaceId:'world', agentPreset:'standard'});
-  const old = f.agent(sessionId);
-  f.host.workspace.runtime.store.put('companion-home', f.host.workspace.storageId(), {sessionId});
-  const identity = {channel:'qq',accountId:'100',conversationType:'private',
-    conversationId:'200',speakerId:'qq:200',platformMessageId:'probe-checkpoint'};
-  const message = {id:'probe-native-id',role:'user',source:{kind:'user',identity},
-    content:[{type:'text',text:'合成收件'}]};
-  const inbox = createQQInbox({store:f.host.workspace.runtime.store,storageId:f.host.workspace.storageId(),
-    active:()=>true, allowed:()=>true, owner:()=>true,
-    probe:submission=>probeQQAdmission(old.ctx,submission,()=>true)});
-  const input = inbox.receive({identity,text:'合成收件',at:new Date().toISOString(),record:false,directed:true,replyToSelf:false});
-  const batch = inbox.batch([inbox.ready(input,'v1',true)],'合成收件',[]);
-  inbox.checkpoint(batch,{sessionId,message});
-  assert.equal(await inbox.reconcile(batch),'ready');
-  const original = inbox.current(batch.key).submission;
-  const routes = createChannelHomes(old.ctx, f.host, {dataDirectory:f.repo, ownerHome:f.home,
-    identityAllowed:()=>true,ownerIdentity:()=>true,active:()=>true});
-  try {
-    assert.equal((await routes.open(identity,original.sessionId)).id,sessionId);
-    old.followup(original.message);
-    const turn = await f.begin(sessionId,original.message);
-    await f.end(turn);
-    const switched = await f.home();
-    assert.notEqual(switched.id,sessionId,'原日志已确认时应能安全交接');
-    assert.equal(await inbox.reconcile(batch),'admitted');
-    assert.equal(inbox.pendingBatches().length,0);
-    const current = await f.home();
-    assert.notEqual(current.id,sessionId,'凭证结清后仍停在旧 home');
-    assert.equal(current.session.header.agentPreset,'chatpet-companion-life');
-    assert.equal(f.host.workspace.sessionStatus(old.session,f.registry),null);
-    await assert.rejects(routes.open(identity,original.sessionId),/不能转交其他会话/);
-  } finally {routes.stop();}
 });
 
 test('C1 普通会话只保留 DSH 正文，账本照记标准预设', async t => {
@@ -139,7 +100,8 @@ test('C1 手动新建生活会话仍被拒绝并给出正确提示',async t=>{
 test('C1 旧生活记录无法读取时保留原 home，记录恢复后在安全点换家',async t=>{
   const {symlinkSync,unlinkSync,writeFileSync}=await import('node:fs');
   const {join}=await import('node:path');
-  const f=await fixture(t,{channels:true,openHome:false});
+  const f=await fixture(t,{openHome:false});
+  f.host.native.companionPorts.register('ownerReceiptsBusy',async()=>()=>false);
   const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'original-home'});
   f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
   const path=join(f.repo,'.chatpet/data/life/life.json');
@@ -196,7 +158,8 @@ test('C1 当面轮只观察一次、只改一次情绪，旧积压不能带入�
 test('C1 在途生活投递在旧 home 按原消息确认，安全换家只记一次送达',async t=>{
   const {createLifeStore}=await import('#dsh-world/life/lifeStore');
   const {join}=await import('node:path');
-  const f=await fixture(t,{channels:true,openHome:false,economy:false});
+  const f=await fixture(t,{openHome:false,economy:false});
+  f.host.native.companionPorts.register('ownerReceiptsBusy',async()=>()=>false);
   const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'legacy-life'});
   f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
   const raw=createLifeStore(join(f.repo,'.chatpet/data/life'),'UTC'), at=new Date().toISOString();
@@ -224,8 +187,8 @@ test('C1 启动时未准入的旧闹钟和回顾在旧 home 补投结清，下�
   const {createLifeStore} = await import('#dsh-world/life/lifeStore');
   const {join} = await import('node:path');
   for (const source of ['plan','review']) await t.test(source, async sub => {
-    const f = await fixture(sub,{channels:true,openHome:false,economy:false,timeouts:true});
-    await f.service('petChannels').refresh();
+    const f = await fixture(sub,{openHome:false,economy:false,timeouts:true});
+    f.host.native.companionPorts.register('ownerReceiptsBusy',async()=>()=>false);
     const {sessionId} = await f.service('sessionController').create({workspaceId:'world',sessionId:'legacy-life'});
     f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
     const pointer = () => f.host.workspace.readCompanionHome(f.host.workspace.homeScope(),false)?.sessionId;
@@ -311,20 +274,6 @@ test('C1 生活运行时当面可以设、查、取消同一个闹钟',async t=>
   await f.end(turn);
 });
 
-test('C1 旧 home 等待渠道与生活都能确认，微信重试空记录允许换家', async t => {
-  const f=await fixture(t,{channels:true,openHome:false});
-  await f.service('petChannels').refresh();
-  const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'wechat-old'});
-  const store=f.host.workspace.runtime.store;
-  store.put('companion-home',f.host.workspace.storageId(),{sessionId});
-  store.put('channel-received','wx',{state:'started'});
-  assert.equal((await f.home()).id,sessionId,'旧微信收件缺少归属时须保留');
-  store.put('channel-received','wx',{state:'started',storageId:f.host.workspace.storageId(),owner:true});
-  assert.equal((await f.home()).id,sessionId);
-  store.put('channel-received','wx',null);
-  assert.notEqual((await f.home()).id,sessionId);
-});
-
 test('C1 旧 home 在缺少任一交接端口或端口失效时保留', async t => {
   const f=await fixture(t,{openHome:false});
   const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'no-channel'});
@@ -336,37 +285,21 @@ test('C1 旧 home 在缺少任一交接端口或端口失效时保留', async t 
   }
 });
 
-test('C1 渠道单独运行时保留旧 home', async t => {
-  const f=await fixture(t,{channels:true,life:false,openHome:false});
-  await f.service('petChannels').refresh();
-  const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'no-life'});
-  f.host.workspace.runtime.store.put('companion-home',f.host.workspace.storageId(),{sessionId});
-  assert.equal((await f.home()).id,sessionId);
-});
-
-test('C1 运行中的 home 切到当面后撤销生活段、唤醒、主人收件和上游世界工具', async t => {
+test('C1 运行中的 home 切到当面后撤销生活段、唤醒和上游世界工具', async t => {
   const f = await fixture(t,{economy:false});
   const home = await f.home(), other = f.agent(await f.create('another-face'));
-  const identity={channel:'qq',accountId:'100',conversationType:'private',conversationId:'200',speakerId:'qq:200'};
-  const routes = createChannelHomes(home.ctx,f.host,{dataDirectory:f.repo,ownerHome:f.home,
-    identityAllowed:()=>true,ownerIdentity:()=>true,active:()=>true});
-  try {
-    await f.enable();
-    await routes.open(identity);
-    const message={id:'life-input',role:'user',source:{kind:'dsh-world-life'},content:[]};
-    const admission=()=>f.host.native.sourceTable.admit({sessionId:home.id,message}).kind;
-    const prompt=()=>home.ctx.systemPrompt.assemble({agent:home});
-    assert.match(await prompt(),/当前的自主规划投递会话/);
-    assert.equal(admission(),'accepted');
-    assert.ok(routes.allowsReply(home.id,identity));
-    home.session.append('agent-preset/selected',{agentPreset:'chatpet-companion-face'});
-    await f.emit('agent/created',{agent:other});
-    assert.deepEqual({
-      lifePrompt:(await prompt()).includes('当前的自主规划投递会话'), lifeInput:admission(),
-      ownerRoute:routes.allowsReply(home.id,identity),
-      alarmDefinitions:other.ctx.tools.definitions().filter(tool=>tool.name==='plan_next').length,
-    },{lifePrompt:false,lifeInput:'rejected',ownerRoute:false,alarmDefinitions:1});
-  } finally {routes.stop();}
+  await f.enable();
+  const message={id:'life-input',role:'user',source:{kind:'dsh-world-life'},content:[]};
+  const admission=()=>f.host.native.sourceTable.admit({sessionId:home.id,message}).kind;
+  const prompt=()=>home.ctx.systemPrompt.assemble({agent:home});
+  assert.match(await prompt(),/当前的自主规划投递会话/);
+  assert.equal(admission(),'accepted');
+  home.session.append('agent-preset/selected',{agentPreset:'chatpet-companion-face'});
+  await f.emit('agent/created',{agent:other});
+  assert.deepEqual({
+    lifePrompt:(await prompt()).includes('当前的自主规划投递会话'), lifeInput:admission(),
+    alarmDefinitions:other.ctx.tools.definitions().filter(tool=>tool.name==='plan_next').length,
+  },{lifePrompt:false,lifeInput:'rejected',alarmDefinitions:1});
 });
 
 test('C1 当面文件工具保护已合上的日记，今天和待补写日期按原规则开放', async t => {
@@ -393,37 +326,11 @@ test('C1 当面文件工具保护已合上的日记，今天和待补写日期�
   await f.end(turn);
 });
 
-test('C1 渠道补复制按冷日志的当前预设排除切成标准的 guest', async t => {
-  const {mkdirSync,existsSync}=await import('node:fs'),{join}=await import('node:path');
-  const {createHash}=await import('node:crypto');
-  const f=await fixture(t,{life:false,economy:false});
-  const hash='a'.repeat(64), prefix='chatpet-guest-'+hash+'-';
-  const directory=join(f.repo,'.chatpet/data/channels/conversations',hash);
-  mkdirSync(directory,{recursive:true});
-  const ws=await f.registry.create(directory), logs=f.service('petTranscripts');
-  const sessions=f.service('sessions');
-  const ids=[];
-  for (const suffix of ['guest','ordinary']) {
-    const {sessionId}=await f.service('sessionController').create({workspaceId:ws.id,sessionId:prefix+suffix,agentPreset:'chatpet-channel-guest'});
-    const session=f.agent(sessionId).session;
-    if (suffix==='ordinary') session.append('agent-preset/selected',{agentPreset:'standard'});
-    session.append('user/message',{role:'user',content:[{type:'text',text:suffix}]});
-    await sessions.flush(session);
-    ids.push(sessionId);
-  }
-  const get=sessions.get;
-  t.mock.method(sessions,'get',id=>ids.includes(id)?undefined:get(id));
-  await logs.registerChannelWorkspace(ws.id,directory,prefix);
-  await logs.flush();
-  const copied=id=>existsSync(join(f.repo,'.chatpet/data/core/native-sessions',createHash('sha256').update(id).digest('hex')+'.json'));
-  assert.deepEqual(ids.map(copied),[true,false]);
-});
-
 test('C1 旧 home 排队的合法尾段在同一绑定换家后只复制到准入位置', async t => {
   const {existsSync,readFileSync}=await import('node:fs'),{join}=await import('node:path');
   const {createHash}=await import('node:crypto');
-  const f=await fixture(t,{channels:true,economy:false,openHome:false});
-  await f.service('petChannels').refresh();
+  const f=await fixture(t,{economy:false,openHome:false});
+  f.host.native.companionPorts.register('ownerReceiptsBusy',async()=>()=>false);
   const logs=f.service('petTranscripts'), sessions=f.service('sessions');
   await logs.restore(); await logs.flush();
   const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'tail-legacy'});

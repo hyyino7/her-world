@@ -10,11 +10,10 @@ import {eventually,submitPlan} from './entries-lifecycle.test.mjs';
 import {interactionFacts} from './native-facts.mjs';
 import {peripherals,presentationFixture,readRpcResult,selectHome} from './presentation-r7-fixture.mjs';
 
-const services={desktop:'petDesktop',platform:'petPlatform',room:'petRoom',channels:'petChannels'};
-const routes={platform:['/chatpet-presentation'],room:['/chatpet-room'],
-  channels:['/chatpet-connect/bridge/say','/chatpet-connect/bridge/compact']};
+const services={desktop:'petDesktop',platform:'petPlatform',room:'petRoom'};
+const routes={platform:['/chatpet-presentation'],room:['/chatpet-room']};
 const capabilities={desktop:['desktop.presentation','desktop.body'],room:['desktop.room'],
-  channels:['channel.qq'],voice:['voice.speech'],console:['console.operations']};
+  voice:['voice.speech'],console:['console.operations']};
 
 function resources(f,active) {
   for(const [key,service] of Object.entries(services))assert.equal(Boolean(f.ctx.get(service)),active.has(key),service);
@@ -34,7 +33,7 @@ function resources(f,active) {
   assert.equal(Boolean(toolTable.getRegistration('room_state')),active.has('room'));
   assert.equal(Boolean(companionPorts.get('watchingTelevision')),active.has('room'));
   assert.equal(Boolean(companionPorts.roomWindowFor(f.ctx)),active.has('room'));
-  for(const key of ['desktop','channels'])assert.equal(Boolean(lookupLifeOutlet(f.ctx,f.core,key)),active.has(key),key);
+  assert.equal(Boolean(lookupLifeOutlet(f.ctx,f.core,'desktop')),active.has('desktop'));
 }
 
 async function chat(f,text,roomActive,sessionId) {
@@ -44,7 +43,7 @@ async function chat(f,text,roomActive,sessionId) {
   assert.equal(events.filter(event=>event.type==='assistant/message').at(-1).data.message.content[0].text,'Ordinary reply');
 }
 
-test('六个外围入口全关时原生聊天、Memory、身体与钱包仍可用',{timeout:30_000},async t=>{
+test('五个外围入口全关时原生聊天、Memory、身体与钱包仍可用',{timeout:30_000},async t=>{
   const f=await presentationFixture(t,{memory:true});
   await f.ctx.plugin(memoryPlugin);
   for(const key of peripherals)await f.mount(key);
@@ -76,7 +75,7 @@ test('六个外围入口全关时原生聊天、Memory、身体与钱包仍可�
   assert.ok((await f.body.pendingFacts(f.id)).some(row=>row.requestId==='r7-body'));
 });
 
-test('反序挂载、逐关和重载六个外围入口时在途生活计划继续且可撤销资源随入口切换',async t=>{
+test('反序挂载、逐关和重载五个外围入口时在途生活计划继续且可撤销资源随入口切换',async t=>{
   const f=await presentationFixture(t);
   let submitted=false;
   f.model=async call=>{
@@ -112,8 +111,6 @@ test('反序挂载、逐关和重载六个外围入口时在途生活计划继�
   resources(f,active);
   const roomVoices=()=>f.ctx.petRoom.request(f.id,'roomVoice',{operation:'voices'},'r7-voices',new AbortController().signal);
   assert.ok((await roomVoices()).voices.length>1);
-  const status=await f.ctx.petChannels.request(f.id,'channelStatus',{});
-  assert.equal(status.messaging.config.qq.enabled,false);
   const entered=Promise.withResolvers(),late=Promise.withResolvers();
   await f.ctx.plugin(scope=>scope.provide('speechToText',{
     resolve:()=>({synthetic:true}),listProviders:()=>['fixture'],
