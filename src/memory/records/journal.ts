@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { createDiaryReader } from '#dsh-world/life/diary';
+import { createDiaryReader } from '../../world/reflection.js';
 import { readCompanionWriting, companionWritingFile, type CompanionWritingScope } from './companion-writing.js';
 import { checked } from '../../core/record-paths.js';
 import { bytesDigest } from '../../core/storage.js';

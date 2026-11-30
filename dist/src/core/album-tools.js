@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-const { photoTools } = createRequire(import.meta.url)('#dsh-world/life/photoTools');
+const { photoTools } = createRequire(import.meta.url)('../world/life/photoTools.js');
 export const upstreamAlbumToolNames = photoTools({}).map(tool => tool.name);
 /** Use the upstream tools against the admitted message and the same bound album in ordinary chats. */
 export function registerAlbumTools(ctx, host, currentAlbum) {

@@ -1,7 +1,8 @@
 import { constants, closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createPhotoStore, type PhotoStore } from '#dsh-world/life/photos';
-import { durableWrite } from '#dsh-world/life/lifeStore';
+import { createPhotoStore } from '../world/photos.js';
+import type { PhotoStore } from '../world/life/photos.js';
+import { durableWrite } from '../world/life/lifeStore.js';
 import { sameHomeBinding } from './home-binding.js';
 import type { CoreWorkspace } from './workspace.js';
 import type { CoreNative } from './native/conversation.js';

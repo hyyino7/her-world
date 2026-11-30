@@ -1,6 +1,6 @@
 import {Context, FiberState} from '@deepseek-ai/cordis';
 import type {Agent} from '@deepseek-ai/dsh-agent';
-import type {ActivityRecord} from '#dsh-world/life/types';
+import type {ActivityRecord} from '../../world/life/types.js';
 import {RegistrationTable, serviceIsolation} from './registry.js';
 import type {HomeBinding} from '../workspace.js';
 import type {ReadyCompaction} from '../companion-compaction.js';

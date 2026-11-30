@@ -11,21 +11,21 @@ export declare class CompanionRecordLibrary {
     constructor(root: string, timeZone: string);
     album(): {
         list(limit?: number, offset?: number): {
-            photos: import("#dsh-world/life/photos").PhotoSummary[];
+            photos: import("../world/life/photos.js").PhotoSummary[];
             total: number;
             hasMore: boolean;
             limit: number;
             offset: number;
         };
-        keep(image: StoredImageAttachment, description?: string, tags?: readonly string[]): import("#dsh-world/life/photos").PhotoSummary;
+        keep(image: StoredImageAttachment, description?: string, tags?: readonly string[]): import("../world/life/photos.js").PhotoSummary;
         image(id: string): StoredImageAttachment | undefined;
         forget(id: string): void;
         close(): void;
     };
     readonly photoTools: Readonly<{
-        keep: (image: StoredImageAttachment, description?: string | undefined, tags?: readonly string[] | undefined) => import("#dsh-world/life/photos").PhotoSummary;
+        keep: (image: StoredImageAttachment, description?: string | undefined, tags?: readonly string[] | undefined) => import("../world/life/photos.js").PhotoSummary;
         list: (limit?: number | undefined, offset?: number | undefined) => {
-            photos: import("#dsh-world/life/photos").PhotoSummary[];
+            photos: import("../world/life/photos.js").PhotoSummary[];
             total: number;
             hasMore: boolean;
             limit: number;
@@ -36,7 +36,7 @@ export declare class CompanionRecordLibrary {
     dates(activityDays?: () => readonly string[]): string[];
     journal(day: string, readActivity?: (day: string) => ReturnType<ActivityReader['activity']>): {
         day: string;
-        activity: readonly import("../../vendor/dsh-world/lib/life/types.js").ActivityRecord[];
+        activity: readonly import("../world/life/types.js").ActivityRecord[];
     };
     close(): void;
 }
@@ -67,7 +67,7 @@ export declare class CoreRecords {
         path: string;
     }>;
     library(workspaceId: string, operation: RecordOperation, input?: unknown): Promise<string[] | {
-        photos: import("#dsh-world/life/photos").PhotoSummary[];
+        photos: import("../world/life/photos.js").PhotoSummary[];
         total: number;
         hasMore: boolean;
         limit: number;
@@ -75,7 +75,7 @@ export declare class CoreRecords {
     } | {
         diary: string | null;
         day: string;
-        activity: readonly import("../../vendor/dsh-world/lib/life/types.js").ActivityRecord[];
+        activity: readonly import("../world/life/types.js").ActivityRecord[];
         dialogue?: undefined;
         diaries?: undefined;
         removed?: undefined;

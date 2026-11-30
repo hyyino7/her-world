@@ -1,6 +1,6 @@
-export { summarizeCall, summarizeSince } from '#dsh-world/life/activity';
-export { createJournal } from '#dsh-world/life/journal';
-import { isPeak } from '#dsh-world/life/pricing';
+export { summarizeCall, summarizeSince } from './life/activity.js';
+export { createJournal } from './life/journal.js';
+import { isPeak } from './life/pricing.js';
 // CNY per million tokens, off-peak then peak. vendor/dsh-world/lib/life/pricing.js
 // and https://api-docs.deepseek.com/zh-cn/quick_start/pricing/ (2026-11-25).
 const flash = { hit: [0.02, 0.04], miss: [1, 2], out: [4, 8] };

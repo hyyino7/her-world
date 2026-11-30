@@ -1,3 +1,3 @@
 export { keepSelfCopy, renderSelf } from '#dsh-world/self';
-export { createDiaryReader, closedDiaryRefusal } from '#dsh-world/life/diary';
+export { createDiaryReader, closedDiaryRefusal } from './life/diary.js';
 //# sourceMappingURL=reflection.js.map

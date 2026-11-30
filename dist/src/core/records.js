@@ -1,7 +1,7 @@
 import { constants, closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createPhotoStore } from '#dsh-world/life/photos';
-import { durableWrite } from '#dsh-world/life/lifeStore';
+import { createPhotoStore } from '../world/photos.js';
+import { durableWrite } from '../world/life/lifeStore.js';
 import { sameHomeBinding } from './home-binding.js';
 import { COMPANION_ALBUM_FILES, checked, companionRecordPaths, prepareRecordDirectory } from './record-paths.js';
 import { checkJournalDay, diaryDates, readSelf } from '../memory/records/journal.js';
