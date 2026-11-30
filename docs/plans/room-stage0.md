@@ -188,4 +188,57 @@ A、B、D 三条可以同时开工，各自 `codex/room-stage0-*` worktree。C �
 
 ## 执行结果
 
+A、B、D、E 四条线完成，经一轮返工后验收通过；C 线另行验收。下列分支尖为验收时的提交。
+
+- **A 行为断言与窗口实走**（`codex/room-stage0-a`，尖 `9c56c5e`）：新增 `ROOM0-A-01..07`（L1 两条、L2 五条），分属移动与续行、途中叫醒、地点、园艺、访客、跨端六组；表里「现有覆盖」各项原样沿用，没有重写或升级。跨端一组：Desktop 桌宠里可见的地点行来自同一份 Console 设置组件（`scripts/build/build-pet-platform.mjs:474`），所以只验了桌宠平台的公开投影和 Console 显示。窗口脚本 `pnpm run test:room-window` 的四个场景（落点、旧回包与显示时钟；合成投屏；3D 记忆板；立绘外观）在沙箱外连跑两次全过，立绘截图同版本两次逐像素一致。无「不可测」项；合成画面源可用，投屏没有记「未适用」。已装窗口清单写在 `docs/development.md`。
+- **B 合成存档与迁移演练**（`codex/room-stage0-b`，尖 `e0fab6f`）：`scripts/fixtures/synthetic-room.mjs` 生成 15 种存档。坏档以外都经公开操作生成，其中「提交结果未知」靠在合成 Body 检查点注入一次重命名失败制造；旧路径和双文件两种是把服务写出的文件移到或复制到旧目录。生成器直调 Body 服务，不经 Room 入口，所以请求号是合成字符串，不是 Room 入口派生的摘要形状。没有经公开操作到不了的状态。演练 `ROOM0-B-01..03` 登记为 L2，`tests/room-migration/*.test.mjs` 22 项过。
+- **D 导航原型对比**（`codex/room-stage0-d`，尖 `56adc7f`）：DSH 0.2.2-rc.5 中 `pnpm run check:room-nav` 网格 23/24、Recast 16/24。两套都不通过的是「玄关到卫生间」：走廊边柜按 0.18 m 半宽扩张后盖住了卫生间门的净宽，旧 `buildRoute` 能走通。只有 Recast 不通过的是 0.42–0.48 m 七档临界门宽（Recast 另留栅格裕量）。堵门编辑的重建／校验耗时：网格约 56／51 ms，Recast 约 38／0.3 ms。原型代码 112／63 行，共用 113 行；Recast 依赖 4 个包约 2.28 MB，均为 MIT（WASM 内 Recast/Detour 为 Zlib）。命令因已知不通过项退出 1，口径和数字见 `prototypes/room-navigation/README.md`。
+- **E 真实数据盘点**（`codex/room-stage0-e`，尖 `d5b3728`，已合入 B）：`tests/migrate/room-inventory.test.mjs` 64 项过，其中 15 种合成存档的全量泄露测试：stdout、stderr、明细报告都不含合成哨兵、操作 ID、带文字的步骤 ID、请求号、回执键和存档根路径；坏档报 `behavior-home-invalid`，其余 14 种通过。真实副本检查点待主人运行。
+- **集成**：在 main `0d74721` 上依次合入 A、E（含 B）、D，`tests/behavior-list/index.json` 保留 main 原有条目，ROOM0 十条连成一段接在末尾。沙箱外：`node scripts/checks/run-behavior-list.mjs` 221 条全部执行并通过（含 ROOM0 十条）；`node --test tests/behavior-list/index.test.mjs tests/room-migration/harness.test.mjs tests/migrate/room-inventory.test.mjs` 79 过 0 败；`pnpm run check:arch` 通过，基线无新增。按 2026-11-30 的提速规则，全量门禁留到发版前。
+
 ## 审查结论
+
+第一轮（A `c41ed14`、B `4cae8b6`、D `28ce6a8`、E `79bc77f`）：Codex 只读审查、Claude 逐条核实。四条线的改动都在「允许修改」之内，概念与扩展检查属实。下面只列核实成立、必须修的；行号指各分支尖。
+
+### A 必须修
+
+1. `tests/room/room-stage0-window.cjs:181-184,244-247,635-651`：`close()` 先 `win.destroy()`，脚本没有监听 `window-all-closed`，Electron 默认在最后一个窗口关闭时退出，可能赶在失败汇总之前以 0 退出；渲染进程退出也只记进诊断。失败会被当成通过。改为：监听 `window-all-closed` 不退出，退出码只由 `main()` 决定；`render-process-gone` 让当前场景失败。
+2. `room-stage0-window.cjs:432-441`：拖放只断言离开原地超过 0.7、`spot` 为 `free`，没核对落点。照点击那条（`:383`）补「写回坐标距指针目标 `[5.0,3.6]` 小于 0.2」，重载后核对实际绘制位置（`displayPos`）也在该落点。
+3. `room-stage0-window.cjs:543-558`：记忆板从默认三张卡变成一张留言卡，文字绘制失效也会因背景变化通过。写第一条留言后，再写一条字数相同、文字不同的哨兵（卡片数量不变时）比像素，或用其他能单独证明文字区域变化的办法。
+4. `docs/development.md` 已装窗口清单第 4 步：写明隐藏后再显示时，实际打开系统选屏器重选，并确认电视恢复画面。
+
+### B 必须修
+
+1. `tests/room-migration/drills.test.mjs:188-201`：恢复后只核对 Plan 游标。恢复器漏恢复 Body 时，第二次续行复用已有回执，最终仍是 `feeds + 1`，演练照样通过。重新挂载前核对 Body 已回到备份时刻：原到达回执还在、投喂次数回到基线、后继投喂的回执不存在。
+2. `drills.test.mjs:21-33,84-89,93-104`：Plan 用重载后读出的 `recorded.input` 重放，园艺用首次结算后读到的 `jobId` 比较，Room 事实只比 ID、类型、时间。这些预期都取自迁移之后的状态，1b 的改写步骤若同时改坏输入和结果，演练抓不到。生成时把原输入、原任务号、原事实的关键字段（含归属和结果）存进 `oracle`，演练按 oracle 比。
+3. `drills.test.mjs:67-70,152-160`：行走、停留、待准入都直接跳到原期限之后，终态只看 `room/spot`（出发时就已写入目标，`home-state.js:941-951`）。提前到达、提前结束停留、提前投喂都能通过。先在原期限前经公开服务确认仍在途中、仍在停留、仍待准入且效果次数未变，再跳到期限后核对。
+
+### D 必须修
+
+1. `prototypes/room-navigation/home.json`：漏录阳台的四盆植物（`world.js:1563-1566` 的 `plant()`，盆口半径 0.16、盆底半径 0.20，均乘 scale，`:1631`；占地取盆底）。补录并注明来源行号，补「玄关到躺椅」场景，验证绕开花盆。
+2. 卫生间门：走廊边柜按 0.18 m 半宽扩张后盖住门的全部净宽，两套原型去洗手台、马桶、淋浴都返回 `no-route`，而旧 `buildRoute` 能走通。补成场景，如实记为两套都不通过（方案允许带进评审），README 写明原因和口径。不改布局去凑通过。
+3. `scenarios.mjs:22-45`：校验和导航共用同一份 `geometry(layout)`，`entry` 段整段豁免所属家具。把整条脱困路线写成一个 `entry` 也能通过。补：`entry` 段进入时必须从声明的接近点出发，离开时终点必须可走；对茶几等关键障碍另写独立的几何预期（例如电视位南侧来路不得穿过茶几矩形）。
+4. `scenarios.mjs:86-104,151-155`：堵门场景接受 `{}`、`{segments:[]}` 和 `unknown-point`。编辑前三个目标都要用 `checkedPath` 实际抵达；编辑后书架仍有有效路径，床和床边都明确返回 `no-route`。修完重取两项耗时。
+5. `route-clock.mjs:11-60`：重启和叫醒的中段、末段预期又调用 `positionOnRoute` 求出，实际值和预期一起错也能通过。按路径长度独立算出预期坐标，再和只读调用的结果比。
+6. 临界门宽：同一合成布局下 0.42–0.48 m，网格可达、Recast 返回 `no-route`。补进场景表并写进 README，供选型。
+
+### E 必须修
+
+1. `scripts/migrate/room-inventory.mjs:387-392`：`--report` 可以指到副本里（例如尚不存在的 `life/home.json`），只读盘点会在副本里造出一份身体检查点。报告路径解析后必须在 `--copy` 之外，父目录不得是链接。
+2. `room-inventory.mjs:128-140`：回执里的 `binding.workspace`、`storageRepo`、`initialization.storageId` 被忽略。存在时必须在副本内且与 Core 绑定一致，否则整次拒绝（`binding-changed`），口径照 `scripts/install-dsh.mjs:288-293`。
+3. `room-inventory.mjs:278-281`：计划身份只在两个字段都非空时才比；一个不符、另一个缺失时只报 `plan-invalid` 并继续出明细。任一存在的身份字段不符都整次拒绝。
+4. `room-inventory.mjs:202-260`：`{}` 被当成正常 Body（运行时要求有效 `createdAt`，`src/living/body/room.ts:136`）；两端回执都缺 `phase`、`updatedAt` 时被判相等、报 `acknowledged`；Plan 已有执行凭证而 Body 丢了同号回执时报 `submission-unconfirmed`，掩盖了运行时要求先核对的情形（`src/living/plan/plan.ts:399-405`）。Body 按运行时的最低结构校验；比较回执时字段缺失算不一致；第三种情形单独分类。
+5. 按方案接 B 的生成器：B 返工通过后，在 E 分支合入 `codex/room-stage0-b`，对 15 种合成存档逐一跑盘点，检查 stdout、stderr 和明细报告都不含合成哨兵、操作 ID、带文字的步骤 ID 和请求号。
+
+### 建议修（不挡合并）
+
+- A：启动器在超时后强制结束子进程并回收临时目录；子进程环境去掉 `DSH_HOME`、`CHATPET_MEASURE_*`；截图在两张都校验后再独占写出；合成源不可用的判定只认 Electron 的能力，不认夹具自报；停投后核对电视像素、重选后核对 B 画面；去掉重复安装的附件适配器和对 `first` 的重复断言。
+- B：假时钟只罩住推进 Room 状态的阶段，不罩 Memory 启动（`synthetic-room.mjs:232`）；骨架的放行检查对齐 Body 读取器（类型错误、符号链接）；故障路径清理 `home.json.*.tmp`；状态表的 15 项名单在测试里写死核对；生成器直调 Body 服务、不经 Room 入口，请求号不是 Room 入口派生的摘要形状，执行结果里写明。
+- D：补「同点位、坐标不同」的反例；启动器超时回收；核对 Recast 实际加载路径；选用 Recast 时 1c 前验证反复重建的释放。
+- E：读取和校验之间的链接替换窗口（副本已停写，风险低）；停写检查补现行 `restore` 的互斥和安装修复的 profile 锁；迁移日志只读一次并限制大小；中断时清理临时副本；`free` 站位的计数口径；越界用例能区分「读前拒绝」和「读后拒绝」。
+- 剔除：E「复制期间变化的报错文案在 Node 24.21.0 会附加差异」不成立（实测 `assert.deepEqual` 带自定义文案时 `message` 原样）；B「合成存档可能带入 `DSH_MEMORY_TOKEN`」来自已有的 `generateSynthetic`，不是本线引入；E「钱包存在时不校验迁移日志」不成立（有钱包时运行时按库内标记判定）。
+
+### 复查（第一轮返工）
+
+全部必须修已修好并提交到各自分支。A：`5719667`、`9c56c5e`，窗口实走沙箱外连跑两次 4/4。B：`5552fef`、`e0fab6f`，演练与骨架 22 过。D：`1daca30`、`215f1a1`、`56adc7f`，DSH rc.5 中网格 23/24、Recast 16/24，不通过项都是已记录的卫生间门和临界门宽。E：`6a78973`、合入 B 的 `36dc70c`、泄露测试 `d5b3728`，64 过。建议修里已做的见各提交说明，没做的仍按上面的建议修清单留着，不挡合并。
+
