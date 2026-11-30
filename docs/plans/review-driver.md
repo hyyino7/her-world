@@ -199,3 +199,33 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
 - 临时产品文案无。工具诊断见 `scripts/arch/check.mjs:36` 的参数提示、`scripts/arch/lib/adopt.mjs:76` 的对照和文件拒绝、`scripts/arch/lib/ratchet.mjs:28` 的基线拒绝、`scripts/checks/check-runtime-package.mjs:82` 和 `:168` 的副本与模板断言。
 
 ## 审查结论
+
+第一段（A0–A3）和 B1 两层审查（Codex 只读审查，Claude 核实，2026-12-01）。
+
+### 必须修
+
+1. **`--adopt` 会把同一次改动新增的词表算成接管引入的**（`scripts/arch/lib/ratchet.mjs:23-28`）。现在的判定是：R8 条目只要有一端落在副本目录里就放行，再要求「排除副本目录后的扫描」没有新增。如果同一次改动在副本目录外新增或改了一个词表定义，而这个定义只和副本里的定义重复，那么排除副本后这条 R8 就不出现，完整扫描里它又有一端落在副本里，于是会被写进基线。这违背了方案 A0 第 2 条「和接管目录无关的任何新增照旧拒绝」。`tests/arch/baseline-adopt.test.mjs:63` 那条无关新增用例里，新定义同时也和一个目录外的已有定义重复，所以没覆盖到这种情况。`--adopt` 已经写进决定和 `AGENTS.md`，以后接管 Room 模板组等也会用，所以要修。改法：被放行的 R8 条目，目录外那一端的定义必须在接管前就已经存在而且没改过（比如拿排除副本后的扫描去对照，或者按 `git` 的 `HEAD` 核对目录外那个文件没变），二选一或者更简单的写法都行。再补一条测试：目录外新增一个只和副本重复的定义时，必须被拒绝，而且基线不写盘。修完后在 A1 的树上重放 `--adopt`，得到的基线要和 `8054d30` 的逐字节相同（核实时的重放方法：用 `git archive 8054d30` 解到临时目录，把 `arch/baseline/vocabulary.json` 换回 `0a141ca` 的版本，再跑 `node scripts/arch/check.mjs --write-baseline --adopt <对照>`）。
+
+### 建议修（不影响合并）
+
+- `scripts/arch/lib/adopt.mjs:53`：模板例外先用 `includes` 判断整行存在，再用 `indexOf` 取第一次出现的位置。如果上游在声明之前有一行注释里含着同样的文字，例外就会落到注释上。因为改写本来就是可选的，这只会让一处无害的改动通过，不会放过别的改动。可以把例外绑定到以 `export const DEFAULT_ALARM_FILE` 开头的那一行。
+- 给**排队中的 `cancel_alarm`** 补一条和 `SEQ-19`、`SEQ-20` 同夹具的用例（`tests/behavior-list/attention-sequence.test.mjs:303`）。现有的取消用例只覆盖了入口拒绝。
+- 方案「概念与扩展检查」里写「`validatePlanChange` 不改层间接口」，「必须复用」里写 `checkFresh`。实际情况是：第二层通过 `LifeDeps` 传进第一层一个可选回调，提交点用 `attention.stale` 加 `stalePlanMessage` 自己写了一个闭包（`src/living/plan/plugin.ts:210-221`），没有直接调 `plan-tools.ts` 的 `checkFresh`。合并时并入 architecture 的措辞要写准。
+- 第二段修订时要注意：vendor 的 `worldSwitch.js:5` 还从 vendor 的 `alarm.js` 读 `DEFAULT_REVIEW_TIME` 和 `validClockTime`。第二段如果改了副本里 `alarm.js` 的回顾默认值或校验，两份就会不一致。
+
+### 剔除的审查意见
+
+- 「包检查可能把目录或链接当成声明文件」（`scripts/checks/check-runtime-package.mjs:61`）：这个归档是 `pnpm pack` 从 `dist` 打出来的普通文件，同名目录或链接的前提在实际流程里不会出现。接管目录里每个文件都已经和源文件逐字节比对过（`:81-82`）。
+- 「原生 Life 验收没走到实际场景」：`agent-preset/not-found` 在 main 上就失败，`docs/product.md:194` 早已登记为「待单独修复」，不是本分支引入的。这条会留下一个缺口：home 创建和闹钟工具在原生 DSH 里的接线还没验过。是否在合并前单独修夹具，由主人决定。
+
+### Claude 核实记录
+
+- 范围：`git diff --stat main...HEAD` 和「允许修改」一致，`vendor/` 没有改动，`package.json` 只改了 `scripts.build`。
+- A0：在 `8054d30` 的树上重放 `--adopt`，从 `0a141ca` 的基线出发得到 413 条（新增 22 条），和提交里的基线逐字节相同。`rules.json` 没变。22 条 R8 一端在副本里，另一端都是 Her World 原有的词表（计划状态、模型结束原因、日记结果、图片类型、行为领域）。B1 之后基线没有变化。
+- A1：在 `8054d30` 上，29 个文件和 vendor 原件的差异只有跨目录导入改写，外加 `messages.js:6` 的模板定位那一行。`origin.json` 记的 29 个 sha256 和 vendor 当前字节全部一致。上游提交、版本、许可和 `vendor/dsh-world/origin.json` 一致。构建用 `scripts/build/copy-taken-over.mjs` 复制，没开 `allowJs`。新构建出的 `dist/src`（不算 `.map`）和提交里的逐字节相同。
+- A2a、A2b、A3：只改了导入行。`tests/behavior-list/*.test.mjs` 在第一段只改导入行。旧导入扫描只剩 `src/world/usage.ts:7` 的来源注释和 C4 旧包分支。
+- 两份 `life/` 并存：Her World 会加载的 vendor 模块里，`worldSwitch.js` 和 `persona.js` 只用 `durableWrite`、`parseSections`、`alarm.js` 的常量和校验；`console/snapshot.js` 在自己内部用 `createDiaryReader`，`consoleSources` 在 Her World 里只被 `src/world/health.ts:2` 重导出，没有别的使用方。没有发现 `lifeStore` 读出的对象在两份之间传递。
+- B1：当面路径在入口固定凭证，并把 `observedSeq` 抬到入口时的主人生效号。所以同一轮里依次设、查、取消照常可用（`tests/behavior-list/companion-preset.test.mjs:260` C1 通过）。只有在入口之后、提交之前又有主人操作生效时才拒绝。这是本次有意收紧的部分：同一条消息里并发的两个当面闹钟写入，后提交的那个会被拒，主人在闹钟排队期间做的其他生效操作（投喂、摸摸等）也会让排队中的当面闹钟被拒，回复的是「刷新计划」提示。生活 home 路径按入口时的观察号复核，和 DSH 入口守卫口径一致。取消信号和归档检查都保留了。把 `plugin.ts`、`runtime.js`、`runtime.d.ts` 回退到 `61bd1ab` 后，`SEQ-19`、`SEQ-20` 两条都失败（断言停在过期拒绝），恢复后两条都通过。
+- 快测（临时目录里解出 HEAD 构建）：架构三件套 29 通过；五文件 101 通过；`attention-sequence` 20 通过；`check:arch` 通过。C12 `companion-compaction.test.mjs` 连跑 3 次都是 4/4 通过。本分支没碰压缩和 Memory 运行时，判断首轮那次 Electron 子进程失败是偶发，不是本次引入的。完整行为清单和包检查没有重跑，沿用执行结果。
+- 用户能看到的变化：只有已有的 `stalePlanMessage`。工具诊断文字只给维护者看，照用。
+- 没有手动验证（第一段和 B1 没有可见变化）。
