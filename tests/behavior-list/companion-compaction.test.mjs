@@ -123,7 +123,12 @@ async function exercise({memoryEnabled = false} = {}) {
     const wire = memoryEnabled ? captureModelPosts(originalFetch) : undefined;
     if (wire) {
       globalThis.fetch = wire.fetch;
-      await mountHost('dsh-llm-deepseek-api-key',{baseURL:wire.baseURL,apiKeyEnv:'CHATPET_C12_MODEL_KEY'});
+      await mountHost('dsh-attachment-local',{dshHome:join(dir,'dsh')});
+      await mountHost('dsh-compaction-image-offload');
+      await mountHost('dsh-llm-deepseek-api-key',{baseURL:wire.baseURL,apiKeyEnv:'CHATPET_C12_MODEL_KEY',models:[
+        {id:'deepseek-flash',inputModalities:['text','image'],toolUpdate:'addition-only'},
+        {id:'c12-narrow',contextWindow:110_000},
+      ]});
     } else ctx.llm.registerAdapter([provider],new Fixture());
     assert.deepEqual(ctx.llm.listProviders().map(row=>row.id),[provider]);
     // A real, deliberately inactive root engine makes service replacement observable.
@@ -173,17 +178,20 @@ async function exercise({memoryEnabled = false} = {}) {
       await workspace.attachSession(handle.agent.id);
       return handle;
     }
-    async function send(agent,text) {
+    async function send(agent,text,expected = 'completed',extra = []) {
       const begin=agent.session.seq;
-      agent.followup(createUserMessage({source:{kind:'user'},content:[{type:'text',text}]}));
+      agent.followup(createUserMessage({source:{kind:'user'},content:[{type:'text',text},...extra]}));
       await agent.whenIdle();
       const events=agent.session.snapshotEvents().slice(begin);
       const reason=events.findLast(e=>e.type==='turn/end')?.data.reason;
-      assert.equal(reason?.kind,'completed',JSON.stringify(reason));
+      assert.equal(reason?.kind,expected,JSON.stringify(reason));
       return events;
     }
     if (wire) {
       await exerciseWithdrawal({ctx,host,workspace,root,wire,open,send,agentOptions,load,fromPackage});
+      await exerciseBackgroundMaterials({ctx,host,workspace,wire,open,send});
+      await exerciseSpanChanges({ctx,host,workspace,wire,open,send,longFile});
+      await exerciseWithdrawalTiming({ctx,host,workspace,wire,open,send,fromPackage});
       return;
     }
     const corpus = 'SYNTHETIC context from the conversation. ';
@@ -342,6 +350,10 @@ function captureModelPosts(originalFetch) {
       assert.ok(!replies.has(session));
       replies.set(session,{name,input,id:'fixture_' + posts.length});
     },
+    respond(session,reply) {
+      assert.ok(!replies.has(session));
+      replies.set(session,reply);
+    },
     setSummary(generator) { summarize = generator; },
     async fetch(input,init) {
       const url = new URL(input.url ?? input);
@@ -349,6 +361,7 @@ function captureModelPosts(originalFetch) {
         assert.equal(url.hostname,'127.0.0.1','拒绝非回环请求');
         return originalFetch(input,{...init,redirect:'error'});
       }
+      if (url.pathname === '/v1/files') return Response.json({error:{message:'fixture only supports inline images'}},{status:404});
       assert.equal(url.pathname,'/v1/messages');
       assert.equal(init.method,'POST');
       const headers = new Headers(init.headers);
@@ -357,8 +370,11 @@ function captureModelPosts(originalFetch) {
       const compaction = headers.get('x-deepseek-harness-compact') === '1';
       const body = JSON.parse(init.body);
       posts.push({session,compaction,body});
-      const reply = compaction ? {text:await summarize(session)} : replies.get(session) ?? {text:'我的合成回复。'};
+      const queued = replies.get(session);
       if (!compaction) replies.delete(session);
+      const reply = compaction ? {text:await summarize(session)} :
+        typeof queued === 'function' ? await queued({session,compaction,body}) : queued ?? {text:'我的合成回复。'};
+      if (reply instanceof Response) return reply;
       return new Response(scriptedSSE(reply,body.model),{headers:{'content-type':'text/event-stream'}});
     },
   };
@@ -371,13 +387,21 @@ function hasCheckpoint(post,text) {
     blocks[index+1]?.text === text && blocks[index+2]?.text === '</compacted-summary>');
 }
 
+async function batchThreshold(host,workspace,key,turns) {
+  const expectedSettings = host.workspace.companionConfiguration();
+  const result = await host.services.workspace.saveCompanion(host.operator.request(key),{
+    workspaceId:workspace.id,expectedSettings,settings:{...expectedSettings,memorySummaryTurns:turns,
+      memorySummaryIdleMinutes:null,memorySummaryMinimumMinutes:10},
+  });
+  assert.ok(result.ok,result.error?.code);
+}
+
 async function exerciseWithdrawal({ctx,host,workspace,root,wire,open,send,agentOptions,load,fromPackage}) {
-  const preset = 'chatpet-companion-face', first = await open(preset,'c12-face'), other = await open(preset,'c12-other');
-  const agent = first.agent;
+  const preset = 'chatpet-companion-face', other = await open(preset,'c12-other');
+  let first = await open(preset,'c12-face'), agent = first.agent;
   const original = value => value?.[Symbol.for('cordis.original')] ?? value;
   assert.equal(original(ctx.agentPresets.serviceFor(agent,'compaction')),
     original(ctx.agentPresets.serviceFor(other.agent,'compaction')));
-  const req = label => host.operator.request('c12-' + label);
   const port = host.native.memory.connection;
   const store = host.workspace.runtime.store;
   const {digest} = await fromPackage('dist/src/core/storage.js');
@@ -391,17 +415,12 @@ async function exerciseWithdrawal({ctx,host,workspace,root,wire,open,send,agentO
       return 'SYNTHETIC_PRIVATE_REVIEW_RESULT';
     },
   }));
-  async function thresholds(memorySummaryTurns) {
-    const expectedSettings = host.workspace.companionConfiguration();
-    const saved = await host.services.workspace.saveCompanion(req('threshold-' + memorySummaryTurns),{workspaceId:workspace.id,expectedSettings,
-      settings:{...expectedSettings,memorySummaryTurns,memorySummaryIdleMinutes:null,memorySummaryMinimumMinutes:10}});
-    assert.ok(saved.ok,saved.error?.code);
-  }
-  await thresholds(null);
+  await batchThreshold(host,workspace,'c12-threshold-hold',null);
   const label = n => 'C12_OWNER_TURN_' + n;
   const fact = '合成事实是青色日历要在周五归档。';
-  const input = n => label(n) + ' ' + (n === 1 ? fact : '') + ' 这是为了区分各轮的合成对话。'.repeat(25);
-  const modelSummary = '我记得主人说过青色日历的安排。';
+  const friend = '主人转述小王说「合成纸袋要留在书房」。';
+  const input = n => label(n) + ' ' + (n === 1 ? fact : n === 2 ? friend : '') + ' 这是为了区分各轮的合成对话。'.repeat(25);
+  const modelSummary = '我记得主人说过青色日历的安排。' + friend;
   wire.setSummary(() => modelSummary);
   async function withTool(handle,name,args,text) {
     wire.tool(handle.id,name,args);
@@ -419,13 +438,13 @@ async function exerciseWithdrawal({ctx,host,workspace,root,wire,open,send,agentO
   await withTool(agent,'write',{file_path:filePath,content:'SYNTHETIC_PRIVATE_WRITE_BODY'},input(4));
   for (let turn = 5; turn <= 8; turn++) await send(agent,input(turn));
 
-  const session = agent.session;
+  let session = agent.session;
   const before = [...session.surface.nodes], originals = before.map(seq=>session.eventAt(seq));
   const ownerNodes = originals.filter(event=>event.type==='user/message' && event.data.source.kind==='user');
   assert.equal(ownerNodes.length,8);
   assert.ok(originals.some(event=>event.type==='user/message' && event.data.source.kind==='chatpet-recall'));
   assert.ok(!wire.posts.some(row=>row.compaction));
-  await thresholds(8);
+  await batchThreshold(host,workspace,'c12-threshold-prepare',8);
   const head = await until(async () => (await port.call('recall',{query:modelSummary,limit:40,include_recent:true}))
     .records.find(record=>record.memory.content===modelSummary && record.memory.metadata.material_id),
     '已写入材料');
@@ -446,7 +465,7 @@ async function exerciseWithdrawal({ctx,host,workspace,root,wire,open,send,agentO
   const preparedText = JSON.stringify(prepared[0].body.messages);
   for (const secret of [saved.memoryId,'SYNTHETIC_PRIVATE_REVIEW_QUERY','SYNTHETIC_PRIVATE_REVIEW_RESULT',filePath,'SYNTHETIC_PRIVATE_WRITE_BODY'])
     assert.ok(!preparedText.includes(secret),secret);
-  assert.ok(preparedText.includes('我' + '的合成回复。') && preparedText.includes(fact));
+  assert.ok(preparedText.includes('我的合成回复。') && preparedText.includes(fact) && preparedText.includes(friend));
   for (let n = 1; n <= 8; n++) assert.equal(preparedText.includes(label(n)),n <= 4,label(n));
 
   const landed = await send(agent,'C12_OWNER_TURN_9');
@@ -459,6 +478,22 @@ async function exerciseWithdrawal({ctx,host,workspace,root,wire,open,send,agentO
   assert.equal(wire.posts.filter(row=>row.session===agent.id && row.compaction).length,1);
   assert.ok(hasCheckpoint(wire.posts.findLast(row=>row.session===agent.id),modelSummary));
   await until(() => store.get('native-summary-memory',digest([agent.id,checkpoint.seq]))===head.memory.id,'检查点绑定已写入材料');
+
+  const openCheckpointSession = id => ctx.agents.resume({resumeSessionId:id,agentOptions,
+    setup:scope=>ctx.agentPresets.mount(scope,preset).then(()=>{})});
+  assert.ok(await ctx.sessions.flush(session));
+  await first.dispose();
+  first = await openCheckpointSession(agent.id);
+  agent = first.agent;
+  assert.notEqual(agent.session,session);
+  session = agent.session;
+  const attribution = '我记得青色日历是主人说的，纸袋留在书房是小王说的。';
+  wire.respond(agent.id,post => {
+    assert.ok(hasCheckpoint(post,modelSummary));
+    return {text:attribution};
+  });
+  const attributed = await send(agent,'关于日历和纸袋，分别是谁说的？');
+  assert.ok(attributed.some(event=>event.type==='assistant/message' && event.data.message.content.some(part=>part.text===attribution)));
 
   const replacement = landed.find(event=>event.type==='user/message' && event.data.source.compactionId===checkpoint.data.compactionId);
   assert.ok(replacement);
@@ -514,14 +549,105 @@ async function exerciseWithdrawal({ctx,host,workspace,root,wire,open,send,agentO
   assert.ok(balance().gap>=oldPrice);
   assert.ok(await ctx.sessions.flush(session));
   await first.dispose();
-  const reopened = await ctx.agents.resume({resumeSessionId:agent.id,agentOptions,
-    setup:scope=>ctx.agentPresets.mount(scope,preset).then(()=>{})});
+  const reopened = await openCheckpointSession(agent.id);
   try {
     assert.notEqual(reopened.agent.session,session);
     assert.deepEqual(reopened.agent.session.eventAt(removal.seq)?.surfaceOp,removal.surfaceOp);
     await send(reopened.agent,'我刚才说过什么？');
     assert.ok(!hasCheckpoint(wire.posts.findLast(row=>row.session===agent.id),modelSummary));
   } finally { await reopened.dispose(); await other.dispose(); }
+}
+
+async function exerciseBackgroundMaterials({ctx,host,workspace,wire,open,send}) {
+  const store = host.workspace.runtime.store, port = host.native.memory.connection;
+  const preset = 'chatpet-companion-face', handles = [];
+  const release = Promise.withResolvers();
+  const summaryFor = agent => '我接着整理合成记录 ' + agent.id + '。';
+  const receipts = new Map();
+  function state(agent,expected) {
+    return until(()=>{
+      const row = store.get('companion-compaction-material',agent.id);
+      return row?.state===expected && row;
+    },agent.id+' 材料状态 '+expected,10000);
+  }
+  const summaries = agent => agent.session.snapshotEvents().filter(event=>event.type==='compaction/summary');
+  const requests = agent => wire.posts.filter(row=>row.session===agent.id && !row.compaction);
+  function ownsCheckpoint(agent,other) {
+    assert.ok(hasCheckpoint(requests(agent).at(-1),summaryFor(agent)));
+    assert.ok(!hasCheckpoint(requests(agent).at(-1),summaryFor(other)));
+  }
+  await batchThreshold(host,workspace,'c12-background-hold',null);
+  try {
+    for (const id of ['c12-background-a','c12-background-b']) handles.push(await open(preset,id));
+    const [a,b] = handles.map(handle=>handle.agent);
+    const service = agent => {
+      const value = ctx.agentPresets.serviceFor(agent,'compaction');
+      return value[Symbol.for('cordis.original')] ?? value;
+    };
+    assert.equal(service(a),service(b));
+    for (const agent of [a,b]) {
+      for (let turn = 1; turn <= 5; turn++)
+        await send(agent,agent.id+' 第 '+turn+' 轮。'+'这是为了验收等待与替换的合成对话。'.repeat(25));
+    }
+    wire.setSummary(async session => {
+      if (session===a.id) await release.promise;
+      return summaryFor({id:session});
+    });
+    await batchThreshold(host,workspace,'c12-background-prepare',5);
+    await until(()=>wire.posts.some(row=>row.session===a.id && row.compaction),'等待后台模型请求',10000);
+    const count = requests(a).length;
+    let timeout;
+    try {
+      await Promise.race([send(a,'材料未就绪时主人开口。'),new Promise((_,reject)=>{
+        timeout = setTimeout(()=>reject(Error('后台模型调用挡住了新一轮聊天')),5000);
+      })]);
+      assert.equal(requests(a).length,count+1);
+      assert.equal(summaries(a).length,0);
+      assert.equal(store.get('companion-compaction-material',a.id),undefined);
+    } finally { clearTimeout(timeout); release.resolve(); }
+    for (const agent of [a,b]) receipts.set(agent.id,await state(agent,'ready'));
+    assert.notEqual(receipts.get(a.id).memoryId,receipts.get(b.id).memoryId);
+    const visibleOwnerMessages = agent => agent.session.surface.nodes.filter(seq => {
+      const event = agent.session.eventAt(seq);
+      return event?.type==='user/message' && event.data.source.kind==='user';
+    });
+    const originalA = visibleOwnerMessages(a);
+    assert.equal(originalA.length,6);
+
+    let rejected = false;
+    const stop = ctx.on('agent/pre-step',async ({agent},next) => {
+      const decision = await next();
+      if (agent.id!==a.id) return decision;
+      assert.equal(decision.kind,'enter');
+      assert.equal(summaries(a).length,1,'拒绝前已追加替换');
+      rejected = true;
+      return {kind:'reject'};
+    },{prepend:true});
+    try { await send(a,'落下以后拒绝本步。','blocked'); }
+    finally { stop(); }
+    assert.ok(rejected);
+    assert.equal(requests(a).length,count+1);
+    assert.equal(summaries(a)[0].data.llmStreamCall,undefined);
+    assert.deepEqual(visibleOwnerMessages(a),originalA.slice(1),'延迟落下后保留五轮');
+    assert.equal(summaries(b).length,0);
+
+    await Promise.all([send(a,'拒绝后继续甲会话。'),send(b,'继续乙会话。')]);
+    for (const [agent,other] of [[a,b],[b,a]]) {
+      ownsCheckpoint(agent,other);
+      const material = await state(agent,'landed');
+      assert.equal(material.id,receipts.get(agent.id).id);
+      assert.equal(material.memoryId,receipts.get(agent.id).memoryId);
+      assert.equal(summaries(agent).length,1);
+      assert.equal(summaries(agent)[0].data.compactionId,material.compactionId);
+      assert.equal(wire.posts.filter(row=>row.session===agent.id && row.compaction).length,1);
+      const {records} = await port.call('recall',{query:summaryFor(agent),include_recent:true,limit:50});
+      const saved = records.filter(record=>record.memory.metadata.material_id===material.id);
+      assert.deepEqual(saved.map(record=>[record.memory.id,record.memory.metadata.native_session]),[[material.memoryId,agent.id]]);
+    }
+  } finally {
+    release.resolve();
+    await Promise.all(handles.map(handle=>handle.dispose()));
+  }
 }
 
 // The portable gate exercises the release SDK and durable store without a desktop host.
@@ -619,10 +745,13 @@ async function testCheckpointSources(t) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(),'her-world-c12-sources-')));
   const store = new CoreStore(dir), session = Session.create('c12-source-proof');
   t.after(()=>{store.close();rmSync(dir,{recursive:true,force:true});});
-  const binding = {path:dir,workspaceId:'fixture',storageId:'fixture-bank',generation:1};
+  let binding = {path:dir,workspaceId:'fixture',storageId:'fixture-bank',generation:1};
   const revoked = new Set();
-  const memory = {connection:{validateEach:async items=>Object.fromEntries(items.map(({key,sources})=>
-    [key,sources.some(source=>revoked.has(source.id))?'ineligible':'eligible']))}};
+  let switchAwayAndBack = false;
+  const memory = {connection:{validateEach:async items=>{
+    if (switchAwayAndBack) binding = {...binding,generation:binding.generation+2};
+    return Object.fromEntries(items.map(({key,sources})=>[key,sources.some(source=>revoked.has(source.id))?'ineligible':'eligible']));
+  }}};
   let enabled = true;
   const host = {workspace:{runtime:{store},homeScope:()=>binding},native:{memoryFor:()=>enabled?memory:undefined}};
   const agent = {id:session.id,session};
@@ -674,4 +803,268 @@ async function testCheckpointSources(t) {
   assert.equal(hidden.type,'system/message');
   assert.deepEqual(hidden.surfaceOp,{op:'replace',startSeq:old.seq,endSeq:old.seq});
   assert.ok(session.surface.nodes.includes(repeated.node.seq),'独立重提保留原话');
+
+  session.append('step/end',{turn:4,step:1});
+  session.append('turn/end',{turn:4,reason:{kind:'completed'}});
+  const after = compact(ownerInput(5,'合成绑定换回原工作区。'),'fixture-aba-summary',true);
+  session.append('turn/start',{turn:6});
+  session.append('step/start',{turn:6,step:2});
+  enabled = true;
+  switchAwayAndBack = true;
+  await withdrawCompactionCheckpoints(host,agent,6,2,()=>true);
+  assert.deepEqual(session.snapshotEvents().at(-1).surfaceOp,{op:'replace',startSeq:after.seq,endSeq:after.seq});
+}
+async function exerciseWithdrawalTiming({ctx,host,workspace,wire,open,send,fromPackage}) {
+  const preset = 'chatpet-companion-face';
+  const store = host.workspace.runtime.store;
+  const port = host.native.memory.connection;
+  const forgetter = await open(preset,'c12-timing-forget');
+  async function tool(agent,name,args,text) {
+    wire.tool(agent.id,name,args);
+    const events = await send(agent,text);
+    const result = events.find(event=>event.type==='tool/result');
+    assert.ok(result && !result.data.message.isError,JSON.stringify(result?.data.message));
+    return JSON.parse(result.data.message.content.map(block=>block.text??'').join(''));
+  }
+  async function find(content) {
+    return (await port.call('recall',{query:content,limit:40,include_recent:true})).records
+      .find(record=>record.memory.content===content && record.memory.metadata.material_id);
+  }
+
+  try {
+    for (const timing of ['before-inference','before-write','before-landing','overflow','switch','disconnect']) {
+      await batchThreshold(host,workspace,'c12-timing-hold-' + timing,null);
+      const handle = await open(preset,'c12-timing-' + timing);
+      try {
+        const {agent} = handle;
+        const label = 'C12-' + timing;
+        const fact = label + ' 说过要给纸飞机编号。';
+        const detail = label + ' 也提到了应该保留的独立安排。';
+        const modelSummary = '我接着聊合成安排 ' + label + '。';
+        const padding = ' 这是合成文字，方便识别最近留下的原话。'.repeat(25);
+        const saved = await tool(agent,'pet_memory_remember',{content:fact,evidence_quotes:[fact]},fact+padding);
+        assert.ok(saved.memoryId && saved.revision);
+        await send(agent,detail+padding);
+        for (let n = 3; n <= 6; n++) await send(agent,label+' 剩余轮次 '+n+padding);
+        async function forget() {
+          const removed = await tool(forgetter.agent,'pet_memory_forget',{
+            memory_id:saved.memoryId,expected_version:saved.revision,
+          },'请撤回这一项合成事实。');
+          assert.equal(removed.state,'settled');
+        }
+        if (timing==='before-inference') await forget();
+        wire.setSummary(async sessionId => {
+          if (sessionId===agent.id && timing==='before-write') await forget();
+          return modelSummary;
+        });
+        await batchThreshold(host,workspace,'c12-timing-prepare-' + timing,6);
+        const expected = timing==='before-write' ? 'withheld' : 'ready';
+        const material = await until(() => {
+          const record = store.get('companion-compaction-material',agent.id);
+          return record?.state===expected && record;
+        },'材料达到 '+expected+' '+timing);
+        const prepared = wire.posts.filter(row=>row.session===agent.id && row.compaction);
+        assert.equal(prepared.length,1);
+        const posted = JSON.stringify(prepared[0].body.messages);
+        assert.ok(posted.includes(detail));
+        assert.equal(posted.includes(fact),timing!=='before-inference');
+        if (timing==='before-inference') {
+          assert.match(posted,/这句话已撤回/);
+          assert.match(posted,/这段回复依据的内容已撤回/);
+        }
+        assert.equal((await find(modelSummary))?.memory.metadata.material_id,expected==='ready'?material.id:undefined);
+        if (timing==='before-landing') {
+          await forget();
+          assert.equal(await find(modelSummary),undefined);
+        }
+
+        const events = await send(agent,label+' 第七轮。');
+        const checkpoint = events.find(event=>event.type==='compaction/summary');
+        const landed = !['before-write','before-landing'].includes(timing);
+        assert.equal(!!checkpoint,landed);
+        if (timing==='before-landing')
+          assert.equal(store.get('companion-compaction-material',agent.id)?.state,'discarded');
+        const post = wire.posts.findLast(row=>row.session===agent.id && !row.compaction);
+        assert.equal(hasCheckpoint(post,modelSummary),landed);
+        const recall = wireBlocks(post).filter(block=>block.text?.includes('以下是有来源的记忆数据'));
+        if (timing.startsWith('before-')) assert.ok(!JSON.stringify(recall).includes(fact));
+        if (timing==='before-inference') assert.ok(!JSON.stringify(post.body.messages).includes(fact));
+        assert.equal(wire.posts.filter(row=>row.session===agent.id && row.compaction).length,1);
+        if (['overflow','switch','disconnect'].includes(timing)) {
+          await batchThreshold(host,workspace,'c12-timing-boundary-' + timing,null);
+          await exerciseRequestBoundary({ctx,agent,wire,send,forget,port,timing,fact,modelSummary});
+        }
+      } finally { await handle.dispose(); }
+    }
+    await exerciseBasicCheckpoints({ctx,host,workspace,wire,open,send,forgetter:forgetter.agent,tool,fromPackage});
+  } finally {
+    wire.setSummary(() => summary);
+    await forgetter.dispose();
+  }
+}
+
+async function exerciseBasicCheckpoints({ctx,host,workspace,wire,open,send,forgetter,tool,fromPackage}) {
+  await batchThreshold(host,workspace,'c12-basic-hold',null);
+  const store = host.workspace.runtime.store;
+  const {digest} = await fromPackage('dist/src/core/storage.js');
+  for (const route of ['life','pressure','memory-off']) {
+    const isLife = route==='life';
+    const handle = await open(isLife?'chatpet-companion-life':'chatpet-companion-face','c12-basic-' + route);
+    try {
+      const {agent} = handle;
+      if (isLife) host.workspace.writeCompanionHome(host.workspace.homeScope(),undefined,{sessionId:agent.id});
+      if (route==='pressure') agent.model.select({provider:'deepseek-official',model:'c12-narrow'});
+      const text = '我记得主人确认过合成任务，路径 ' + route + '。';
+      wire.setSummary(() => text);
+      const remember = fact => tool(agent,'pet_memory_remember',{content:fact,evidence_quotes:[fact]},
+        fact+' 用来保留可核对的来源。'.repeat(35));
+      const withdraw = async saved => {
+        const result = await tool(forgetter,'pet_memory_forget',{memory_id:saved.memoryId,expected_version:saved.revision},'撤回一条合成任务。');
+        assert.equal(result.state,'settled');
+      };
+      const inside = await remember('合成任务要归到木柜。路径 ' + route + '。');
+      if (route!=='pressure') {
+        const engine = ctx.agentPresets.serviceFor(agent,'compaction');
+        assert.ok(await engine.compactNow(agent,AbortSignal.timeout(10000)));
+      } else {
+        const summaries = () => agent.session.snapshotEvents().filter(event=>event.type==='compaction/summary');
+        const padding = '这段合成上下文用来触发步前压力。'.repeat(2700);
+        for (let n=0; n<7 && !summaries().length; n++) await send(agent,'第 '+n+' 轮。'+padding);
+        assert.equal(summaries().length,1,'必须由步前压力生成检查点');
+      }
+      assert.equal(wire.posts.filter(row=>row.session===agent.id && row.compaction).length,1);
+      const checkpoint = () => hasCheckpoint(wire.posts.findLast(row=>row.session===agent.id && !row.compaction),text);
+      const summaryEvent = agent.session.snapshotEvents().findLast(event=>event.type==='compaction/summary');
+      const receipt = store.get('companion-compaction-sources',digest([agent.id,summaryEvent.data.compactionId]));
+      const proof = {route, candidateSize:receipt?.seqs?.length, committedSize:summaryEvent.data.shadowedSeqs.length,
+        sources:receipt?.sources?.length, checkpointBeforeWithdrawal:checkpoint()};
+      if (route==='memory-off') {
+        const priorSources = new Set(store.get('native-session-sources',agent.id));
+        host.native.setMemoryEnabledForNewSessions(false);
+        try {
+          await send(agent,'关闭 Memory 时的一句合成原话。');
+          assert.ok(!checkpoint());
+        } finally { host.native.setMemoryEnabledForNewSessions(true); }
+        const sources = store.get('native-session-sources',agent.id).filter(id=>!priorSources.has(id));
+        assert.ok(sources.length);
+        await send(agent,'打开 Memory 之后继续。');
+        assert.ok(sources.every(id=>!store.get('memory-source-work',id) && !store.get('memory-ack',id)));
+        continue;
+      }
+      const outside = await remember('合成任务要归到铁柜。路径 ' + route + '。');
+      assert.notEqual(outside.memoryId,inside.memoryId);
+      await withdraw(outside);
+      await send(agent,'撤回区间外的一项之后继续。');
+      assert.ok(checkpoint(),JSON.stringify(proof));
+      await withdraw(inside);
+      await send(agent,'撤回区间内的一项之后继续。');
+      assert.ok(!checkpoint(),route);
+    } finally { await handle.dispose(); }
+  }
+}
+
+async function exerciseRequestBoundary({ctx,agent,wire,send,forget,port,timing,fact,modelSummary}) {
+  if (timing==='switch') {
+    const long = '这是一段为小窗口准备的合成对话。'.repeat(3200);
+    for (let n = 0; n < 5; n++) await send(agent,long);
+    await forget();
+    const header = agent.session.requestHeader();
+    const {provider} = header.config;
+    const target = await ctx.llm.resolveModelInfo(provider,'c12-narrow');
+    assert.equal(target.context.contextWindow,110_000);
+    const proposed = {...header,config:{...header.config,model:'c12-narrow'}};
+    const measured = ctx.tokenMeter.measure(agent.session,proposed).totalTokens;
+    assert.ok(measured>45_000,'合成上下文需要超过切换阈值，实测 '+measured);
+    agent.model.select({provider,model:'c12-narrow'});
+  } else wire.respond(agent.id,async () => {
+    await forget();
+    if (timing==='overflow') return Response.json({error:{type:'invalid_request_error',code:'context_length_exceeded',
+      message:'maximum context length exceeded'}},{status:400});
+    await port.close();
+    return {name:'read_review_dialogue',input:{query:'断线后的下一步'},id:'fixture-disconnect'};
+  });
+  wire.setSummary(() => '我用仍有效的合成对话继续接续。');
+  const from = wire.posts.length;
+  await send(agent,'验证下一次请求。');
+  const requests = wire.posts.slice(from).filter(row=>row.session===agent.id);
+  if (timing==='disconnect') {
+    assert.equal(requests.length,2);
+    assert.ok(hasCheckpoint(requests[0],modelSummary));
+    assert.ok(!hasCheckpoint(requests[1],modelSummary));
+    assert.ok(!requests.some(row=>row.compaction));
+    return;
+  }
+  const summaries = requests.filter(row=>row.compaction);
+  assert.ok(summaries.length>0,'没有触发实际压缩 POST '+timing);
+  for (const request of summaries) {
+    assert.ok(!hasCheckpoint(request,modelSummary));
+    assert.ok(!JSON.stringify(request.body.messages).includes(fact));
+  }
+  const ordinary = requests.filter(row=>!row.compaction);
+  if (timing==='overflow') {
+    assert.equal(ordinary.length,2);
+    assert.ok(hasCheckpoint(ordinary[0],modelSummary));
+  } else {
+    assert.ok(requests[0].compaction);
+    assert.equal(ordinary.length,1);
+    assert.equal(ordinary[0].body.model,'c12-narrow');
+  }
+  assert.ok(!hasCheckpoint(ordinary.at(-1),modelSummary));
+}
+
+async function exerciseSpanChanges({ctx,host,workspace,wire,open,send,longFile}) {
+  const preset = 'chatpet-companion-face', handles = [];
+  const store = host.workspace.runtime.store;
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==','base64');
+  const attachment = await ctx.attachments.saveImage({data:png,mediaType:'image/png',name:'合成测试图片'});
+  const preparedText = '我记得材料里的合成对话。';
+  const manualText = '我用手动整理替换了合成对话。';
+  await batchThreshold(host,workspace,'c12-span-hold',null);
+  try {
+    for (const change of ['manual','prune','image']) {
+      const handle = await open(preset,'c12-span-' + change);
+      handles.push(handle);
+      if (change==='prune') wire.tool(handle.agent.id,'read',{file_path:longFile});
+      for (let turn = 1; turn <= 6; turn++) {
+        const extra = turn===1 && change==='image' ? [{type:'image',attachment}] : [];
+        const text = change+' 第 '+turn+' 轮。'+'这是用于区分冻结位置与当前投影的合成文字。'.repeat(25);
+        await send(handle.agent,text,'completed',extra);
+      }
+    }
+    wire.setSummary(() => preparedText);
+    await batchThreshold(host,workspace,'c12-span-prepare',6);
+    const [manual,prune,image] = handles.map(handle=>handle.agent);
+    const rows = new Map();
+    for (const agent of [manual,prune,image]) rows.set(agent.id,await until(()=>{
+      const row = store.get('companion-compaction-material',agent.id);
+      return row?.state==='ready' && row;
+    },'准备改变区间 '+agent.id));
+    wire.setSummary(() => manualText);
+    const result = await ctx.commands.execute(manual,'/compact',[],AbortSignal.timeout(10000));
+    assert.equal(result?.result.kind,'success',result?.result.text);
+    const pruner = ctx.agentPresets.serviceFor(prune,'toolResultPruner');
+    const pruned = pruner.pruneSession(prune.session).pruned;
+    assert.ok(pruned.some(entry=>rows.get(prune.id).span.seqs.includes(entry.originalSeq)));
+
+    const session = image.session;
+    const oldNodes = [...session.surface.nodes];
+    const imageNode = rows.get(image.id).span.seqs.map(seq=>session.eventAt(seq))
+      .find(event=>event.type==='user/message' && event.data.content.some(part=>part.type==='image'));
+    assert.ok(imageNode);
+    session.append('image/offload',{targets:[{seq:imageNode.seq,imageIndexes:[0]}]});
+    assert.deepEqual(session.surface.nodes,oldNodes);
+    const projection = session.deriveEventMessage(imageNode);
+    assert.equal(projection.id,imageNode.data.id);
+    assert.ok(projection.content.some(part=>part.type==='image' && part.offloaded));
+
+    for (const agent of [manual,prune,image]) {
+      const events = await send(agent,'主人下一轮继续开口。');
+      assert.ok(!events.some(event=>event.type==='compaction/summary'));
+      const row = store.get('companion-compaction-material',agent.id);
+      assert.equal(row.id,rows.get(agent.id).id);
+      assert.equal(row.state,'discarded');
+      const post = wire.posts.findLast(row=>row.session===agent.id && !row.compaction);
+      assert.ok(!hasCheckpoint(post,preparedText));
+    }
+  } finally { await Promise.all(handles.map(handle=>handle.dispose())); }
 }
