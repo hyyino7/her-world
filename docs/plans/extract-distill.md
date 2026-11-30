@@ -254,7 +254,30 @@
 
 ## 执行结果
 
-（执行后填写）
+- 第 1 批 `a034441`。共用种类声明随包，Bank 用独立派生观察写入、撤回和另建版本。 `pnpm run test:memory` 通过，Python 28 + 2 项，Node 4 项。
+- 第 2 批 `bdbbd2c`。扩展记忆工具并按原话核验，保留主人纠正和桌宠播放。 `pnpm run check:types`、`pnpm run test:memory` 通过，受影响的 Core 快测 17 项和 `node --test tests/memory/native-memory-flow.test.mjs` 4 项通过。
+- 第 3 批 `5c8748d`、`b43408c`。准入记录场合，开放原话、情节翻看和人物卡，退役旧工具。构建、`node --test dist/tests/memory/browse.test.js` 3 项、Python provider 快测 30 项通过。合跑翻看、`dist/tests/infrastructure/review-dialogue.test.js`、`dist/tests/core/usage-entry.test.js`、`tests/life/tool-declarations.test.mjs` 和 `tests/behavior-list/policy-life.test.mjs` 通过 32 项，隔离宿主假模型 C12 通过。
+- 第 4 批 `95fb78c`。按定稿更新回顾提示，精读和 Console 显示原话引文。构建通过，合跑 Life 策略、工具声明和 `dist/tests/core/settings.test.js` 通过 34 项。
+- 第 5 批 `daa4143`。构建通过，`node scripts/eval/attribution.mjs prepare --fake` 与 `score --fake` 及两个 pnpm 别名通过。五天 40 段，假模型写了 39 条，其中归对 37、归错人 1、未知 1、没记 1。
+- 第 6 批 `2bd6c53`、`50eddec`。登记行为清单、同步产品和架构说明、注册阶段末 C4。最终 `pnpm run test:memory`（含构建）通过 32 + 2 个 Python 和 4 个 Node 测试，`pnpm run test:behavior-list` 的索引 11 项及行为 213 条全过，原生 Memory 快测 4 项通过。
+- 第 6 批打包与架构。`pnpm run check:arch` 和 `git diff --check` 通过。只用 `--write-baseline` 删除 6 条退役代码的 R8 项。`pnpm pack`、`pnpm run check:package <tgz>` 和包清单检查通过，两个运行位置的 `kinds.json` 均在包内。C9 样例、脚本仅留仓库。
+- 行为清单新增 EX-1 至 EX-12。改断言的 REVIEW-ROLE-01、C2-PRESET-2、C12-COMPACTION-NATIVE 均在索引记了决定。C12 改用撤回原话投影触发失效，保留检查点退役和工具遮蔽断言。
+- 旧工具退役涉及 `src/core/review-dialogue.ts`、`src/core/native/memory.ts`、`src/memory/browse.ts`、`src/living/plan/{plugin,review}.ts`、`locale/life/review-alarm.md`。档案保留原有关键词及偏移查询，复用翻看的来源准入检查。
+- 退役消费者涉及 `tests/behavior-list/{policy-life,companion-compaction}.test.mjs`、`tests/life/tool-declarations.test.mjs`、`tests/infrastructure/review-dialogue.test.ts`、`scripts/lib/check-life-review.mjs`、`scripts/measure/companion-requests.mjs`。C4 夹具保留对 0.11.0 旧工具的核对。
+- 机械改动。`scripts/checks/lib/c4-scenarios.mjs` 注册方案新增的换包场景，`scripts/checks/lib/c4-run.mjs` 按方案限于 0.11.0 基线。两处通过语法与模块加载检查。
+- 兼容边界。旧记录场合显示未知。旧后台回复的记录无法区分普通 Life 唤醒和电视时，翻看按无法校验提示。无引用号的材料来自已准入的本轮原话，结束后的伙伴回复可通过翻看引用。
+- 未过的检查。`pnpm run test:native-life` 在合成隔离配置复现 `agent-preset/not-found`，夹具只登记了 `standard`，缺少 `chatpet-companion-life`。
+- 阶段合成候选仍须执行 0.11.0 的 C4、真模型 C9 和主人验收。当前已用合成 Bank 核对旧摘录撤回后再读的结果，假模型计分仅验证脚本。开发验证均使用合成资料。
+
+**方案外的输入错误提示**
+
+- `src/memory/provider.py:541`「至少需要一条逐字引文。」 `src/memory/provider.py:548`「引文不能为空。」
+- `src/memory/provider.py:621`「请填写条目种类和正文。」 `src/memory/provider.py:624`「请填写有效的事实方式。」 `src/memory/provider.py:629`「请填写事实属于谁。」
+- `src/memory/provider.py:632`「请填写有效的约定状态。」 `src/memory/provider.py:639`「约定时间需要带时区。」 `src/memory/provider.py:645`「请填写人物名字。」
+- `src/memory/browse.ts:41`「请填写带时区的时间。」 `src/memory/browse.ts:46`「开始时间需要早于结束时间。」 `src/memory/browse.ts:49`「日期和起止时间只能选一种。」 `src/memory/browse.ts:51`「请填写有效的日期（YYYY-MM-DD）。」
+- `src/memory/browse.ts:61`「这个游标与当前翻看条件不匹配，请从第一页重新翻看。」 `src/memory/browse.ts:141`「请选择翻看原话或情节。」 `src/memory/browse.ts:143`「说话人和场合只用于翻看原话。」
+- `scripts/eval/attribution.mjs:22` 提示准备、计分参数和 `--fake`。 `scripts/eval/attribution.mjs:36`「请使用已有伙伴会话的隔离工作区。」 `scripts/eval/attribution.mjs:41`「隔离工作区的伙伴或 Bank 身份无法核对。」 `scripts/eval/attribution.mjs:42`「请使用已启用 Memory 且属于此 Bank 的伙伴会话。」
+- `scripts/eval/attribution.mjs:56`「已存在的合成原话不同，请核对评测工作区。」 `scripts/eval/attribution.mjs:98`「隔离工作区的 Bank 身份无法核对。」 `scripts/eval/attribution.mjs:136`「请选择 prepare 或 score。」
 
 ## 审查结论
 
