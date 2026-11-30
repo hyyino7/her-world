@@ -1,3 +1,4 @@
+import type { AssistantMessage, UserMessage } from '@deepseek-ai/dsh-llm';
 import { type EvidenceOccasion } from '../contracts/common.js';
 import type { CoreRuntime } from '../core/runtime.js';
 import type { Decision, Dependencies, ValidationItem } from './client.js';
@@ -40,7 +41,7 @@ export interface DialogueLine {
     id: string;
     sessionId: string;
     time: string;
-    role: 'user' | 'assistant';
+    role: (UserMessage | AssistantMessage)['role'];
     text: string;
 }
 /** The owner's existing archive search still uses a text query and character

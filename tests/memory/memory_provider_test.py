@@ -97,6 +97,33 @@ class ProviderConformance(unittest.TestCase):
             memory_id=person["id"], expected_version=1)
         self.assertEqual(edited["metadata"]["pet_person_key"], "小王（同事）")
 
+    def test_owner_correction_can_keep_the_same_original_quote(self):
+        raw, _ = self.source("same-quote", "这句话可以支持更准确的记录")
+        fact = self.authored("第一次记", raw, "更准确的记录", kind="fact", subject="主人")
+        corrected = self.port.correct(self.scope, memory_id=fact["id"], expected_version=1,
+            content="我改正了原来的写法", sources=[raw], evidence_quotes=["更准确的记录"])
+        self.assertEqual(self.port.source_decision(raw["id"]), "eligible")
+        self.assertEqual(self.port.read(self.scope, memory_id=corrected["id"])["evidence_quotes"][0]["text"], "更准确的记录")
+
+    def test_legacy_withdrawn_excerpt_still_disqualifies_the_raw_root(self):
+        raw, _ = self.source("downgrade-original", "纸灯在左，木盒在右")
+        first = self.authored("纸灯", raw, "纸灯在左", kind="fact", subject="主人")
+        second = self.authored("木盒", raw, "木盒在右", kind="fact", subject="主人")
+        # 0.11.0 correction replaces the evidence with an excerpt and leaves the
+        # original derived ID in the previous evidence list. The Bank forgets both.
+        excerpt = self.port.evidence_excerpts(self.scope, [raw], ["纸灯在左"])
+        meta = first["metadata"]
+        self.ctx.service.update_memory(first["id"], MemoryUpdateIn(expected_version=1, metadata={
+            **meta, "pet_sources": excerpt, "pet_previous_sources": meta["pet_sources"],
+            "source_ref": {"root_source_id": excerpt[0]["id"]},
+        }))
+        self.assertEqual(self.ctx.service.forget_memory(first["id"])["withdrawal_state"], "settled")
+        self.ctx.db.close()
+        self.open()
+        self.assertEqual(self.port.source_decision(raw["id"]), "ineligible")
+        with self.assertRaises(ConflictError):
+            self.port.read(self.scope, memory_id=second["id"])
+
     def test_running_consolidation_leaves_derived_observations_as_evidence(self):
         raw, _ = self.source("worker", "合成引文")
         saved = [self.authored(kind, raw, "合成引文", kind=kind, subject="主人", status="约定中")

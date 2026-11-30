@@ -58,7 +58,7 @@
     {
       "rule": "R1",
       "file": "src/memory/client.ts",
-      "line": 55,
+      "line": 56,
       "column": 41,
       "scope": "MemoryConnection/open",
       "target": "?",
@@ -68,7 +68,7 @@
     {
       "rule": "R1",
       "file": "src/memory/client.ts",
-      "line": 56,
+      "line": 57,
       "column": 36,
       "scope": "MemoryConnection/open",
       "target": "?",

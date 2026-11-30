@@ -678,7 +678,8 @@
       "file": "tests/behavior-list/policy-life.test.mjs",
       "name": "回顾工具说明和回顾页分别把主人原话、伙伴回复归给本人",
       "l1Stage": "阶段 1",
-      "families": []
+      "families": [],
+      "decision": "扩录拍板点 4：回顾改用 pet_memory_browse，继续核对原话的两种说话人和分页。"
     },
     {
       "id": "M2A-16",
@@ -2181,7 +2182,8 @@
       "file": "tests/behavior-list/companion-request.native.mjs",
       "name": "C2 rc.5 两份 profile 的最终请求、原生写入和空白会话冷恢复",
       "l1Stage": "阶段 1",
-      "families": []
+      "families": [],
+      "decision": "扩录拍板点 2、4：实际请求的伙伴工具清单包含翻看和人物卡，回顾的旧读原话工具退出。"
     },
     {
       "id": "C3-COMPACTION",
@@ -2368,7 +2370,8 @@
       "file": "tests/behavior-list/companion-compaction.test.mjs",
       "name": "C12 闲置材料保留四轮、过滤工具内容并在撤回后冷读续聊",
       "l1Stage": "阶段 1",
-      "families": []
+      "families": [],
+      "decision": "扩录的派生观察让单条记忆独立撤回；C12 直接撤回原话投影，继续核对工具内容遮蔽和失效摘要的退役。"
     },
     {
       "id": "C12-COMPACTION-SOURCES",
@@ -2377,6 +2380,114 @@
       "file": "tests/behavior-list/companion-compaction.test.mjs",
       "name": "C12 两份同文检查点逐项撤回并保留主人独立重提",
       "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "EX-1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/extract-distill.test.mjs",
+      "name": "EX-1 主人转述、人物卡和精读原话归属",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "EX-2",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/extract-distill.test.mjs",
+      "name": "EX-2 本人说和转述的主体写错时整条拒绝",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "EX-3",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/extract-distill.test.mjs",
+      "name": "EX-3 我的复述只能作为我自己的推断",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "EX-4",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/extract-distill.test.mjs",
+      "name": "EX-4 错引文、撤回、电视和生活信封都不能当证据",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "EX-5",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/extract-distill.test.mjs",
+      "name": "EX-5 重启后撤回 A 原话，只失效依赖 A 的条目",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "EX-6",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/extract-distill.test.mjs",
+      "name": "EX-6 撤回独立条目时人物卡和原话继续有效",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "EX-7",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/extract-distill.test.mjs",
+      "name": "EX-7 约定改期和取消各有证据，旧版本被拒且重放幂等",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "EX-8",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/extract-distill.test.mjs",
+      "name": "EX-8 同键判重，她能更新自己的卡、情节和推断",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "EX-9",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/extract-distill.test.mjs",
+      "name": "EX-9 真合并 worker 只把派生观察留作证据",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "EX-10",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/extract-distill.test.mjs",
+      "name": "EX-10 翻看按日期场合和说话人分页，情节独立可读",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "EX-11",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/extract-distill.test.mjs",
+      "name": "EX-11 回顾停了仍能找原话，记忆库故障说清写入失败",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "EX-12",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/extract-distill.test.mjs",
+      "name": "EX-12 旧字符串调用和桌宠播放证据兼容",
+      "l1Stage": "阶段 2",
       "families": []
     }
   ]

@@ -53,7 +53,8 @@ function* admittedDialogue(runtime, bank, sessionIds) {
             const work = store.get('memory-source-work', id);
             if (work?.workspaceId !== bank)
                 continue;
-            yield { id, sessionId, source, state: store.get('memory-ack', id) ? 'acknowledged' : work.state };
+            const state = store.get('memory-ack', id) ? 'acknowledged' : work.state === 'queued' ? 'queued' : 'unknown';
+            yield { id, sessionId, source, state };
         }
     }
 }

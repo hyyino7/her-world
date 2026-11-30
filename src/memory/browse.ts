@@ -1,6 +1,7 @@
 import { localDayStart } from '#dsh-world/memoryStore';
 import { normalizeFind, normalizeRead } from '#dsh-world/memory';
 import { formatLocalTime } from '#dsh-world/timeContext';
+import type { AssistantMessage, UserMessage } from '@deepseek-ai/dsh-llm';
 import { evidenceOccasions, type EvidenceOccasion, type EvidenceSource } from '../contracts/common.js';
 import type { CoreRuntime } from '../core/runtime.js';
 import { check, digest } from '../core/storage.js';
@@ -72,13 +73,14 @@ function* admittedDialogue(runtime: CoreRuntime, bank: string, sessionIds: reado
       if (!source || (source.origin !== 'owner_statement' && source.origin !== 'model_interpretation')) continue;
       const work = store.get<{workspaceId: string; state: string}>('memory-source-work', id);
       if (work?.workspaceId !== bank) continue;
-      yield {id, sessionId, source, state: store.get('memory-ack', id) ? 'acknowledged' : work.state};
+      const state = store.get('memory-ack', id) ? 'acknowledged' : work.state === 'queued' ? 'queued' : 'unknown';
+      yield {id, sessionId, source, state};
     }
   }
 }
 
 export interface DialogueQuery { day?: string; timeZone: string; query?: string; offset?: number }
-export interface DialogueLine { id: string; sessionId: string; time: string; role: 'user' | 'assistant'; text: string }
+export interface DialogueLine { id: string; sessionId: string; time: string; role: (UserMessage | AssistantMessage)['role']; text: string }
 
 /** The owner's existing archive search still uses a text query and character
  * offsets. It shares the original admission check with the companion's browse. */

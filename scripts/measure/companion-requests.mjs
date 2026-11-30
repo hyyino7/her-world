@@ -4,7 +4,7 @@ import {comparePosts} from './lib/byte-compare.mjs';
 import {companionPresets} from '../../dist/src/core/companion-presets.js';
 
 const tools = ['read','write','edit','pet_keep_photo','pet_list_photos','pet_forget_photo','pet_emotion_update',
-  'pet_memory_read','pet_memory_recall','pet_memory_remember','pet_memory_correct','pet_memory_forget',
+  'pet_memory_browse','pet_memory_people','pet_memory_read','pet_memory_recall','pet_memory_remember','pet_memory_correct','pet_memory_forget',
   'room_state','room_garden','room_photo','room_action','pet_economy_state','life_plan_read','life_plan_keep',
   'life_plan_update','life_activity_control','life_read_segment','life_read_confirm'].sort();
 
@@ -63,7 +63,7 @@ export async function checkCompanionRequests(confine=false) {
         const alarms=['plan_next','check_alarm','cancel_alarm'];
         const activeTools=id===companionPresets.face.id ? [...tools,...alarms] : [
           ...tools.filter(name=>!['pet_keep_photo','pet_list_photos','pet_forget_photo'].includes(name)),
-          ...alarms,'reach_out','keep_photo','list_photos','forget_photo','pet_memory_browse','pet_memory_people',
+          ...alarms,'reach_out','keep_photo','list_photos','forget_photo',
         ];
         for(const post of running) {
           const request=body(post);

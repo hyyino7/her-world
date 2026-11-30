@@ -245,9 +245,10 @@ class MemoryPort:
                                 (source_id,)).fetchall()
         return [json.loads(row["metadata_json"]) for row in rows]
 
-    def source_decision(self, source_id: str, revision: str | None = None, seen: frozenset = frozenset(), memo: dict | None = None, container: bool = False) -> str:
+    def source_decision(self, source_id: str, revision: str | None = None, seen: frozenset = frozenset(),
+                        memo: dict | None = None, container: bool = False, allow_corrected_spans: bool = False) -> str:
         memo = {} if memo is None else memo
-        key = (source_id, revision, container)
+        key = (source_id, revision, container, allow_corrected_spans)
         if key in memo:
             return memo[key]
         if key in seen or len(seen) >= 2048:
@@ -275,7 +276,8 @@ class MemoryPort:
             if decision != "eligible":
                 return decision
         derived = source["metadata"].get("pet_derived")
-        parents = [self.source_decision(dep["id"], dep["revision"], seen | {key}, memo, container=bool(derived)) if dep.get("revision") else "unknown"
+        parents = [self.source_decision(dep["id"], dep["revision"], seen | {key}, memo,
+                                        allow_corrected_spans=bool(derived)) if dep.get("revision") else "unknown"
                    for dep in source["metadata"].get("pet_roots", [])]
         if "ineligible" in parents:
             return "ineligible"
@@ -299,7 +301,7 @@ class MemoryPort:
                 return "ineligible"
             if "unknown" in children:
                 return "unknown"
-            if self.corrected_quotes(source_id):
+            if not allow_corrected_spans and self.corrected_quotes(source_id):
                 return "ineligible"
         memo[key] = "eligible"
         return memo[key]
@@ -368,12 +370,20 @@ class MemoryPort:
         # Owner correction marks an existing derived observation superseded.
         # Its old span carries the same exclusion as a superseded legacy excerpt.
         with self.service.db.exclusive() as conn:
-            return [row["text"] for row in conn.execute("""
-                SELECT json_extract(quote.value, '$.text') AS text
+            rows = conn.execute("""
+                SELECT quote.value AS quote, json_extract(obs.metadata_json, '$.pet_superseded_by') AS replacements
                 FROM observations AS obs, json_each(obs.metadata_json, '$.pet_quotes') AS quote
                 WHERE json_extract(obs.metadata_json, '$.pet_superseded_by') IS NOT NULL
                   AND json_extract(quote.value, '$.source.id') = ?
-            """, (source_id,))]
+            """, (source_id,)).fetchall()
+        corrected = []
+        for row in rows:
+            quote = json.loads(row["quote"])
+            if not any((new := self.source(dep["id"])) and any(
+                    kept["source"] == quote["source"] and kept["text"] == quote["text"]
+                    for kept in new["metadata"].get("pet_quotes", [])) for dep in json.loads(row["replacements"])):
+                corrected.append(quote["text"])
+        return corrected
 
     def evidence_excerpts(self, scope: dict, sources: list[dict], quotes: list[str] | None) -> list[dict]:
         """Model chooses meaning/quotes; deterministic code only checks attribution.
