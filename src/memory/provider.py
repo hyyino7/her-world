@@ -11,6 +11,7 @@ import re
 from datetime import datetime
 from itertools import chain, repeat, zip_longest
 from pathlib import Path
+from types import EllipsisType
 from typing import Any
 
 from cognitive_memory.core.service import ConflictError, NotFoundError
@@ -454,10 +455,10 @@ class MemoryPort:
 
     def propose(self, scope: dict, *, operation_id: str, content: str, sources: list[dict],
                 evidence_quotes: list[str | dict] | None = None, kind: str | None = None, subject: str | None = None,
-                mode: str | None = None, when: str | None = None, status: str | None = None,
+                mode: str | None = None, when: str | None | EllipsisType = ..., status: str | None = None,
                 memory_id: str | None = None, expected_version: int | None = None) -> dict:
         self.authorize(scope)
-        if kind is not None:
+        if kind is not None or memory_id is not None:
             return self.propose_authored(scope, operation_id=operation_id, content=content, sources=sources,
                 evidence_quotes=evidence_quotes, kind=kind, subject=subject, mode=mode,
                 when=when, status=status, memory_id=memory_id, expected_version=expected_version)
@@ -578,10 +579,12 @@ class MemoryPort:
         return [self.service.get_memory(row["id"]) for row in rows]
 
     def propose_authored(self, scope: dict, *, operation_id: str, content: str, sources: list[dict],
-                         evidence_quotes: list[str | dict] | None, kind: str, subject: str | None, mode: str | None,
-                         when: str | None, status: str | None, memory_id: str | None, expected_version: int | None) -> dict:
+                         evidence_quotes: list[str | dict] | None, kind: str | None, subject: str | None, mode: str | None,
+                         when: str | None | EllipsisType, status: str | None, memory_id: str | None, expected_version: int | None) -> dict:
         key = f"pet:memory:{operation_id}"
-        request = hashlib.sha256(json.dumps([content, evidence_quotes, kind, subject, mode, when, status,
+        # An omitted appointment time inherits the old value; explicit null clears it.
+        request_when = ({"omitted": True} if memory_id is not None else None) if when is ... else when
+        request = hashlib.sha256(json.dumps([content, evidence_quotes, kind, subject, mode, request_when, status,
             memory_id, expected_version], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
         with self.service.db.transaction() as conn:
             prior = self.service._idempotent_get(conn, key, "memory_propose")
@@ -590,13 +593,30 @@ class MemoryPort:
                 if meta.get("pet_scope") != scope or meta.get("pet_request") != request:
                     raise ConflictError("memory proposal replay payload changed")
                 return prior
+            old = self.authored_target(memory_id, expected_version)
+            if old is not None:
+                old_meta = old["metadata"]
+                old_kind = old_meta.get("pet_kind", FACT)
+                if kind is not None and kind != old_kind:
+                    raise ConflictError(CANNOT_EDIT)
+                kind = old_kind
+                if subject is None:
+                    subject = old_meta.get("pet_person_key" if kind == PERSON else "pet_subject")
+                if mode is None:
+                    mode = old_meta.get("pet_mode")
+                if when is ...:
+                    when = old_meta.get("pet_when")
+                if status is None:
+                    status = old_meta.get("pet_status")
+            if when is ...:
+                when = None
             if kind not in VOCABULARY["kinds"].values() or not content.strip():
                 raise ValueError("请填写条目种类和正文。")
             mode = DIRECT if mode is None else mode
             if mode not in VOCABULARY["modes"]:
                 raise ValueError("请填写有效的事实方式。")
             if kind == FACT:
-                if subject is None and mode == DIRECT:
+                if old is None and subject is None and mode == DIRECT:
                     subject = "主人"
                 if not subject or not subject.strip():
                     raise ValueError("请填写事实属于谁。")
@@ -610,9 +630,6 @@ class MemoryPort:
                         valid_time = False
                     if not valid_time:
                         raise ValueError("约定时间需要带时区。")
-            old = self.authored_target(memory_id, expected_version)
-            if old and old["metadata"].get("pet_kind", FACT) != kind:
-                raise ConflictError(CANNOT_EDIT)
             if kind == PERSON:
                 if not subject or not subject.strip():
                     raise ValueError("请填写人物名字。")

@@ -97,6 +97,24 @@ class ProviderConformance(unittest.TestCase):
             memory_id=person["id"], expected_version=1)
         self.assertEqual(edited["metadata"]["pet_person_key"], "小王（同事）")
 
+    def test_authored_update_inherits_promise_fields_and_can_clear_the_time(self):
+        raw, _ = self.source("promise-update", "我答应周五见")
+        when = "2026-11-20T12:00:00+07:00"
+        promise = self.authored("promise-first", raw, "周五见", kind="promise", subject="主人",
+            when=when, status="约定中")
+        update = dict(memory_id=promise["id"], expected_version=1)
+        edited = self.authored("promise-edited", raw, "周五见", **update)
+        self.assertEqual(edited["metadata"]["pet_kind"], "promise")
+        self.assertEqual(edited["metadata"]["pet_subject"], "主人")
+        self.assertEqual(edited["metadata"]["pet_status"], "约定中")
+        self.assertEqual(edited["metadata"]["pet_when"], when)
+        self.assertEqual(self.authored("promise-edited", raw, "周五见", **update)["id"], edited["id"])
+        with self.assertRaises(ConflictError):
+            self.authored("promise-edited", raw, "周五见", when=None, **update)
+        cleared = self.authored("promise-cleared", raw, "周五见",
+            memory_id=edited["id"], expected_version=2, when=None)
+        self.assertIsNone(cleared["metadata"]["pet_when"])
+
     def test_owner_correction_can_keep_the_same_original_quote(self):
         raw, _ = self.source("same-quote", "这句话可以支持更准确的记录")
         fact = self.authored("第一次记", raw, "更准确的记录", kind="fact", subject="主人")

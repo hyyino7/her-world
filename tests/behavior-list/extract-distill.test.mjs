@@ -243,10 +243,20 @@ test('EX-8 同键判重，她能更新自己的卡、情节和推断', async t =
       const other = await write(f,turn,{...args,...record,subject:'小王（邻居）'});
       assert.ok(other.memoryId);
       assert.match(await f.tool(turn,'pet_memory_people',{}),/有另一张同名的卡（小王（邻居））/);
+      assert.match(await write(f,turn,{...args,...record,kind:'情节',
+        memory_id:old.memoryId,expected_version:old.revision}),/主人说过的事只有主人能改/);
     }
-    const edited = await write(f,turn,{...args,...record,content:record.content+' 我加了一句。',memory_id:old.memoryId,expected_version:old.revision});
+    const edited = await write(f,turn,{...args,content:record.content+' 我加了一句。',memory_id:old.memoryId,expected_version:old.revision});
     if (record.subject === '主人') assert.match(edited,/主人说过的事只有主人能改/);
-    else assert.equal(edited.revision,2);
+    else {
+      assert.equal(edited.revision,2);
+      const {memory} = await detail(f,edited.memoryId);
+      const expectedKind = {'人物':'person','情节':'episode','事实':'fact'}[record.kind];
+      assert.deepEqual(['pet_kind','pet_person_key','pet_mode','pet_subject'].map(key => memory.metadata[key]), [
+        expectedKind, record.kind === '人物' ? record.subject : undefined,
+        record.mode, record.kind === '事实' ? record.subject : undefined,
+      ]);
+    }
   }
   await f.end(turn);
 });
