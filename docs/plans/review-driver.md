@@ -184,19 +184,19 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
 
 ## 执行结果
 
-- A0 `0a141ca` 给架构检查加 `--adopt`，复用路径约束和整组棘轮，增加字节与违规拒绝测试及规则说明。`node --test tests/arch/baseline-adopt.test.mjs tests/arch/baseline-move.test.mjs tests/arch/ratchet.test.mjs` 29 通过，`pnpm run check:arch` 通过。
-- A1 `8054d30` 复制 29 份 Life 原件，记录来源、散列和接管时改行。构建复制 JS、手写声明和 `origin.json`，包检查验证副本和默认模板。`pnpm run check:arch -- --write-baseline --adopt .cache/review-driver-adopt.json` 收录 22 条 R8，R1–R4 新增 0。按方案计 6 文件、600 行。
-- A2a `54be3b3` 和 A2b `341459a` 分别切换 11 个第一层和 5 个第二层文件。A3 `61bd1ab` 切换 3 个脚本和 9 个测试，C4 按实际安装包选择 Life 导入。
-- B1 `6e465ff` 在当面和生活 home 为 `plan_next`、`cancel_alarm` 捕获入口凭证并在提交点复核。以当面工具入队时的主人生效号为比较起点，保留同轮连续设、查、取消。新增 `SEQ-19`、`SEQ-20` 并更新架构说明。
-- A1、A2a、A2b、A3、B1 各自的 `pnpm run build`、`pnpm run check:arch` 和验收里的五文件 `node --test` 快测均通过，快测每轮 101 通过、0 失败。
-- B1 两条新增用例修前复现失败、修后 2 通过。`node --test tests/behavior-list/attention-sequence.test.mjs` 20 通过、0 失败。
-- `pnpm run build && pnpm run test:behavior-list` 第一段 234 通过，B1 首次 235 通过、C12 Electron 子进程 1 失败，单例复跑通过，完整复跑 236 通过。第一段行为测试只改导入行，旧导入扫描只余 C4 旧包分支和来源注释。
-- `pnpm pack --pack-destination .cache/review-driver-pack.DAleNG` 和 `pnpm run check:package .cache/review-driver-pack.DAleNG/her-world-0.12.0.tgz` 均通过，确认归档加载的默认闹钟模板、JS、手写声明和来源记录。
-- `pnpm run test:native-life` 在合成 profile 尝试 3 次。首次嵌套 `pnpm` 经 mise shim 命中配置未信任，第二次缺宿主内置层导致 `standard` 不存在，均已调整夹具环境。第三次挂载 `standard` 成功，创建 home 因 `agent-preset/not-found` 失败。
-- 原生检查的 `scripts/checks/check-native-life.mjs:51` 调用 `scripts/checks/lib/native-standard-preset.mjs:34` 挂载 `standard`，未登记 `cordis.patch.yml:46` 的 `chatpet-companion-life`。补注册超出本段范围，原生 Life 场景待验。
-- 公开插件入口跟踪只找到 vendor 的 `worldSwitch.js`、`persona.js`、`console/snapshot.js` 加载 vendor `life/`。前两者只用 `durableWrite` 写文本，`consoleSources` 在 Her World 只有重导出，无 `lifeStore.read()` 对象跨副本传递。
-- `git diff v0.12.0..HEAD` 核对持久格式，存储登记只差此前搬家的证据行号，`lifeStore.js` 副本与原件的差异只有导入改写。C4 往返用代码证据替代，L3、真实模型及主人验收未做，B2 以后待定稿。
-- 临时产品文案无。工具诊断见 `scripts/arch/check.mjs:36` 的参数提示、`scripts/arch/lib/adopt.mjs:76` 的对照和文件拒绝、`scripts/arch/lib/ratchet.mjs:28` 的基线拒绝、`scripts/checks/check-runtime-package.mjs:82` 和 `:168` 的副本与模板断言。
+- A0 `1ccf806` 的 `--adopt` 从接管前的 Git `HEAD` 核对目录外定义。新增或改动的定义即使只和副本重复，也会拒绝且两份基线均不写盘。闹钟模板例外绑定到行首的真实声明，新增和扩充的回归用例修前失败、修后通过。
+- A1 `44f87c3` 复制 29 份 Life 原件并记录来源。构建复制 JS、手写声明和 `origin.json`，包检查验证副本和默认模板。
+- A2a `c8e768a`、A2b `0eadd04` 分别切换 11 个第一层和 5 个第二层文件。A3 `824bba2` 切换 3 个脚本和 9 个测试，C4 按安装包选择 Life 导入。
+- B1 `76a94f1` 在当面和生活 home 的闹钟工具提交点复核顺序号。`SEQ-21` 复用 `SEQ-19`、`SEQ-20` 的队列夹具，核对过期 `cancel_alarm` 被拒、新闹钟和计划修订号正确。
+- 修前复现：临时归档仅将 `plugin.ts`、`runtime.js`、`runtime.d.ts` 回退到 `824bba2` 对应的 B1 前源码。构建后用 `node --test --test-name-pattern='cancel_alarm 排队期间' tests/behavior-list/attention-sequence.test.mjs` 验证修前 1 项失败（取消成功，缺少过期提示）、修后 1 项通过。
+- 重放：用 `git archive 44f87c3` 解包，临时 Git `HEAD` 指向 `1ccf806` 并换回该提交的词表基线。`node scripts/arch/check.mjs --write-baseline --adopt adopt.json` 收录 22 条 R8，共 413 条。`cmp` 确认两份基线均与 A1 逐字节一致。
+- `pnpm run build` 通过。`pnpm run check:arch` 通过，规则 8 条、词表 413 条，新增和消失均为 0。
+- `node --test tests/arch/baseline-adopt.test.mjs tests/arch/baseline-move.test.mjs tests/arch/ratchet.test.mjs` 30 通过、0 失败。
+- `node --test tests/behavior-list/attention-sequence.test.mjs` 21 通过、0 失败。
+- `pnpm run build && pnpm run test:behavior-list` 通过，索引 11 项、行为清单 237 项全部通过。
+- `pnpm pack --pack-destination .cache/review-driver-pack.0IDVFc` 和 `pnpm run check:package .cache/review-driver-pack.0IDVFc/her-world-0.13.0-rc.1.tgz` 通过。
+- 旧 Life 导入只余 C4 旧包分支和来源注释。第一段核对未见 `lifeStore.read()` 对象跨副本传递，持久格式沿用代码证据，C4 未做实机往返。
+- `pnpm run test:native-life` 本次跳过，main 的 `agent-preset/not-found` 夹具缺口仍使原生 home 创建和闹钟接线待验。L3、真实模型和主人验收未做。架构措辞及 `worldSwitch.js` 与副本 `alarm.js` 的一致性按原分工留待 Claude。临时产品文案无。
 
 ## 审查结论
 
