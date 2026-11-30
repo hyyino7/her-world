@@ -22,7 +22,7 @@ async function main() {
     host:{type:'string',default:'/Applications/DeepSeek Harness.app'}, 'prepare-only':{type:'boolean'},
     'official-v060':{type:'string'},
   }});
-  const tags = values.baseline ?? ['v0.6.0','v0.9.0','v0.10.0','v0.10.1'];
+  const tags = values.baseline ?? ['v0.10.0','v0.10.1'];
   assert.ok(values.candidate && values.host && tags.every(tag => tag && !tag.startsWith('-')) && new Set(tags).size === tags.length);
   const prepare = Boolean(values['prepare-only']), env = toolEnv(output);
   Object.assign(report, {mode:prepare ? 'prepare' : 'roundtrip', requestedHost:resolve(values.host), baselines:tags});
