@@ -13,7 +13,7 @@ test('索引覆盖十五类和五个 L1 故障家族并保留合法固定身份'
   for (const row of index.entries) {
     assert.ok(!ids.has(row.id)); ids.add(row.id);
     assert.ok(['L1','L2','L3'].includes(row.level));
-    assert.ok(['M1','阶段 1','阶段 2','阶段 3','阶段 4'].includes(row.l1Stage));
+    assert.ok(['M1','阶段 1','阶段 2','阶段 3','阶段 4','空间 0'].includes(row.l1Stage));
     assert.ok(typeof row.name === 'string' && row.name.trim());
     assert.ok(row.file.startsWith('tests/') || row.file.startsWith('dist/tests/'));
     const identity = JSON.stringify([row.file,row.name]);
