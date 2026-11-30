@@ -175,7 +175,11 @@
 
 ## 执行结果
 
-（执行后填写）
+- 开工核对触发设计 3 的停止条件，批次 1–4 均未开始，无实现提交。起点为 `5280006`。
+- 上游 `plan_next`、`cancel_alarm` 的调用会话保存在工具闭包中（`vendor/dsh-world/lib/life/runtime.js:998-1009`）。入队只传 `work: () => T`（同文件 `:361-404`、`runtime.d.ts:43`），Her World 的接点只能核对绑定并调用 `work()`（`src/living/plan/plugin.ts:349-355`）。自动重试也共用此队列（`vendor/dsh-world/lib/life/runtime.js:830-834`）。
+- 现有工具 `guard` 可以看到调用会话，但只返回拒绝原因或放行（`src/core/native/agent.ts:212-224`）。它没有把会话传入写队列的接点，也不能代替排队后、写入前的检查。续做前需要在方案中确认如何将调用会话传到提交点。
+- `pnpm run check:arch -- --report` 通过，R8 基线新增 0、消失 0。`git diff --exit-code v0.11.0..HEAD -- src/core/storage.ts src/core/storage-migration.ts src/core/workspace.ts` 无输出，退出码为 0。
+- 无新增或改断言的行为清单条目。无清单外机械改动，无临时文案。构建、各批快测、`test:native-life`、行为清单均未运行，因为开工核对已触发停止条件。往返和主人实测仍留到阶段 2 合成候选验收。
 
 ## 审查结论
 
