@@ -234,7 +234,7 @@ test('决定 7：升级后普通旧会话的新事实留在原生日志，不能
     assert.ok(!messages.some(m => messageText(m).includes(newer)), '普通会话的新事实泄入新当面请求');
 });
 
-test('新当面首步暂缓本轮问题，另一会话可补采旧待办，取消或换绑可释放', async t => {
+test('新当面首步暂缓本轮问题，另一会话可补采旧待办，取消或换绑可释放', {timeout:120_000}, async t => {
   for (const action of ['放行', '取消', '换绑']) await t.test(action, async t => {
     const {f, upgrade} = await legacyFixture(t);
     const turn = await f.begin(oldId, owner('再补充一下猫名'));

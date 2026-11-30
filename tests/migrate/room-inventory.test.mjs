@@ -429,7 +429,7 @@ test('钱包读取含 WAL 的临时副本，并只报告固定字段和条数', 
   assert.equal(missing.report.garden.state, 'missing-adopted');
 });
 
-test('全部 15 种合成 Room 存档的盘点输出不含内容、标识或存档根路径', async t => {
+test('全部 15 种合成 Room 存档的盘点输出不含内容、标识或存档根路径', {timeout:120_000}, async t => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'room-inventory-synthetic-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const reports = join(root, 'reports');
