@@ -6,6 +6,7 @@ import {join, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {execFileSync} from 'node:child_process';
 import {CoreRuntime} from '../../src/core/runtime.js';
+import {DEFAULT_COMPANION_SETTINGS} from '../../src/core/companion-settings.js';
 import {CoreNative, type NativeScope} from '../../src/core/native/conversation.js';
 import {createLifeSourceAdapter} from '../../src/living/plan/tool-policy.js';
 import type {PetCoreHost} from '../../src/core/index.js';
@@ -27,7 +28,7 @@ function fixture(t:TestContext) {
   const runtime=new CoreRuntime({dataDir:join(root,'core'),companionId:'fish',scopeId:'owner',ownerActorId:'owner-one',displayName:'Xiaoxi',character:'Disposable fixture'});
   let scope:NativeScope={workspaceId:'fixture-workspace',path:workspace,storageId:'fixture-bank',guest:false};
   runtime.files={status:()=>({state:'ready',target:{id:scope.workspaceId,path:scope.path}}),storageId:()=>scope.storageId,
-    companionSettings:()=>({memoryRecallCount:8,memoryRecallBlockChars:600})} as unknown as NonNullable<CoreRuntime['files']>;
+    companionSettings:()=>DEFAULT_COMPANION_SETTINGS} as unknown as NonNullable<CoreRuntime['files']>;
   const memory=new NativeMemory(runtime,{dataDir:join(workspace,'.chatpet/data/memory'),python:resolve('.venv/bin/python')});
   const native=new CoreNative(runtime);native.memory=memory;native.resolveNativeScope=()=>({...scope});
   native.sourceTable.register(createLifeSourceAdapter({} as Context,{native,workspace:runtime.files} as PetCoreHost,()=>true));

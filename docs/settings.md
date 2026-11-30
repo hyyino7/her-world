@@ -61,7 +61,7 @@ Room 2D 和默认桌宠用同一份媒体映射，采样同一活动的阶段与
 | 近期动作上限 | `recentActionCount`、`recentActionMinutes` | 同时约束显著动作和对应反馈。 |
 | 近期心情上限 | `recentMoodCount`、`recentMoodHours` | 同时约束变化历史；持续心情独立保存。 |
 | 批量整理 | `memorySummaryTurns`、`memorySummaryIdleMinutes`、`memorySummaryMinimumMinutes` | 达到已配置轮数或闲置时长后整理。最短间隔限制重复触发，失败按既有退避策略重试。 |
-| 召回上限 | `memoryRecallCount`、`memoryRecallBlockChars` | 限制条数和展示字符数；`pet_memory_read` 可打开有资格读取的全文和原对话。 |
+| 召回上限 | `memoryRecallCount`、`memoryRecallBlockChars` | 默认最多 20 条，每条最多展示 2400 字符。整块仍受对话上下文预算限制。`pet_memory_read` 可打开有资格读取的全文和原对话。 |
 
 近期类别的数量或时长设为 0 时，下次读会去掉该类近期记录。长期偏好在 Mnemosyne，近期经历在 `.chatpet/data/memory/recent-interactions.sqlite`。自动整理依赖已配置的节奏或主动启用的 Life 回顾请求。各工作区保留自己的配置。
 

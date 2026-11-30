@@ -292,7 +292,10 @@ test('companion settings are validated, workspace-local, and read by the runtime
   try {
     await bind(a);
     const defaults = host.workspace.companionConfiguration();
-    assert.equal(host.workspace.companionSettings().workAnimationDelaySeconds, 5);
+    const runtimeDefaults = host.workspace.companionSettings();
+    assert.equal(runtimeDefaults.workAnimationDelaySeconds, 5);
+    assert.equal(runtimeDefaults.memoryRecallCount, 20);
+    assert.equal(runtimeDefaults.memoryRecallBlockChars, 2400);
     const settings = { ...defaults, desktopClickSound:false, desktopReplyBubble:false, desktopFixed:true, desktopSize:200, desktopWhisperMinutes:7, desktopBalanceMinutes:20, desktopBubbleSeconds:15, stickerProbabilityPercent: 0, recentMoodHours: 2, memorySummaryTurns:7, memorySummaryIdleMinutes:3, memorySummaryMinimumMinutes:1, memoryRecallCount:5, memoryRecallBlockChars:256 };
     assert.equal((await call('companion', { workspaceId: a.id, expectedSettings: defaults, settings: { ...settings, recentActionCount: -1 } })).ok, false);
     assert.equal((await call('companion', { workspaceId:a.id, expectedSettings:defaults, settings:{...settings,desktopClickSound:'yes'} })).ok,false);
@@ -300,6 +303,8 @@ test('companion settings are validated, workspace-local, and read by the runtime
     assert.equal((await call('companion', { workspaceId: a.id, expectedSettings: defaults, settings: defaults })).ok, false);
     await host.close(); host = createCore(f.config);
     assert.deepEqual(host.workspace.companionConfiguration(), settings);
+    assert.equal(host.workspace.companionSettings().memoryRecallCount, 5);
+    assert.equal(host.workspace.companionSettings().memoryRecallBlockChars, 256);
     await bind(b);
     assert.deepEqual(host.workspace.companionConfiguration(), defaults);
     assert.equal((await call('companion', { workspaceId: a.id, expectedSettings: defaults, settings })).ok, false);
