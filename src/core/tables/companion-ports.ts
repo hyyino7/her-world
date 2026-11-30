@@ -3,6 +3,7 @@ import type {Agent} from '@deepseek-ai/dsh-agent';
 import type {ActivityRecord} from '#dsh-world/life/types';
 import {RegistrationTable, serviceIsolation} from './registry.js';
 import type {HomeBinding} from '../workspace.js';
+import type {ReadyCompaction} from '../companion-compaction.js';
 
 export interface CompanionBinding {
   workspaceId: string;
@@ -26,6 +27,8 @@ interface Ports {
   // 先查 QQ 原日志，再同步复读收件表，供提交指针前最后一次确认。
   ownerReceiptsBusy(scope: HomeBinding): Promise<() => boolean>;
   applyHomeArrival(scope: HomeBinding, sessionId: string): boolean;
+  readyCompactionMaterial(agent: Agent): ReadyCompaction | undefined;
+  reportCompactionLanding(agent: Agent, materialId: string, compactionId: string | null): void;
 }
 
 const roomService = 'petRoom';
@@ -43,6 +46,8 @@ export class CompanionPorts {
     lifeTransactionsBusy: new RegistrationTable(),
     ownerReceiptsBusy: new RegistrationTable(),
     applyHomeArrival: new RegistrationTable(),
+    readyCompactionMaterial: new RegistrationTable(),
+    reportCompactionLanding: new RegistrationTable(),
   };
 
   bind(ctx: Context, ownerScope: OwnerScope) {

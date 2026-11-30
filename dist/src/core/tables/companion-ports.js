@@ -13,6 +13,8 @@ export class CompanionPorts {
         lifeTransactionsBusy: new RegistrationTable(),
         ownerReceiptsBusy: new RegistrationTable(),
         applyHomeArrival: new RegistrationTable(),
+        readyCompactionMaterial: new RegistrationTable(),
+        reportCompactionLanding: new RegistrationTable(),
     };
     bind(ctx, ownerScope) {
         const scope = this.scope = { ctx, ownerScope };
