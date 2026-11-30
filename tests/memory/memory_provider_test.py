@@ -14,7 +14,7 @@ from cognitive_memory.bootstrap import build_context
 from cognitive_memory.core.service import ConflictError, NotFoundError
 from cognitive_memory.evidence.derivation import DerivationStore
 from cognitive_memory.domain.models import MemoryUpdateIn, MemoryProposeIn, ObservationIn
-from provider import MemoryPort
+from provider import MemoryPort, VOCABULARY, quote_reference
 from memory_faults import withdrawal_fault
 
 
@@ -99,8 +99,8 @@ class ProviderConformance(unittest.TestCase):
 
     def test_running_consolidation_leaves_derived_observations_as_evidence(self):
         raw, _ = self.source("worker", "合成引文")
-        saved = [self.authored(kind, raw, "合成引文", kind=kind, subject="主人")
-                 for kind in ("episode", "fact", "person", "promise")]
+        saved = [self.authored(kind, raw, "合成引文", kind=kind, subject="主人", status="约定中")
+                 for kind in VOCABULARY["kinds"].values()]
         self.ctx.runtime.start()
         try:
             deadline = time.monotonic() + 5
@@ -119,6 +119,38 @@ class ProviderConformance(unittest.TestCase):
         for row in saved:
             self.assertEqual([link["memory_id"] for link in conn.execute(
                 "SELECT memory_id FROM memory_evidence WHERE observation_id=?", tuple(row["source_ids"]))], [row["id"]])
+
+    def test_authored_attribution_uses_the_raw_speaker_and_exact_quote(self):
+        owner, _ = self.source("owner-talk", "妈妈说她下周去旅游")
+        reply = {"id": "companion-talk", "revision": "1"}
+        self.port.observe(self.scope, source_id=reply["id"], content="妈妈说要去旅游呢",
+            revision="1", actor_id="pet", source_kind="agent_inference", roots=[owner])
+        envelope = {"id": "life-envelope", "revision": "1"}
+        self.port.observe(self.scope, source_id=envelope["id"], content="事实包里的句子", revision="1",
+            actor_id="system", source_kind="system")
+        quote = {"ref": quote_reference(owner["id"])[:8], "text": "妈妈说她下周去旅游"}
+        def remember(op, evidence, subject, mode, sources=()):
+            return self.port.propose(self.scope, operation_id=op, content="我记下这句话",
+                kind="fact", sources=list(sources), evidence_quotes=[evidence], subject=subject, mode=mode)
+        record = remember("转述", quote, "妈妈", "转述")
+        self.assertEqual(record["metadata"]["pet_subject"], "妈妈")
+        self.assertEqual(self.port.read(self.scope, memory_id=record["id"])["evidence_quotes"][0]["speaker"], "主人")
+        with self.assertRaisesRegex(ConflictError, "你写的是「妈妈本人说」"):
+            remember("本人", quote, "妈妈", "本人说")
+        with self.assertRaisesRegex(ConflictError, "「转述」要写被转述的那个人"):
+            remember("自己转述", quote, "主人", "转述")
+        with self.assertRaisesRegex(ConflictError, "在原话里找不到"):
+            remember("错引文", {**quote, "text": "下周去爬山"}, "妈妈", "转述")
+        with self.assertRaisesRegex(ConflictError, "是我自己说的"):
+            remember("复述", {"text": "妈妈说要去旅游呢"}, "妈妈", "本人说", [reply])
+        inferred = remember("推断", {"text": "妈妈说要去旅游呢"}, "妈妈", "我推断", [reply])
+        self.assertEqual(inferred["metadata"]["pet_mode"], "我推断")
+        with self.assertRaisesRegex(ConflictError, "不能用作记忆依据"):
+            remember("信封", "事实包里的句子", "主人", "本人说", [envelope])
+
+    def test_typescript_build_and_provider_share_the_authored_vocabulary(self):
+        compiled = ROOT / "dist/src/memory/kinds.json"
+        self.assertEqual(json.loads(compiled.read_text(encoding="utf-8")), VOCABULARY)
 
     def interaction(self, key="grant", content="The owner gave me 50 coins; wallet balance is 144."):
         source_id = "native-fact:" + key
