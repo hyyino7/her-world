@@ -119,7 +119,7 @@ PR CI 和发布工作流各自执行全量检查（`.github/workflows/ci.yml:13�
 
 ### 发版节奏与本机测试包
 
-正式版只在阶段完成时发（取舍见源码检出里 `docs/decisions.md` 的「平时本机测试，阶段完成才正式发版」）。平时在一次性 worktree 里把 `package.json` 的版本改成 `<下一版>-local.N`，构建后 `COPYFILE_DISABLE=1 pnpm pack --pack-destination .cache/local`，再用 `pnpm run check:package` 检查这个包；仓库里的版本号不改。装到 DSH：退出 DSH，运行 `"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile <profile> add <包的绝对路径> --ignore-scripts`，再重启。装之前先做[离线备份](portability.md#offline-file-backup-and-same-machine-recovery)。
+正式版只在阶段完成、主人测过测试版之后发；给主人试用时用发布工作流发 `-rc.N` 测试版（取舍见源码检出里 `docs/decisions.md` 的「测试版发 rc，阶段完成才发正式版」）。不方便发 rc 时，在一次性 worktree 里把 `package.json` 的版本改成 `<下一版>-local.N`，构建后 `COPYFILE_DISABLE=1 pnpm pack --pack-destination .cache/local`，再用 `pnpm run check:package` 检查这个包；仓库里的版本号不改。装到 DSH：退出 DSH，运行 `"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile <profile> add <包的绝对路径> --ignore-scripts`，再重启。装之前先做[离线备份](portability.md#offline-file-backup-and-same-machine-recovery)。
 
 ### C4 插件降级往返
 
