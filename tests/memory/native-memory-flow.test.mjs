@@ -62,20 +62,21 @@ test('native tools commit correction and a separate save in the same turn; later
   await f.native.finishTurn('enrolled-later',1,completed('The old turn stays in the conversation.'));
   f.native.setMemoryEnabledForNewSessions(true);
 
-  const oldFact = 'Owner prefers tea.', separateFact = 'Owner lives in Hue.';
-  const source = f.input('enrolled-later',2,oldFact + ' ' + separateFact);
-  const remember = content => f.tool('enrolled-later','remember',{content,evidence_quotes:[content]});
-  const [tea] = await Promise.all([remember(oldFact),remember(separateFact)]).then(rows => rows.map(JSON.parse));
+  const oldFact = 'Owner prefers tea.', oldQuote = 'I prefer tea.', separateFact = 'Owner lives in Hue.';
+  const original = oldQuote + ' ' + separateFact;
+  const source = f.input('enrolled-later',2,original);
+  const remember = (content, quote) => f.tool('enrolled-later','remember',{content,evidence_quotes:[quote]});
+  const [tea] = await Promise.all([remember(oldFact,oldQuote),remember(separateFact,separateFact)]).then(rows => rows.map(JSON.parse));
   assert.equal(await f.port.validate({sources:[{id:oldInput,revision:'1'}],memories:[]}),'unknown');
   const capability = value(await f.host.services.core.listCapabilities(f.request(),{})).find(row => row.id === 'memory.lifecycle');
   assert.equal(capability.state,'ready');
 
   await f.restart();
-  const correction = 'Owner now prefers coffee.', newFact = 'Owner compares quotes in VND.';
-  f.input('correction',1,correction + ' ' + newFact);
+  const correction = 'Owner now prefers coffee.', correctionQuote = 'I now prefer coffee.', newFact = 'Owner compares quotes in VND.';
+  f.input('correction',1,correctionQuote + ' ' + newFact);
   assert.match(await f.tool('correction','recall',{query:'tea'}),/Owner prefers tea/);
   const [corrected, saved] = (await Promise.all([
-    f.tool('correction','correct',{memory_id:tea.memoryId,expected_version:tea.revision,content:correction,evidence_quotes:[correction]}),
+    f.tool('correction','correct',{memory_id:tea.memoryId,expected_version:tea.revision,content:correction,evidence_quotes:[correctionQuote]}),
     f.tool('correction','remember',{content:newFact,evidence_quotes:[newFact]}),
   ])).map(JSON.parse);
   assert.equal(corrected.memoryId,tea.memoryId);
@@ -83,9 +84,8 @@ test('native tools commit correction and a separate save in the same turn; later
   const committed = (await f.port.call('recall',{query:'',limit:8})).records.map(row => row.memory);
   assert.equal(committed.filter(row => row.content === correction && row.id === corrected.memoryId).length,1);
   assert.equal(committed.filter(row => row.content === newFact && row.id === saved.memoryId).length,1);
-  const rejectOldExtraction = () => f.port.call('propose',{operation_id:'late-tea-extraction',content:oldFact,
-    sources:[{id:source,revision:'1'}],evidence_quotes:[oldFact]});
-  await assert.rejects(rejectOldExtraction(),{status:409});
+  // 经拍板改变（纠正只替换本条证据，不再作废原话）。
+  assert.equal(await f.port.validate({sources:[{id:source,revision:'1'}],memories:[]}),'eligible');
 
   let recalled = await f.tool('later','recall',{query:'Hue coffee'});
   assert.ok(recalled.includes(correction) && recalled.includes(separateFact));
@@ -102,8 +102,9 @@ test('native tools commit correction and a separate save in the same turn; later
   rmSync(f.fault);
   const settled = await f.port.call('recover',{});
   assert.ok(settled.some(row => row.withdrawal_id === withdrawal.withdrawalId && row.withdrawal_state === 'settled'));
-  await assert.rejects(rejectOldExtraction(),{status:409});
-  assert.equal(f.native.runtime.store.require('source',source).text,oldFact + ' ' + separateFact);
+  const afterRecovery = await f.tool('after-recovery','recall',{query:'Hue coffee'});
+  assert.ok(afterRecovery.includes(separateFact) && !afterRecovery.includes(correction) && !afterRecovery.includes(oldFact));
+  assert.equal(f.native.runtime.store.require('source',source).text,original);
   await assert.rejects(f.tool('other-workspace','recall',{query:'Hue'}),/bound workspace/);
 });
 

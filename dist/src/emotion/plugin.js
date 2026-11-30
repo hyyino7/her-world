@@ -117,7 +117,7 @@ export class CompanionEmotion {
             const binding = this.host.workspace.homeScope();
             const snapshot = this.file(workspaceId).update(input, candidate.at);
             if (binding?.workspaceId === workspaceId) {
-                const seq = this.host.native.attention.issueSequence(binding);
+                const seq = this.host.native.attention?.issueSequence(binding);
                 if (seq !== undefined)
                     this.lastMoodWrite.set(binding.storageId, { seq, token });
             }
@@ -257,7 +257,7 @@ export function installEmotion(ctx, host) {
             };
             assertCurrent();
             const saved = await emotion.update(workspace.id, { expectedRevision: args.expected_revision, expectedHash: args.expected_hash, mood: args.mood, reason: args.reason,
-                ...(args.feelings ? { feelings: args.feelings } : {}) }, assertCurrent, host.native.attention.token(agent.id, turn.turn));
+                ...(args.feelings ? { feelings: args.feelings } : {}) }, assertCurrent, host.native.attention?.token(agent.id, turn.turn));
             return JSON.stringify(saved);
         } });
     ctx.tools.register(updateTool, { when: ({ agent }) => Boolean(agent && bound(agent.session) && !bound(agent.session)?.guest) });
@@ -333,7 +333,7 @@ export function installEmotion(ctx, host) {
                 if (w?.id === turn.workspaceId && w.path === turn.path) {
                     const footerAllowed = host.native.captureEmotionFooter(session.id, turn.turn);
                     if (footerAllowed) {
-                        turn.attention = host.native.attention.token(session.id, turn.turn);
+                        turn.attention = host.native.attention?.token(session.id, turn.turn);
                         await emotion.complete(session.id, turn, () => playback.lease.isCurrent() && footerAllowed());
                     }
                 }

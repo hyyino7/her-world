@@ -525,7 +525,7 @@ export class CompanionBehavior {
         return this.enqueue(() => { this.checked(workspaceId).room.acknowledgeFacts(ids); });
     }
     ownerEffect(scope) {
-        return scope && (() => { this.host.native.attention.markOwnerEffect(scope); });
+        return scope && (() => { this.host.native.attention?.markOwnerEffect(scope); });
     }
     garden(workspaceId, operation, input) {
         return this.enqueue(async (validate) => {

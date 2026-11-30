@@ -107,8 +107,9 @@ export class CompanionLife {
     ctx.effect(() => ctx.tools.guard(({name, agent}) => {
       if ((name !== 'plan_next' && name !== 'cancel_alarm') || !agent
         || host.workspace.currentPreset(agent.session) !== companionPresets.life.id) return;
-      const token = host.native.attention.current(agent.id);
-      if (token && host.native.attention.stale(token)) return stalePlanMessage;
+      const attention = host.native.attention;
+      const token = attention?.current(agent.id);
+      if (token && attention.stale(token)) return stalePlanMessage;
     }));
     const alarmTools = (runtime?:Runtime, current?:()=>void) => lifeTools({
       notifier:{outlets:[]},
@@ -202,7 +203,7 @@ export class CompanionLife {
     if (!this.isCurrentBinding(bound)) throw Error('生活工作区已切换');
   }
   private ownerEffect(scope: HomeBinding) {
-    return () => { this.host.native.attention.markOwnerEffect(scope); };
+    return () => { this.host.native.attention?.markOwnerEffect(scope); };
   }
   running() {
     return this.isOpen() && this.enabled && !!this.runtime && !!this.binding && this.isCurrentBinding(this.binding);
@@ -754,7 +755,7 @@ export class CompanionLife {
       this.writeControl(bound,enabled,this.preferences,pauses);
       this.enabled = enabled;this.restoredClock=false;this.fault = undefined;
       if(changed) {
-        this.host.native.attention.markOwnerEffect(bound.scope);
+        this.host.native.attention?.markOwnerEffect(bound.scope);
         this.notifyWorld(bound);
       }
       // Body observes committed intent now, before native home/model startup.
@@ -799,7 +800,7 @@ export class CompanionLife {
       validate?.();
       this.writeControl(bound,this.enabled,preferences,this.pauses);
       this.preferences = preferences;
-      if (JSON.stringify(before) !== JSON.stringify(preferences)) this.host.native.attention.markOwnerEffect(bound.scope);
+      if (JSON.stringify(before) !== JSON.stringify(preferences)) this.host.native.attention?.markOwnerEffect(bound.scope);
       if (before.wake !== preferences.wake || before.review !== preferences.review) this.runtime?.reschedule();
       return {preferences};
     });

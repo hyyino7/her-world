@@ -410,7 +410,7 @@ export class CompanionBehavior {
     return this.enqueue(()=>{this.checked(workspaceId).room.acknowledgeFacts(ids);});
   }
   private ownerEffect(scope?: HomeBinding) {
-    return scope && (() => { this.host.native.attention.markOwnerEffect(scope); });
+    return scope && (() => { this.host.native.attention?.markOwnerEffect(scope); });
   }
   garden(workspaceId: string, operation: 'state'|'act'|'control', input?: unknown): Promise<ReturnType<CompanionRoom['garden']> & {behavior: VersionedBehavior; home?: any}> {
     return this.enqueue(async validate => {
