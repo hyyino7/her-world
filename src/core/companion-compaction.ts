@@ -1,16 +1,65 @@
-// Adapted from @deepseek-ai/dsh-compaction-basic 0.2.2-rc.5, src/{index,config,summarizer}.ts.
+// Adapted from @deepseek-ai/dsh-compaction-basic 0.2.2-rc.5, src/{index,config,summarizer,region}.ts.
 // Copyright (c) 2026 DeepSeek, MIT. See THIRD_PARTY_NOTICES.md.
 import {BasicCompactionEngine} from '@deepseek-ai/dsh-compaction-basic';
 import type {Agent} from '@deepseek-ai/dsh-agent';
 import {BlockAssembler, LlmError, contentHasImage, type ContentBlock, type GenerateOptions, type Message, type ToolSchema} from '@deepseek-ai/dsh-llm';
+import type {SessionSeq} from '@deepseek-ai/dsh-session';
 
-import {digest, type CoreStore} from './storage.js';
+import {bytesDigest, digest, type CoreStore} from './storage.js';
 import {sameHomeBinding} from './home-binding.js';
+import {filterCompactionInput, recordCompactionSources, summarizationNodes} from './companion-sources.js';
+import type {SourceDependency} from '../memory/client.js';
 import type {} from './plugin.js';
 
 export const COMPANION_TEMPLATE = 'companion-1';
 const receiptKind = 'companion-compaction-template';
 interface TemplateReceipt {template: string; contentDigest: string}
+type Session = Agent['session'];
+type SummaryInput = {readonly messages: readonly Message[]; readonly tools?: readonly ToolSchema[]};
+type CompactionResult = Awaited<ReturnType<BasicCompactionEngine['compactIfNeeded']>>;
+
+export interface CompactionSpan {
+  position: number;
+  seqs: SessionSeq[];
+  projections: string[];
+}
+
+export interface PreparedCompaction {
+  summary: ContentBlock[];
+  sources: SourceDependency[];
+  provider: string;
+  model: string;
+}
+
+export interface ReadyCompaction extends PreparedCompaction {
+  id: string;
+  span: CompactionSpan;
+}
+
+function projected(session: Session, seq: SessionSeq) {
+  const event = session.eventAt(seq);
+  return event ? session.deriveEventMessage(event) : null;
+}
+
+const projectionDigest = (message: Message | null) => bytesDigest(Buffer.from(JSON.stringify(message)));
+
+// DSH region.ts: buildSummarizationInput. Freeze the projected prefix on the
+// maintenance lock, then release it before validation or inference.
+export function freezeCompactionPrefix(session: Session, position: number, seqs: SessionSeq[]) {
+  const region = seqs.map(seq => projected(session, seq));
+  const first = session.surface.nodes[0];
+  const head = first !== undefined && session.eventAt(first)?.type === 'system/message' ? projected(session, first) : null;
+  const header = session.requestHeader();
+  const input = {messages: [head, ...region].filter((message): message is Message => message !== null),
+    tools: header?.tools};
+  const span: CompactionSpan = {position, seqs, projections: region.map(projectionDigest)};
+  return {span, input, projection: {head, region}, route: header?.config};
+}
+
+function sameSpan(session: Session, {position, seqs, projections}: CompactionSpan) {
+  return seqs.length > 0 && seqs.every((seq, offset) => session.surface.nodes[position + offset] === seq &&
+    projectionDigest(projected(session, seq)) === projections[offset]);
+}
 
 export function companionSummaryText(parts: readonly ContentBlock[]) {
   return parts.filter(part => part.type === 'text').map(part => part.text).join('\n');
@@ -62,17 +111,102 @@ const instruction = `现在请把上面的对话整理成一份接续记录，�
 - 如果上面已经有 <compacted-summary> 块，那是之前的记录：仍然成立的保留，过时的删掉，把新内容并进同一份记录，结构不变。`;
 
 export class CompanionCompactionEngine extends BasicCompactionEngine {
-  protected override async summarize(
-    input: {readonly messages: readonly Message[]; readonly tools?: readonly ToolSchema[]},
-    agent: Agent,
-    signal?: AbortSignal,
-  ) {
+  private readonly landing = new WeakMap<Session, {material: ReadyCompaction; compactionId?: string}>();
+
+  override async compactIfNeeded(agent: Agent, trigger: Parameters<BasicCompactionEngine['compactIfNeeded']>[1], signal: AbortSignal): Promise<CompactionResult> {
+    let landed;
+    if (trigger === 'pressure' && !signal.aborted && this.firstStep(agent.session)) {
+      try { landed = await this.landMaterial(agent, signal); }
+      catch (error) { this.ctx.logger.warn('伙伴压缩材料落下失败，继续检查压力', error); }
+    }
+    return await super.compactIfNeeded(agent, trigger, signal) ?? landed ?? null;
+  }
+
+  private firstStep(session: Session) {
+    for (let i = session.seq - 1; i >= 0; i--) {
+      const type = session.eventAt(i as SessionSeq)?.type;
+      if (type === 'turn/start') return true;
+      if (type === 'step/start' || type === 'turn/end') return false;
+    }
+    return false;
+  }
+
+  private async landMaterial(agent: Agent, signal: AbortSignal) {
+    const core = this.ctx.get('petCore');
+    if (!core) return;
+    const {session} = agent;
+    const ports = core.native.companionPorts;
+    const report = ports.get('reportCompactionLanding');
+    const material = report && ports.get('readyCompactionMaterial')?.(agent);
+    if (!material) return;
+    const memory = core.native.memoryFor(agent.id);
+    const binding = core.workspace.homeScope();
+    if (!memory || !binding) return;
+    const {id, span, sources} = material;
+    try {
+      const decisions = await memory.connection.validateEach([{key: id, sources, memories: []}], binding.storageId);
+      if (signal.aborted) return;
+      if (decisions[id] !== 'eligible' || core.native.memoryFor(agent.id) !== memory ||
+          !sameHomeBinding(core.workspace.homeScope(), binding) ||
+          ports.get('readyCompactionMaterial')?.(agent)?.id !== id || !sameSpan(session, span)) {
+        report(agent, id, null);
+        return;
+      }
+      this.landing.set(session, {material});
+      return await this.compactRegion(span.seqs[0], span.seqs[span.seqs.length - 1], agent, signal);
+    } catch (error) {
+      report(agent, id, null);
+      throw error;
+    } finally {
+      const attempt = this.landing.get(session);
+      if (attempt?.material === material) this.landing.delete(session);
+    }
+  }
+
+  async prepareMaterial(agent: Agent, frozen: ReturnType<typeof freezeCompactionPrefix>, signal: AbortSignal): Promise<PreparedCompaction> {
+    const core = this.ctx.get('petCore');
+    if (!core) throw Error('伙伴压缩缺少有效的工作区绑定');
+    const {messages, sources} = await filterCompactionInput(core, agent.session, frozen.input.messages, frozen.span.seqs, frozen.projection);
+    if (!sources.length) return {summary: [], sources, provider: '', model: ''};
+    const {summary, provider, model} = await this.generateSummary({...frozen.input, messages}, agent, signal, frozen.route);
+    return {summary, sources, provider, model};
+  }
+
+  protected override async summarize(input: SummaryInput, agent: Agent, signal?: AbortSignal) {
     const compactionId = openTransaction(agent.session);
     const core = this.ctx.get('petCore');
     const world = this.ctx.get('petWorld');
     const binding = core?.workspace.homeScope();
     if (!core || !binding || world?.sessionStatus(agent.session)?.state !== 'ready') throw Error('伙伴压缩缺少有效的工作区绑定');
-    const latest = agent.session.requestHeader()?.config;
+    const attempt = this.landing.get(agent.session);
+    if (attempt && attempt.compactionId === undefined) {
+      signal?.throwIfAborted();
+      attempt.compactionId = compactionId;
+      const {id, summary, sources, span, provider, model} = attempt.material;
+      core.native.companionPorts.get('reportCompactionLanding')?.(agent, id, compactionId);
+      this.recordSummary(core.workspace.runtime.store, agent.session, compactionId, summary, binding.storageId, sources, {seqs: span.seqs});
+      return {summary, provider, model};
+    }
+    const region = summarizationNodes(agent.session, input.messages);
+    const {messages, sources} = await filterCompactionInput(core, agent.session, input.messages, region?.seqs);
+    const result = await this.generateSummary({...input, messages}, agent, signal);
+    if (!sameHomeBinding(core.workspace.homeScope(), binding) || world.sessionStatus(agent.session)?.state !== 'ready')
+      throw Error('伙伴压缩期间工作区已切换');
+    this.recordSummary(core.workspace.runtime.store, agent.session, compactionId, result.summary, binding.storageId, sources, region);
+    return result;
+  }
+
+  private recordSummary(store: CoreStore, session: Session, compactionId: string, summary: ContentBlock[],
+    storageId: string, sources: SourceDependency[], region?: {seqs: SessionSeq[]; emptyTail?: SessionSeq[]}) {
+    const contentDigest = digest(companionSummaryText(summary));
+    store.transaction(() => {
+      store.put(receiptKind, digest([session.id, compactionId]), {template: COMPANION_TEMPLATE, contentDigest});
+      recordCompactionSources(store, session, compactionId, {...region, sources, storageId, contentDigest});
+    });
+  }
+
+  private async generateSummary(input: SummaryInput, agent: Agent, signal?: AbortSignal,
+    latest = agent.session.requestHeader()?.config) {
     const fallback = agent.options.provider && agent.options.model
       ? {provider: agent.options.provider, model: agent.options.model} : undefined;
     const route = latest?.provider && latest.model ? latest : fallback;
@@ -111,11 +245,6 @@ export class CompanionCompactionEngine extends BasicCompactionEngine {
     const summary = rawOutput.filter(block => block.type === 'text');
     if (!summary.some(block => block.text.trim())) throw Error('summarization produced no text summary content');
     signal?.throwIfAborted();
-    if (!sameHomeBinding(core.workspace.homeScope(), binding) || world.sessionStatus(agent.session)?.state !== 'ready')
-      throw Error('伙伴压缩期间工作区已切换');
-    const store = core.workspace.runtime.store;
-    store.transaction(() => store.put(receiptKind, digest([agent.session.id, compactionId]),
-      {template: COMPANION_TEMPLATE, contentDigest: digest(companionSummaryText(summary))}));
     return {summary, rawOutput, llmStreamCall: true as const, provider: target.provider, model: target.model, maxTokens,
       ...(assembler.usage === undefined ? {} : {usage: assembler.usage})};
   }

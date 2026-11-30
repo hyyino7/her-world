@@ -16,6 +16,7 @@ import { Rejection } from '../storage.js';
 import type { PetWorld } from '../../world/service.js';
 import {matchesNativeScope,type NativeScope,type NativeSourceSelection} from './conversation.js';
 import {installCompanionFoundation} from '../companion-foundation.js';
+import {withdrawCompactionCheckpoints} from '../companion-sources.js';
 import {installSourceFileGuard} from '../life-review-files.js';
 import {installUsageListener} from '../usage/listener.js';
 import {prepareLifeHistory,applyLifeHistory,type HistoryProjection} from './history-maintenance.js';
@@ -190,6 +191,9 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     }
     if(!host.native.measureOff.has('retire'))retireDynamicContext(agent,turn,step);
     recall.request(agent.session,turn,step,bound && !!host.native.memoryFor(agent.id),host.native.measureOff.has('recall'));
+    const preset = host.workspace.currentPreset(agent.session);
+    if (companionPresetIds.some(id => id === preset))
+      return withdrawCompactionCheckpoints(host,agent,turn,step,() => !!nativeScopeFor(agent.id)).then(next);
     return next();
   };
   ctx.on('agent/request',onRequest);

@@ -2,6 +2,7 @@ import { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { ActivityRecord } from '#dsh-world/life/types';
 import type { HomeBinding } from '../workspace.js';
+import type { ReadyCompaction } from '../companion-compaction.js';
 export interface CompanionBinding {
     workspaceId: string;
     path: string;
@@ -21,6 +22,8 @@ interface Ports {
     lifeTransactionsBusy(scope: HomeBinding): boolean;
     ownerReceiptsBusy(scope: HomeBinding): Promise<() => boolean>;
     applyHomeArrival(scope: HomeBinding, sessionId: string): boolean;
+    readyCompactionMaterial(agent: Agent): ReadyCompaction | undefined;
+    reportCompactionLanding(agent: Agent, materialId: string, compactionId: string | null): void;
 }
 type OpenRoomWindow = (workspaceId: string) => Promise<{
     running: boolean;

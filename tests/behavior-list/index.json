@@ -2444,6 +2444,24 @@
       "name": "Room 迁移在两次写入间崩溃可续做且完成后才放行",
       "l1Stage": "空间 0",
       "families": []
+    },
+    {
+      "id": "C12-COMPACTION-NATIVE",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-compaction.test.mjs",
+      "name": "C12 闲置材料保留四轮、过滤工具内容并在撤回后冷读续聊",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "C12-COMPACTION-SOURCES",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-compaction.test.mjs",
+      "name": "C12 两份同文检查点逐项撤回并保留主人独立重提",
+      "l1Stage": "阶段 1",
+      "families": []
     }
   ]
 }

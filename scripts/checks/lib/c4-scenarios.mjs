@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import {talk} from './c4-sessions.mjs';
 import {alarm, delivered, diary} from './c4-scenario-life.mjs';
 import {qq} from './c4-scenario-qq.mjs';
+import {runMaterialRoundtrip} from './c4-compaction.mjs';
 
-const cases = {'alarm-not-due':alarm, 'delivered-unsettled':delivered, 'diary-before-completion':diary, 'qq-checkpoint':qq};
+const cases = {'alarm-not-due':alarm, 'delivered-unsettled':delivered, 'diary-before-completion':diary, 'qq-checkpoint':qq,
+  'compaction-material':{run:runMaterialRoundtrip}};
 export const scenarioIds = Object.keys(cases);
 // Each case keeps one directory across all six cold installs. Roll back both
 // before settlement and after the candidate has actually committed a new home.
@@ -11,7 +13,9 @@ export const scenarioStages = {baseline:'baseline', candidate:'seed', downgrade:
   settle:'settle', rollback:'rollback', reupgrade:'reupgrade'};
 
 export async function runScenario(id, phase, p, state) {
-  const scenario = cases[id], workspace = p.host.workspace;
+  const scenario = cases[id];
+  if (scenario.run) return scenario.run(phase,p,state);
+  const workspace = p.host.workspace;
   const pointer = kind => workspace.runtime.store.get(kind, workspace.storageId())?.sessionId;
   const {resolveCompanionHome} = await p.fromPackage('core/companion-foundation.js');
   const home = () => resolveCompanionHome(p.ctx, p.host);

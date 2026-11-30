@@ -1,14 +1,20 @@
-import test from 'node:test';
+import test, {type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import {companionPresets} from '../../src/core/companion-presets.js';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Context } from '@deepseek-ai/cordis';
+import { Context } from '@deepseek-ai/cordis';
+import type { Agent } from '@deepseek-ai/dsh-agent';
+import { createAssistantMessage, createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm';
+import { Session, SessionId } from '@deepseek-ai/dsh-session';
 import { CoreStore, digest } from '../../src/core/storage.js';
 import { createCore } from '../../src/core/index.js';
+import { CompanionCompactionEngine } from '../../src/core/companion-compaction.js';
 import { installMemoryBatch } from '../../src/memory/batch.js';
+import { MemoryConnection, type ValidationItem } from '../../src/memory/client.js';
 import { NativeMemory } from '../../src/core/native/memory.js';
+import { CompanionPorts } from '../../src/core/tables/companion-ports.js';
 
 test('idle batching retains a committed native summary for retry without a second inference', async t => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'pet-batch-'))), repo = join(root, 'repo'); mkdirSync(repo);
@@ -163,7 +169,7 @@ test('后台按原生事务恢复摘要、逐次核对凭证，只向预设引�
     }},
   };
   const host = {native: {memoryFor: () => memory, nativeScopeFor: () => ({workspaceId: 'repo', path: root}),
-      registerReviewCompaction: () => ({revoke: async () => {}}), companionPorts: new Map()},
+      registerReviewCompaction: () => ({revoke: async () => {}}), companionPorts: new CompanionPorts()},
     workspace: {runtime: {store}, status: () => ({state: 'ready', target: {id: 'repo', path: root}}),
       sessionStatus: () => ({state: 'ready', target: {id: 'repo'}}), companionConfiguration: () => ({memorySummaryTurns: 1})}};
   let observed!: (session: unknown, event: unknown) => void;
@@ -215,4 +221,295 @@ test('后台按原生事务恢复摘要、逐次核对凭证，只向预设引�
     store.close();
     rmSync(root, {recursive: true, force: true});
   }
+});
+
+test('当面材料在回执中断后续写，且只按精确原生替换扣轮一次', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'compaction-material-'));
+  t.mock.timers.enable({apis: ['Date', 'setInterval'], now: 1_800_000_000_000});
+  const sessionId = 'face', summary = [{type: 'text', text: '我记得合成素材。'}];
+  const sources = [{id: 'fixture-source', revision: '1'}];
+  const binding = {workspaceId: 'repo', path: root, storageId: 'bank'};
+  type LogEvent = {seq: number; type: string; time: number; data: object;
+    surfaceOp?: 'append' | {op: 'replace'; startSeq: number; endSeq: number}; sourceEventSeqs?: number[]};
+  const log: LogEvent[] = [], nodes: number[] = [];
+  const append = (type: string, data: object, extra: Partial<LogEvent> = {}) => {
+    const seq = log.length;
+    log.push({type, seq, time: Date.now(), data, ...extra});
+    if (extra.surfaceOp === 'append') nodes.push(seq);
+    if (extra.surfaceOp && typeof extra.surfaceOp === 'object') {
+      const start = nodes.indexOf(extra.surfaceOp.startSeq), end = nodes.indexOf(extra.surfaceOp.endSeq);
+      assert.ok(start >= 0 && end >= start);
+      nodes.splice(start, end - start + 1, seq);
+    }
+    return seq;
+  };
+  append('system/message', {role: 'system', content: [{type: 'text', text: '合成身份'}]}, {surfaceOp: 'append'});
+  for (let turn = 1; turn <= 8; turn++) {
+    append('turn/start', {turn});
+    append('user/message', {role: 'user', content: [{type: 'text', text: '合成输入 ' + turn}]}, {surfaceOp: 'append'});
+    append('assistant/message', {role: 'assistant', content: [{type: 'text', text: '合成回答 ' + turn}]}, {surfaceOp: 'append'});
+    append('turn/end', {turn, reason: {kind: 'completed'}});
+  }
+  const oldNodes = [...nodes];
+  const agent = {
+    id: sessionId, status: 'idle', ctx: {},
+    session: {id: sessionId, surface: {nodes}, snapshotEvents: () => log, eventAt: (seq: number) => log[seq],
+      deriveEventMessage: (event: LogEvent) => event.data, requestHeader: () => undefined},
+    runMaintenance: async <T>(job: (signal: AbortSignal) => Promise<T>) => job(new AbortController().signal),
+  } as unknown as Agent;
+  let inferences = 0, flushes = 0, bootId = 0;
+  let releaseReceipt: (() => void) | undefined;
+  const engine = {prepareMaterial: async () => {
+    inferences++;
+    return {summary, sources, provider: 'fixture', model: 'fixture'};
+  }};
+  const providerEntries = new Map<string, {id: string}>();
+  const writes: {material_id: string; session_id: string; content: string; sources: typeof sources; template: string}[] = [];
+  const memory = {
+    prepare: async () => binding, assertBinding() {},
+    connection: {call: async (operation: string, args: typeof writes[number]) => {
+      assert.equal(operation, 'summary');
+      writes.push(args);
+      let entry = providerEntries.get(args.material_id);
+      if (!entry) {
+        entry = {id: 'memory-' + args.material_id};
+        providerEntries.set(args.material_id, entry);
+      }
+      if (writes.length === 1) await new Promise<void>(resolve => {releaseReceipt = resolve;});
+      return entry;
+    }},
+  };
+  let store = new CoreStore(root), ports: CompanionPorts, stop = async () => {};
+  function boot() {
+    ports = new CompanionPorts();
+    const home = {...binding, bootId: 'fixture-' + ++bootId, generation: 0};
+    const host = {native: {memoryFor: () => memory, nativeScopeFor: () => ({...binding, guest: false}),
+        registerReviewCompaction: () => ({revoke: async () => {}}), companionPorts: ports},
+      workspace: {runtime: {store}, status: () => ({state: 'ready', target: {id: binding.workspaceId, path: root}}),
+        homeScope: () => home, companionConfiguration: () => ({memorySummaryTurns: 8, memorySummaryMinimumMinutes: 0})}};
+    const ctx = {
+      agents: {get: () => agent}, sessions: {flush: async () => {flushes++; return true;}},
+      get: () => ({serviceFor: () => engine, composedPreset: () => companionPresets.face.id}),
+      on() {}, effect() {}, logger: () => ({warn() {}}),
+    };
+    stop = installMemoryBatch(ctx as unknown as Context, host as unknown as ReturnType<typeof createCore>);
+  }
+  async function restart() {
+    const stopped = stop();
+    releaseReceipt?.();
+    await stopped;
+    store.close();
+    store = new CoreStore(root);
+    boot();
+  }
+  async function tick() {
+    t.mock.timers.tick(1000);
+    await new Promise<void>(done => setImmediate(done));
+  }
+  const material = () => store.require<{id: string; state: string; compactionId?: string; memoryId?: string}>('companion-compaction-material', sessionId);
+  const batch = () => store.require<{turns: number; lastActivity: number; lastSummary?: {seq: number}}>('memory-batch', sessionId);
+  const ready = () => ports.get('readyCompactionMaterial')!(agent);
+  function started(id: string, compactionId: string) {
+    ports.get('reportCompactionLanding')!(agent, id, compactionId);
+  }
+  function transaction(compactionId: string, seqs: readonly number[], replace: boolean) {
+    const start = append('compaction/start', {compactionId});
+    const span = {start: seqs[0], end: seqs.at(-1)!};
+    const seq = append('compaction/summary', {compactionId, summary, shadowedSeqs: seqs, shadowedRange: span});
+    if (replace) append('user/message', {source: {kind: 'compact-checkpoint', compactionId}}, {
+      surfaceOp: {op: 'replace', startSeq: span.start, endSeq: span.end}, sourceEventSeqs: [start, seq, ...seqs],
+    });
+    return seq;
+  }
+
+  try {
+    store.put('memory-batch', sessionId,
+      {sessionId, workspaceId: 'repo', path: root, turns: 8, lastActivity: Date.now(), lastAttempt: 0});
+    boot();
+    await tick();
+    assert.equal(material().state, 'pending');
+    assert.equal(material().memoryId, undefined);
+    assert.equal(batch().turns, 8);
+    assert.equal(providerEntries.size, 1);
+    assert.deepEqual(nodes, oldNodes, '落盘回执之前会话不变');
+    const id = material().id;
+
+    await restart();
+    await tick();
+    assert.equal(inferences, 1, '重启续写已生成的材料');
+    assert.deepEqual(writes, Array(2).fill({material_id: id, session_id: sessionId, content: summary[0].text, sources, template: 'companion-1'}));
+    assert.equal(providerEntries.size, 1);
+    assert.equal(material().state, 'ready');
+    assert.equal(material().memoryId, providerEntries.get(id)!.id);
+    const span = ready()!.span.seqs;
+    assert.deepEqual(span, oldNodes.slice(1, 9), '选中前四轮并保留系统头和最后四轮');
+
+    started(id, '未写日志');
+    await restart();
+    assert.equal(ready()?.id, id);
+    assert.equal(material().compactionId, undefined);
+    assert.equal(batch().turns, 8);
+
+    started(id, '只写摘要');
+    const partialSeq = transaction('只写摘要', span, false);
+    await restart();
+    assert.equal(ready()?.id, id);
+    assert.equal(store.get('native-summary-memory', digest([sessionId, partialSeq])), undefined);
+    assert.equal(batch().turns, 8);
+    append('compaction/end', {compactionId: '只写摘要', error: 'fixture interrupted'});
+
+    started(id, '回执对应的事务');
+    const otherSeq = transaction('正文相同的另一事务', oldNodes.slice(9, 11), true);
+    append('compaction/end', {compactionId: '正文相同的另一事务'});
+    await restart();
+    assert.equal(ready()?.id, id, '同正文的另一替换不能消费这份材料');
+    assert.equal(store.get('native-summary-memory', digest([sessionId, otherSeq])), undefined);
+    assert.equal(batch().turns, 8);
+
+    started(id, '实际落下');
+    const landedSeq = transaction('实际落下', span, true);
+    store.put('memory-batch', sessionId, {...batch(), sessionId, workspaceId: 'repo', path: root,
+      turns: 9, lastActivity: Date.now() + 1, lastAttempt: 0});
+    await restart();
+    assert.equal(ready(), undefined, '已替换的材料不再申请落下');
+    await tick();
+    assert.equal(material().state, 'landed');
+    assert.equal(batch().turns, 5, '只扣覆盖的四轮，保留新完成的轮次');
+    assert.equal(batch().lastSummary?.seq, landedSeq);
+    assert.equal(store.get('native-summary-memory', digest([sessionId, landedSeq])), providerEntries.get(id)!.id);
+    assert.equal(flushes, 1);
+
+    await restart();
+    await tick();
+    assert.equal(batch().turns, 5);
+    assert.equal(flushes, 1);
+    assert.equal(inferences, 1);
+    assert.equal(writes.length, 2);
+  } finally {
+    const stopped = stop();
+    releaseReceipt?.();
+    await stopped;
+    store.close();
+    rmSync(root, {recursive: true, force: true});
+  }
+});
+
+async function idleFace(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'compaction-idle-face-'));
+  t.mock.timers.enable({apis: ['Date', 'setInterval'], now: 1_800_000_000_000});
+  const session = Session.create(SessionId('idle-face')), store = new CoreStore(root), ctx = new Context();
+  const selection = {provider: 'fixture', model: 'chat'};
+  const binding = {workspaceId: 'repo', path: root, storageId: 'bank', bootId: 'fixture', generation: 1};
+  const target = {id: binding.workspaceId, path: root};
+  const ready = () => ({state: 'ready', target});
+  const connection = new MemoryConnection({dataDir: root, python: '/unused/python'});
+  connection.call = async <T>(operation: string, args: Record<string, unknown>) => {
+    if (operation === 'summary') return {id: args.material_id ? 'material-memory' : 'checkpoint-memory'} as T;
+    assert.equal(operation, 'validate');
+    const items = args.items as ValidationItem[] | undefined;
+    return (items ? {decisions: Object.fromEntries(items.map(({key}) => [key, 'eligible']))} : {decision: 'eligible'}) as T;
+  };
+  const memory = {connection, prepare: async () => binding, assertBinding() {}};
+  const host = {native: {memoryFor: () => memory, nativeScopeFor: () => ({...binding, guest: false}),
+      registerReviewCompaction: () => ({revoke: async () => {}}), companionPorts: new CompanionPorts()},
+    workspace: {runtime: {store}, status: ready, sessionStatus: ready, homeScope: () => binding,
+      companionConfiguration: () => ({memorySummaryTurns: null, memorySummaryIdleMinutes: 1, memorySummaryMinimumMinutes: 0})}};
+  const agent = {id: session.id, session, status: 'idle', ctx, options: selection,
+    runMaintenance: async <T>(job: (signal: AbortSignal) => Promise<T>) => job(new AbortController().signal)} as unknown as Agent;
+  let modelCalls = 0, stop = async () => {};
+  t.after(async () => {await stop(); await ctx.fiber.dispose(); store.close(); rmSync(root, {recursive: true, force: true});});
+  await ctx.plugin(scope => {
+    scope.provide('petCore', host);
+    scope.provide('petWorld', {sessionStatus: ready});
+    scope.provide('sessions', {flush: async () => true});
+    scope.provide('tokenMeter', {
+      measure: () => ({nodes: session.surface.nodes.map(seq => ({seq, tokens: 100, heuristicTokens: 100}))}),
+      estimateMessage: () => 10,
+    });
+    scope.provide('llm', {async *stream() {
+      modelCalls++;
+      yield {type: 'block-start', index: 0, blockType: 'text'};
+      yield {type: 'block-end', index: 0, block: {type: 'text', text: '我记得合成记录。'}};
+      yield {type: 'finish', reason: {kind: 'stop'}};
+    }});
+  });
+  await ctx.plugin(CompanionCompactionEngine, {auto: false});
+  const engine = ctx.get('compaction') as CompanionCompactionEngine;
+  type TurnEnd = ReturnType<typeof session.append<'turn/end'>>;
+  let observe!: (session: Session, event: TurnEnd) => void;
+  const batchContext = {agents: {get: () => agent}, sessions: ctx.get('sessions'),
+    get: () => ({serviceFor: () => engine, composedPreset: () => companionPresets.face.id}),
+    on(_: string, listener: typeof observe) {observe = listener;}, effect() {}, logger: () => ({warn() {}})};
+  stop = installMemoryBatch(batchContext as unknown as Context, host as unknown as ReturnType<typeof createCore>);
+
+  function completeTurn(turn: number) {
+    session.append('turn/start', {turn});
+    const step = 1;
+    if (turn === 1) session.append('system/message', {turn, step, message: createSystemMessage('合成身份')}, {surfaceOp: 'append'});
+    const message = createUserMessage({source: {kind: 'user'}, content: [{type: 'text', text: '合成输入 ' + turn}]});
+    const input = session.append('user/message', message, {surfaceOp: 'append'});
+    store.put('native-user-source', digest([session.id, message.id]), 'fixture-input-' + turn);
+    session.append('step/start', {turn, step});
+    const reply = session.append('assistant/message', {turn, step, stream: [], message: createAssistantMessage({
+      source: selection, content: [{type: 'text', text: '合成回复 ' + turn}],
+    })}, {surfaceOp: 'append'});
+    session.append('step/end', {turn, step});
+    observe(session, session.append('turn/end', {turn, reason: {kind: 'completed'}}));
+    return [input.seq, reply.seq];
+  }
+  async function tick(ms = 1000) {
+    t.mock.timers.tick(ms);
+    await new Promise<void>(done => setImmediate(done));
+  }
+  const batch = () => store.require<{turns: number; lastSummary?: {seq: number}; retryAt?: number; failures?: number}>('memory-batch', session.id);
+  const material = () => store.get<{state: string}>('companion-compaction-material', session.id);
+  return {agent, batch, completeTurn, connection, engine, material, modelCalls: () => modelCalls, session, store, tick};
+}
+
+test('当面第六轮手动压缩后，第十轮闲置接合并整理，保留最近四轮', async t => {
+  const {agent, batch, completeTurn, engine, material, modelCalls, session, store, tick} = await idleFace(t);
+  const firstSix = Array.from({length: 6}, (_, i) => completeTurn(i + 1)).flat();
+  const signal = new AbortController().signal;
+  const manual = await engine.compactNow(agent, signal);
+  assert.ok(manual);
+  assert.deepEqual(manual.shadowedSeqs, firstSix.slice(0, -1), '手动压缩留下第六轮回复');
+  await tick();
+  const recent = Array.from({length: 4}, (_, i) => completeTurn(i + 7)).flat();
+  assert.equal(batch().turns, 10);
+  await tick(60_000);
+  assert.equal(batch().lastSummary?.seq, manual.summarySeq);
+  assert.equal(store.get('native-summary-memory', digest([session.id, manual.summarySeq])), 'checkpoint-memory');
+  assert.equal(batch().turns, 5, '接合只扣前五个完整轮次');
+  await tick();
+  assert.equal(material()?.state, 'ready');
+  assert.equal(modelCalls(), 2);
+  const beforeLanding = [...session.surface.nodes];
+  assert.deepEqual(beforeLanding.slice(2), [firstSix.at(-1), ...recent]);
+  session.append('turn/start', {turn: 11});
+  const landed = await engine.compactIfNeeded(agent, 'pressure', signal);
+  assert.deepEqual(landed?.shadowedSeqs, beforeLanding.slice(1, 3));
+  assert.deepEqual(session.surface.nodes.slice(2), recent);
+  assert.equal(modelCalls(), 2, '落下材料无需再次推理');
+  await tick();
+  assert.equal(material()?.state, 'landed');
+  assert.equal(batch().turns, 4);
+});
+
+test('逐项校验返回 422 时，后台材料不落盘并保留轮数退避', async t => {
+  const {batch, completeTurn, connection, material, modelCalls, tick} = await idleFace(t);
+  const validate = t.mock.method(connection, 'call', async (_operation: string, _args: Record<string, unknown>, _bank?: string) => {
+    throw Object.assign(Error('旧 provider 不支持 items'), {status: 422});
+  });
+  for (let turn = 1; turn <= 5; turn++) completeTurn(turn);
+  await tick(60_000);
+  assert.equal(validate.mock.callCount(), 1);
+  const [operation, args, bank] = validate.mock.calls[0].arguments;
+  assert.equal(operation, 'validate');
+  assert.equal(bank, 'bank');
+  assert.ok(Array.isArray(args.items) && args.items.length > 0);
+  assert.equal(material(), undefined);
+  assert.equal(modelCalls(), 0);
+  assert.equal(batch().turns, 5);
+  assert.equal(batch().failures, 1);
+  assert.ok((batch().retryAt ?? 0) > Date.now());
 });

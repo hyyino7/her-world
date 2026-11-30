@@ -86,6 +86,16 @@ export class MemoryConnection {
             return 'unknown';
         }
     }
+    async validateEach(items, expectedBankId) {
+        if (!items.length)
+            return {};
+        const response = await this.call('validate', { items }, expectedBankId)
+            .catch(() => undefined);
+        return Object.fromEntries(items.map(({ key }) => {
+            const decision = response?.decisions?.[key];
+            return [key, decision === 'eligible' || decision === 'ineligible' ? decision : 'unknown'];
+        }));
+    }
     async close() {
         const next = this.transition.then(() => this.stop());
         this.transition = next.catch(() => { });

@@ -127,7 +127,11 @@ async function exercise() {
     state.baselinePresets = p.presets;
     await check('seed-baseline', async () => {
       await seed(p, state);
-      if (input.localized) state.oldSummaryId = await seedOldSummary(p, state.compactions.baseline.home);
+      if (input.localized) {
+        const receipt = await seedOldSummary(p,state.compactions.baseline.home);
+        state.oldSummaryId = receipt.id;
+        return receipt;
+      }
     });
     state.baselineList = p.sessionIds();
     await check('baseline-paused', () => paused(p, ids.home, ids.home));

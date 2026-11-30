@@ -364,12 +364,27 @@ class MemoryPort:
                                text=source["content"], actorId=source["metadata"]["actor_id"]))
         return result
 
-    def validate(self, scope: dict, *, sources: list[dict], memories: list[dict] | None = None) -> dict:
+    def validate(self, scope: dict, *, sources: list[dict] | None = None, memories: list[dict] | None = None,
+                 items: list[dict] | None = None) -> dict:
         # One existing provider lock/snapshot and one graph walk per request.
         # The memo never survives a request, so correction/withdrawal is checked
         # afresh even for consecutive streamed chunks. No TTL or second authority.
         with self.service.db.exclusive():
-            return self._validate(scope, sources, memories, {})
+            memo = {}
+            if items is None:
+                if sources is None:
+                    raise ValueError("validate requires sources or items")
+                return self._validate(scope, sources, memories, memo)
+            self.authorize(scope)
+            if not isinstance(items, list):
+                raise ValueError("validate items must be a list")
+            decisions = {}
+            for item in items:
+                key = item["key"]
+                if not isinstance(key, str) or key in decisions:
+                    raise ValueError("validate item keys must be distinct strings")
+                decisions[key] = self._validate(scope, item["sources"], item.get("memories"), memo)["decision"]
+            return {"decisions": decisions}
 
     def _validate(self, scope: dict, sources: list[dict], memories: list[dict] | None, memo: dict) -> dict:
         self.authorize(scope)
@@ -527,21 +542,42 @@ class MemoryPort:
                     break
         return dict(records=records, coverage="partial" if records else "unknown")
 
-    def summary(self, scope: dict, *, session_id: str, summary_seq: int, content: str, sources: list[dict], template: str | None = None) -> dict:
+    def summary(self, scope: dict, *, session_id: str, content: str, sources: list[dict],
+                summary_seq: int | None = None, template: str | None = None, material_id: str | None = None) -> dict:
         self.authorize(scope)
         if not content.strip() or not sources:
             raise ValueError("summary requires native content and attributable sources")
+        if material_id is None and summary_seq is None:
+            raise ValueError("summary requires a sequence or material ID")
+        if material_id is not None and (not isinstance(material_id, str) or not material_id.strip()):
+            raise ValueError("invalid summary material ID")
+        suffix = summary_seq if material_id is None else f"material:{material_id}"
+        key = f"pet:summary:{session_id}:{suffix}"
+        metadata = {"pet_scope": scope, "pet_sources": sources, "pet_summary": True, "native_session": session_id}
+        if template:
+            metadata["template"] = template
+        if summary_seq is not None:
+            metadata["summary_seq"] = summary_seq
+        if material_id is not None:
+            metadata["material_id"] = material_id
+
         def guard():
             if self.validate(scope, sources=sources)["decision"] != "eligible":
                 raise ConflictError("summary sources unavailable")
-        with self.service.db.transaction():
+
+        with self.service.db.transaction() as conn:
             guard()
+            if material_id is not None:
+                prior = self.service._idempotent_get(conn, key, "memory_propose")
+                if prior:
+                    prior_metadata = prior.get("metadata", {})
+                    if prior["content"] != content or any(prior_metadata.get(field) != metadata[field]
+                            for field in ("pet_scope", "pet_sources", "native_session", "material_id")):
+                        raise ConflictError("summary material replay payload changed")
             memory = self.service.propose_memory(MemoryProposeIn(type=MemoryType.EPISODIC,
                 content=content, bank_id=scope["workspaceId"], status="active",
                 source_ids=[self.source(dep["id"])["id"] for dep in sources],
-                idempotency_key=f"pet:summary:{session_id}:{summary_seq}",
-                metadata={"pet_scope": scope, "pet_sources": sources, "pet_summary": True,
-                          **({"template": template} if template else {}), "native_session": session_id, "summary_seq": summary_seq}), write_guard=guard)
+                idempotency_key=key, metadata=metadata), write_guard=guard)
             return memory.model_dump(mode="json")
 
     def read(self, scope: dict, *, memory_id: str) -> dict:

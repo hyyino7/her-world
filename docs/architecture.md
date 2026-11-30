@@ -262,6 +262,8 @@ Room 直接使用 DSH 的工具与 `webServer`，窗口默认使用 DSH 自带�
 | 钱包「已采用」证据：`economy.sqlite` 的 `meta.economy.initialized` 和独立文件 `data/living/economy-adoption.json`（都是 `{storageId, companionId}`） | 第二层·钱包区 | Economy | 首次建库时先验旧菜园，在钱包租约下先落独立证据，再在同一个事务里建表、导入旧菜园、写库内标记，提交后补 `storage.json`（`living/economy/store.ts:75-125`）。运行时认五种采用证据：独立证据、库内标记、`storage.json`、身体检查点的 `economyGardenAuthority`，以及同一 `storageId` 的迁移日志里含 `0003` 且记了 `economyAdopted:true` 的段（`living/economy/adoption.ts:31-73,85-106`）。任一成立而库缺失，就拒绝钱包，不建空库、不导入旧菜园，免费照料照常；钱包目录和 `data/living/` 同时丢失时，迁移日志这一条仍然挡住重建。日志缺失或损坏按没有这条证据处理，不影响工作区；所以钱包目录、`data/living/` 和迁移日志三处同时丢失或损坏时，运行时认不出曾经采用过，这是已知边界。证据文件内容坏了只拒绝钱包，工作区清单只看文件在不在。独立证据已落盘、库还没提交时拒绝自动补建，钱包能力状态行 `life.economy` 给出证据路径和处理办法 |
 | Core 数据库：`native-memory-view / native-memory-action` | 第一层（只保留） | 无：旧版本写入，当前 `src/` 不读不写 | 原样保留，是否清理另议；登记后盘点不再报未知 kind |
 | Core 数据库：`companion-compaction-template` | 第一层·Core | 伙伴压缩引擎 | Core 知道哪次原生压缩使用了伙伴模板。每个会话、每次压缩事务保存模板版本和正文摘要值，供后台整理恢复时核对。新 kind，旧版本不读。 |
+| Core 数据库：`companion-compaction-sources` | 第一层·Core | 伙伴压缩引擎 | 按会话和压缩事务记录送去整理的来源版本，以持久日志的区间和正文摘要值核对。 |
+| Core 数据库：`companion-compaction-material` | 第一层·Memory | 后台整理 | **原位例外**，每个会话保留一份材料，随 Core 中的待整理轮数和检查点记忆绑定一并提交结清，写入协议见[伙伴压缩](#companion-compaction)。 |
 | Mnemosyne 记忆库 `data/memory/data/memory.db` 等 | 第一层·记忆 | Mnemosyne 服务、Pet 接口 | 不变 |
 | 情绪 `data/emotion/state.json`；近期账本 `.chatpet/data/memory/recent-interactions.sqlite`（`src/emotion/recent.ts:11-17,47-56`） | 第一层·情绪 | Emotion | Core 显式初始化当前情绪文件，Emotion 登记并写近期账本；近期账本在 Memory 目录，业务拥有者仍是 Emotion |
 | 共享 home 会话身份 | 第一层·Core | Core | 每个 `storageId` 对应一条 `companion-life-home`，保存 `{sessionId, arrivalPending?}`。升级时读取旧 `companion-home`，等原凭证结清，再由 `ensureCompanionHomeSession` 比较并写入新指针。旧指针留给降级后的版本。 |
@@ -838,7 +840,7 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 | 内置模式 | `standard`（标准）和 `cordis`（创造），出厂人设都以 coding agent 开头 | `dsh-web-app` 的 `presets/standard.patch.yml:8-32`、`presets/cordis.patch.yml:5-17` | 背景二第 1 条 |
 | 系统提示词 | 固定开场白是 `harness:identity` 段，可以在预设作用域里用同名空段遮蔽；`dsh-persona` 的 `prefix` 用来换人设；`complete: true` 会把其他段一起挡掉，不用它 | `DSH:dsh-system-prompt/src/index.ts:289-301,456-462`、`DSH:dsh-persona` | 去掉编程身份 |
 | 工具 | 自定义工具、允许名单、按步骤开关、拦截 | `DSH:dsh-tools` | 工具清单保持固定 |
-| 压缩 | 继承 `BasicCompactionEngine` 只能改 `summarize()`，可以不调模型、直接返回现成文字。`compactNow` 在空闲时自己选范围，保留预算为 0；`compactRegion` 可以指定起止，但要求有一个正在进行的轮次。宿主负责选区、裁剪、替换、取消和检查点的英文前导。「当面」「生活」各在自己的隔离组挂载伙伴引擎、压缩命令和裁剪器 | `DSH:dsh-compaction-basic/src/index.ts:270-278,380-434`、`DSH:dsh-agent-preset-registry/README.zh.md:56-60` | 伙伴压缩 |
+| 压缩 | `compactNow` 在空闲时按保留预算 0 选区间。`compactRegion` 在进行中的轮次指定起止，伙伴引擎可以在 `summarize()` 返回现成材料。宿主负责裁剪、替换、取消和检查点的英文前导。「当面」「生活」各在自己的隔离组挂载伙伴引擎、压缩命令和裁剪器 | `DSH:dsh-compaction-basic/src/index.ts:270-278,380-434`、`DSH:dsh-agent-preset-registry/README.zh.md:56-60` | 伙伴压缩 |
 | 收件箱和钩子 | `followup`、`steer`、`inject`、`agent/pre-step`、`agent/turn-stopping`；`cancel()` 默认会清空待处理的输入 | `DSH:dsh-agent` 第 58、80、208 行 | 注意力 |
 | 会话日志 | 只追加；插件记录只给 DSH 自己的实验包用 | `DSH:dsh-session` | 状态存在 Her World 自己那边 |
 
@@ -949,21 +951,19 @@ Life 和 Channels 经 `companionPorts` 各自确认旧 home 的生活事务及 Q
 
 <a id="companion-compaction"></a>
 
-**伙伴压缩。** 「当面」「生活」分别挂载 `CompanionCompactionEngine`。它只重写 `BasicCompactionEngine.summarize()`。系统头、工具、模型路由和宿主检查点前导沿用原会话。后台整理从 `agentPresets.serviceFor` 取得本会话的引擎。出厂 guest 没有引擎，旧积压行清零一次。已经提交的摘要可以在引擎缺席时恢复入库。
+**伙伴压缩。** 「当面」「生活」各挂载 `CompanionCompactionEngine`。`summarize()` 使用伙伴模板，`compactIfNeeded()` 在首步压力检查前尝试落下「当面」的材料。系统头、工具定义、模型路由和检查点前导沿用宿主。后台经 `agentPresets.serviceFor` 取得本会话的引擎。「生活」沿用 `compactNow`，回顾后可以提前触发（`src/living/plan/plugin.ts:338–341`）。出厂 guest 没有引擎，旧积压行按原规则清理。
 
 摘要请求失败或取消时抛带原始失败字段的 `LlmError`，宿主的图片卸载插件据此卸载图片后重试（`DSH:dsh-compaction-image-offload/lib/index.js:146-149`）。
 
-Core 在生成摘要时，根据本会话最新一个未结束的 `compaction/start` 登记[模板凭证](#4-状态拥有者表)。Memory 恢复待办和日志时，只接受有同一事务的替换、且成功结束的摘要。写入 Bank 前，用摘要事件的 `compactionId` 和会话 ID 查凭证，核对正文摘要值，匹配才传可选的 `template: companion-1`。同一会话两次压出相同正文，各自核验。Bank 仍按会话和摘要序号幂等写入。
+整理前用 `validateEach` 在一个 Bank 快照下逐项检查来源。过去的召回块留一行说明，工具参数清空，结果只留工具名和省略说明，调用与结果仍成对。Core 按每次事务分别登记模板凭证和实际使用的来源版本。区间核对失败或旧摘要没有凭证时，从日志递归核对被遮住的原区间。来源不明按不可用处理。原生摘要按会话和摘要序号写入 Bank。
 
 相关性回想、最近记录、上下文和 Console 档案搜索只选当前模板的 `pet_summary`。旧摘要保留，已知 ID 且来源仍有效时可以精读。已收录的原话和晚间回顾有各自的读取路径。手动压缩、步前压力、溢出、换模型和空闲整理共用伙伴模板；回顾触发的提前整理只在运行中的生活 home 生效。
 
-**第二批的落盘替换。**
+**当面的落盘替换。** 后台用 `runMaintenance` 冻结[最近 K 轮](product.md#数值表)以前的区间，释放维护锁后生成材料。Memory 先记待落盘，再用材料 ID 幂等写入 Bank，取得条目 ID 后标为就绪。来源空或被撤回则记 `withheld`。每会话同时只有一份活动材料，跨触发复用延后。
 
-- 压缩前先冻结会话的事件区间和来源版本，提炼成功后才提交。替换之前，复核有效历史和撤回资格。同一个区间被多个触发同时要求压缩时，复用同一份结果。
-- 生活会话在回顾写完日记后替换，复用回顾后压缩的开关和请求（`src/living/plan/plugin.ts:271-275`）。
-- 当面会话和 guest 会话闲置以后，在下一个轮次开始时用 `compactRegion` 精确保留最近 K 轮。
-- 压力兜底：先提炼，再替换。如果后台模型不可用、材料还没准备好，或者替换后还是太长，就退回 DSH 原生的溢出恢复，但改用中文模板。
-- 英文前导由宿主写入；第二批另行验收落盘替换接口。
+Memory 经 `companionPorts` 登记 `readyCompactionMaterial` 和 `reportCompactionLanding`。下一轮首步复核来源、绑定、节点序号和投影摘要值后，Core 用 `compactRegion` 落下材料。宿主写出同一事务的摘要和相邻精确替换，即可在日志刷盘后记已落并扣减覆盖的轮数。只有事务号或只有摘要时恢复为就绪。区间发生变化的材料标为丢弃，已写入 Bank 的条目继续按来源校验。等待材料期间可以照常聊。
+
+**请求前撤回。** 「当面」「生活」每次 `agent/request` 逐项复核可见检查点。失效或无法证明时，用空 `system/message` 替换该节点，沿用召回块撤下的事件形状。上下文组成面板会多估被撤下的长度，压力计价读取当前可见面。召回查询继续用自身的撤回守卫。已在会话中的原话、召回块、精读工具结果以及其他会话的复述按现有聊天历史处理。
 
 ### 10.6 特殊情况
 
@@ -1045,7 +1045,7 @@ Core 在生成摘要时，根据本会话最新一个未结束的 `compaction/st
 | C9 归属准确率 | 用合成的标准样例（复述、反问、同意、同名群友）测归属准确率 | 评测脚本，只出报告 | 2 | 否（作为止损依据） |
 | C10 过期写入 | 体验块和注意力状态不会被晚到的旧轮覆盖 | 行为测试：生活先开始、当面先完成、生活后返回、重启后再问 | 2（顺序号）、4（体验块）、5（跨会话暂停） | 行为清单 |
 | C11 派生不改原证据 | 两条来源生成一段情节，重启后撤回其中一条，再核对另一条原话、独立事实、人物卡各自的结果；「真源切换」起把导出也加进核对。派生观察的类型、和原始证据的关系、旧版读到的结果，都要写清楚并验证（启动修复按 `source_kind`、`pet_scope` 挑观察，见 `src/memory/provider.py:48-59`，独立 ID 不代表能豁免） | 行为测试 | 2 | 行为清单 |
-| C12 撤回先于替换 | 按 `compactionId`、精确区间、来源版本和替换是否成功来对账（rc.5 先记摘要、再写替换、最后记结束，崩在中间会让「已有摘要」和「已替换」对不上，见 `DSH:dsh-compaction-basic/src/region.ts:233-245,491-509`）；替换前后发生撤回，下一次实际请求里都不能带上失效的内容 | 行为测试 | 1（压缩框架）、3（日记压缩） | 行为清单 |
+| C12 撤回先于替换 | 按 `compactionId`、精确区间和来源版本核对摘要与替换（`DSH:dsh-compaction-basic/src/region.ts:233–245,491–509`）。替换前后发生撤回，下一次实际请求中的检查点和新召回应排除失效内容 | 行为测试 | 1（压缩框架）、3（日记压缩） | 行为清单 |
 | C13 可见性 | 用同一条「只给主人」的材料，分别核对：主人私聊、家人群最终发出的正文、外人私聊，以及**降级后的 0.6.0 guest**；第一眼还没完成或额度用完时也要核对。0.6.0 按同一个 Bank 去召回语义记忆（`src/memory/provider.py:462-475`），所以私密条目写入时就要让旧版的召回过滤选不到它（**不确定**，C13 来验证） | 行为测试，加上 C4 | 2 | 行为清单 |
 
 <a id="individual-migration"></a>

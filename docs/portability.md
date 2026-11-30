@@ -14,7 +14,7 @@ Her World 把 SOUL/USER、可搬迁的设置、Core 数据、Memory、持续的�
 
 渠道策略和日志跟随当前绑定的 Repo 目录。在另一个路径选择复制过来的 Repo 时，使用那个目录里的记录，同时保留伙伴身份。凭据和连接开关留在本机。
 
-setup 从当前安装的包解析打包 Memory 入口。本机已有 `memory.serviceEntry` 时，setup 校验实际入口；用 `--memory-service-entry bundled` 显式选打包 provider，或传自定义入口的绝对路径。自定义入口要随插件同版更新，支持当前的 `bankId` 和摘要写入的可选 `template` 字段。旧 provider 收到带模板的写入会返回 422，后台整理保留待办并退避重试，原话仍在 DSH 日志里。自定义入口是程序选择，不是 Bank 数据；换一台设备要重新明确绑定。标准的 `--resume-repo` 路径使用打包的 provider。
+setup 从当前安装的包解析打包 Memory 入口。本机已有 `memory.serviceEntry` 时，setup 校验实际入口；用 `--memory-service-entry bundled` 显式选打包 provider，或传自定义入口的绝对路径。自定义入口要随插件同版更新，支持 `bankId`、摘要写入的 `template` 和 `material_id`，以及 `validate` 的 `items`。旧 provider 对新增参数返回 422，后台整理保留待办并退避重试，检查点资格按无法证明处理，原始 DSH 日志保留。换设备时要重新指定自定义入口。标准的 `--resume-repo` 路径使用打包的 provider。
 
 钱包的 SQLite 聚合和存储标记放在 `.chatpet/data/economy/`。未采用 Economy 时，Body 从身体检查点旁读写菜园 JSON。首次采用时钱包接收该菜园，保留的 JSON 随后留档。复制或恢复时，要在停止状态下把 Economy、Body 的食物回执、Life 计划、Core 和数据库附属文件一起处理；只恢复钱包可能和已经生效的效果冲突。离线备份除了 Core/Memory 写入者，也检查 `economy.lock`。已初始化的经济数据缺失时，状态是不可用，绝不当作可以新建空白钱包。源码检出里现在的经济拥有者实现在 `src/living/economy/`；已安装环境的恢复步骤见下文。
 
