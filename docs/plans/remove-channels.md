@@ -262,4 +262,39 @@
 
 ## 审查结论
 
-（审查后填写）
+两层审查：Codex 只读审查（`f2d5cd4`）＋ Claude 核实。结论：**有 3 条必须修**，修完复查后可以合并。「建议修」这次都不做。
+
+### 必须修
+
+1. **M2A-22 搬家后绕过了 Life 的真实入队监听器，断言被放宽**（`tests/behavior-list/policy-life.test.mjs:398-405`）。旧用例（`main:tests/behavior-list/policy-qq.test.mjs:205-216`）让主人输入从 `nextTurn` 投递，再等 Life 的 `agent/inbox/inserted` 监听器（`vendor/dsh-world/lib/life/runtime.js:1038-1046`）把它挪到 `nextStep`；新用例直接 `home.steer(owner)`，监听器失效也照样通过。另外少了接管后 `bash` 仍被拒的断言（旧 `:216` 的 `/不可用/`）。方案「行为清单」要求 M2A-22 保住「Life 原生接管」，所以必须修。改法：主人输入改用 `home.followup(owner)`（夹具的 `followup` 会推进 `nextTurn` 并发出 `agent/inbox/inserted`，`tests/behavior-list/fixture.mjs:79`），`until` 等它出现在 `nextStep`、且不在 `nextTurn`；`f.step` 之后补 `await assert.rejects(f.tool(active,'bash',{}),/不可用/)`。
+2. **Console 还在说外部聊天共用记忆库**（`src/console/client.js:1030`，桌宠设置 `src/desktop/platform/client.js:17930` 是同一句的生成产物）。「记忆与档案 → 召回与整理」卡片的说明仍写「登记的外部聊天共用同一记忆库，内容区分说话人和群。」渠道已删，这句会误导主人。定稿：说明改为 `每轮按当前话题刷新记忆，完整聊天记录继续保留。`，跑 `pnpm run build` 重新生成桌宠设置。
+3. **Console 分组标题「生活与接入」改为「生活」**（`src/console/client.js:22` 的 `life` 分组）。渠道删掉后，这个分组里已经没有接入相关的内容（主人 2026-11-30 拍板：「改成「生活」」）。定稿：`title: '生活'`，跑 `pnpm run build` 重新生成 `src/desktop/platform/client.js`。
+
+### 核实后接受、不需返工
+
+- 范围：`src/memory/batch.ts`（删 `hasPendingReviewCompaction` 的专用查询回调，方案「保留的接口」已批准删除）、`tests/behavior-list/policy-life.test.mjs`（断言搬家的去处）、`tests/arch/shared-leaf.test.mjs`、`scripts/measure/lib/clock.mjs`、`scripts/measure/sequence.json`、两处架构夹具都不在「允许修改」的文件清单里，但都是已批准事项的连带改动，执行结果里已逐条写明，接受。
+- 行为清单：索引 227 → 204，删掉的恰好是方案列的 23 条，没有多删也没有漏删；其余保留条目（M2A-19/23、2A1A-06、C1-PRESET-10/14/16、2A3D-04、3-SAFETY-01/02、EMOTION-IDENTITY-01）的断言核对过，除上面第 1 条外没有放宽。5.8 策略表去掉的只有行 5、6 和 guest。
+- 旧访客副本：带 `channel` 的副本在身份核对、文件名核对和恢复之前就跳过（`src/core/native/transcripts.ts:77,167`），写入时遇到旧副本直接拒绝（`:243`）；两条新用例都通过。
+- 旧队列：补答没有登记的来源，带 `identity` 的旧输入也不被 Core 来源接受，`selectStepSources` 返回空，托管轮次整步拒绝（`src/core/native/agent.ts:93-106,249`）；新用例锁住了「不调用下游」。
+- 旧 home 交接只看 `lifeTransactionsBusy`（`src/core/companion-foundation.ts:99-108`）。
+- 禁改文件：`channels:1`、`data/channels`、`scripts/lib/offline-backup.mjs`、`src/core/{storage-migration,initialization,workspace,storage}.ts`、`vendor/**`、`optionalDependencies` 和 `pnpm-lock.yaml` 与 main 完全一致。
+- 定稿文案：概览提示、主动消息失败提示、预设提示、用量页旧标签、Room「房间私聊」都与定稿逐字一致；桌宠设置产物与生成器输出逐字节一致。
+- 残留 `grep` 共 7 行，与执行结果一致，都是旧访客隔离或 C4 旧包核对。
+
+### 两条原生检查（不在本分支修）
+
+在 main（`ec14ee5`，已提交的 `dist/`）上跑同一条命令，失败位置和本分支一样：`check-native-services.mjs` 卡在冷自主轮 `native-session-sources` 为 `undefined`（main `:78`，本分支 `:74`）；`check-native-life.mjs` 报 `agent-preset/not-found`（`chatpet-companion-life`，可用预设只有 `standard`）。可以认定是**改动前就有的问题**，另提修复建议，不挡这次合并。
+
+### 建议修（不影响合并）
+
+- C4 离线装包时同时断言 `./60-Channels` 和 `./channel-guest` 两个导出缺席（`scripts/checks/lib/c4-packages.mjs:46` 现在只读 `./60-Channels`）。
+- 预设抓取还装着 `traceSeries`、还返回没人用的 `ledger`（`scripts/measure/lib/profile.mjs:57,119-121`），可以删掉。
+- Room 的「不经过 QQ」替换用的是 `replaceAll`，没有像同文件其他替换那样在锚点缺失时报错（`src/room/assets.ts:207`）；上游文字一变就会悄悄失效。可以加锚点计数检查。
+- 旧标准会话已脱离托管时，混入旧渠道输入会走 `next()` 交给 DSH（`src/core/native/agent.ts:230-238`）。这个分支在 main 上就有，主人没有这类队列，可以在 C4 候选里顺手确认。
+
+### 验证记录（Claude）
+
+- `pnpm run build`：通过，构建后工作区干净。
+- `pnpm run check:arch`：通过（R1 当前 8 条，词表 397 条，新增 0 条）。
+- 行为清单：在隔离的 `HOME`、`DSH_HOME`、`DSH_AGENTS_HOME` 下跑 `node --test tests/behavior-list/index.test.mjs && node scripts/checks/run-behavior-list.mjs`，索引自检通过。C2-PRESET-2、C3-COMPACTION-NATIVE、C12-COMPACTION-NATIVE 三条第一次因为隔离 HOME 下 `mise which pnpm` 读不到信任状态而失败（环境失败）；指定 mise 的状态和配置目录后单独复跑，3 条全部通过。其余条目全部通过。
+- 本轮没跑：全量门禁、C4、手动验收（按方案留到阶段 2 合成候选）。
