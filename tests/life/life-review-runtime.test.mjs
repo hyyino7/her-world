@@ -1,13 +1,13 @@
-import {closedDiaryRefusal} from '../../vendor/dsh-world/lib/life/diary.js';
+import {closedDiaryRefusal} from '../../dist/src/world/life/diary.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,symlinkSync,unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createLifeRuntime} from '../../vendor/dsh-world/lib/life/runtime.js';
-import {createLifeStore} from '../../vendor/dsh-world/lib/life/lifeStore.js';
-import {greetingText, wakeText} from '../../vendor/dsh-world/lib/life/alarm.js';
-import {readAlarmMessages} from '../../vendor/dsh-world/lib/life/messages.js';
+import {createLifeRuntime} from '../../dist/src/world/life/runtime.js';
+import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
+import {greetingText, wakeText} from '../../dist/src/world/life/alarm.js';
+import {readAlarmMessages} from '../../dist/src/world/life/messages.js';
 import {reviewDiaryStatus} from '../../dist/src/living/plan/review-completion.js';
 import {REVIEW_ALARM_FILE} from '../../dist/src/living/plan/review.js';
 

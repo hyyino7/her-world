@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,symlinkSync,linkSync,lstatSync,existsSync,readdirSync,renameSync,unlinkSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {createLifeStore,durableWrite} from '../../vendor/dsh-world/lib/life/lifeStore.js';
+import {createLifeStore,durableWrite} from '../../dist/src/world/life/lifeStore.js';
 
 function fixture(t) {
   const root=mkdtempSync(join(tmpdir(),'audit-life-files-')),repo=join(root,'repo');mkdirSync(repo);

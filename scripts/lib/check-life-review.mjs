@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {existsSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {keepSelfCopy} from '#dsh-world/self';
-import {createLifeStore} from '#dsh-world/life/lifeStore';
+import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
 import {formatLocalTime} from '#dsh-world/timeContext';
 import {readCompanionWriting} from '../../dist/src/memory/records/companion-writing.js';
 import {call, say} from '../checks/lib/native-conversation-scenarios.mjs';

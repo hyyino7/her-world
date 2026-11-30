@@ -2,13 +2,15 @@ import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
-import {readFileSync, writeFileSync} from 'node:fs';
+import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {until} from '../../measure/lib/confinement.mjs';
 import {FixtureUnavailable} from './c4-fixture.mjs';
 import {matchingInputs} from './c4-sessions.mjs';
 
 async function lifeStore(p) {
-  const {createLifeStore} = await p.fromInstalled('vendor/dsh-world/lib/life/lifeStore.js');
+  const takenOver = 'dist/src/world/life/lifeStore.js';
+  const {createLifeStore} = await p.fromInstalled(existsSync(join(p.profile, 'node_modules/her-world', takenOver))
+    ? takenOver : 'vendor/dsh-world/lib/life/lifeStore.js');
   return createLifeStore(join(p.root, '.chatpet/data/life'), 'UTC');
 }
 function planAlarm(note, offset) {

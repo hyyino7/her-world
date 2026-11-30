@@ -13,7 +13,7 @@ import Sessions from '@deepseek-ai/dsh-session';
 import {renderContextSections, renderPrompt} from '@deepseek-ai/dsh-system-prompt';
 import {emptyHomeState} from '#feiyu-home';
 import {createGarden} from '#feiyu-garden';
-import {createLifeStore} from '#dsh-world/life/lifeStore';
+import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
 import {behaviorPlugin, corePlugin, desktopPlugin, economyPlugin, lifePlugin, resolveCompanionHome} from '../../dist/tests/behavior-list/entries.js';
 import {policyHost} from './policy-host.mjs';
 

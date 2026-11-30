@@ -155,7 +155,7 @@ test('C1 当面轮只观察一次、只改一次情绪，旧积压不能带入�
 });
 
 test('C1 在途生活投递在旧 home 按原消息确认，安全换家只记一次送达',async t=>{
-  const {createLifeStore}=await import('#dsh-world/life/lifeStore');
+  const {createLifeStore}=await import('../../dist/src/world/life/lifeStore.js');
   const {join}=await import('node:path');
   const f=await fixture(t,{openHome:false,economy:false});
   const {sessionId}=await f.service('sessionController').create({workspaceId:'world',sessionId:'legacy-life'});
@@ -182,7 +182,7 @@ test('C1 在途生活投递在旧 home 按原消息确认，安全换家只记�
 
 test('C1 启动时未准入的旧闹钟和回顾在旧 home 补投结清，下一次生活唤醒换家', async t => {
   const {until} = await import('./fixture.mjs');
-  const {createLifeStore} = await import('#dsh-world/life/lifeStore');
+  const {createLifeStore} = await import('../../dist/src/world/life/lifeStore.js');
   const {join} = await import('node:path');
   for (const source of ['plan','review']) await t.test(source, async sub => {
     const f = await fixture(sub,{openHome:false,economy:false,timeouts:true});
@@ -314,7 +314,7 @@ test('C1 运行中的 home 切到当面后撤销生活段、唤醒和上游世�
 test('C1 当面文件工具保护已合上的日记，今天和待补写日期按原规则开放', async t => {
   const {writeFileSync,readFileSync}=await import('node:fs');
   const {join}=await import('node:path');
-  const {createLifeStore}=await import('#dsh-world/life/lifeStore');
+  const {createLifeStore}=await import('../../dist/src/world/life/lifeStore.js');
   const f=await fixture(t,{policy:true,economy:false});
   await f.enable();
   const turn=await f.begin(await f.create('diary-face'));

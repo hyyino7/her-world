@@ -15,7 +15,7 @@ import { DesktopImages } from '../../dist/src/desktop/images.js';
 import { RoomImages } from '../../dist/src/room/images.js';
 import { NativeTranscripts } from '../../dist/src/core/native/transcripts.js';
 import { CompanionVoice } from '../../dist/src/voice/plugin.js';
-import { createLifeStore, durableWrite } from '#dsh-world/life/lifeStore';
+import { createLifeStore, durableWrite } from '../../dist/src/world/life/lifeStore.js';
 import { backupPlan } from '../lib/offline-backup.mjs';
 import { inspectRepoBinding } from '../lib/repo-storage.mjs';
 const storage = JSON.parse(readFileSync(new URL('../../arch/storage.json', import.meta.url), 'utf8'));
