@@ -49,6 +49,7 @@
     "src/room/identity-client.js",
     "src/room/window*.cjs",
     "src/memory/*.py",
+    "src/memory/kinds.json",
     "vendor/mnemosyne/",
     "vendor/dsh-world/",
     "docs/settings.md",
