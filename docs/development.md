@@ -115,6 +115,12 @@ pnpm run verify
 
 PR CI 和发布工作流各自执行全量检查（`.github/workflows/ci.yml:13–16`、`.github/workflows/release.yml:49–53`）。日常和合并前只做相关快测；本机不跑全量检查，由发布工作流在发布时跑，不过就不发布。发布入口和冻结候选的方式见[发布与更新说明](github-updates.md#publication)。
 
+<a id="本机测试包"></a>
+
+### 发版节奏与本机测试包
+
+正式版只在阶段完成时发（取舍见源码检出里 `docs/decisions.md` 的「平时本机测试，阶段完成才正式发版」）。平时在一次性 worktree 里把 `package.json` 的版本改成 `<下一版>-local.N`，构建后 `COPYFILE_DISABLE=1 pnpm pack --pack-destination .cache/local`，再用 `pnpm run check:package` 检查这个包；仓库里的版本号不改。装到 DSH：退出 DSH，运行 `"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile <profile> add <包的绝对路径> --ignore-scripts`，再重启。装之前先做[离线备份](portability.md#offline-file-backup-and-same-machine-recovery)。
+
 ### C4 插件降级往返
 
 在恢复过依赖的 macOS 源码检出中，先验证离线准备，再对带伙伴预设的候选提交运行降级往返。第一条只做离线打包、临时 profile 实装、包内文件校验和合成样本准备。后两条需要在允许 `sandbox-exec`、Electron 和回环监听的终端运行。
