@@ -183,14 +183,81 @@
 
 ## 执行结果
 
-- 上轮两处阻塞已按 `8bd568d` 调整。
-- 状态：发现新的范围外阻塞，停在第 1 步开工核对。第 1 至 6 步均无实现提交。
-- 第 5 步的打包阻塞：`package.json:55` 将整个 `vendor/dsh-world/` 打包。`scripts/checks/check-runtime-package.mjs:34-43,66,84,91` 扫描包内所有 JS，并要求静态外部导入和字面动态导入出现在根依赖声明中。删掉两个根可选依赖后，随包保留的 `vendor/dsh-world/lib/adapters/qq-sdk.js:114,116` 会命中 `Undeclared runtime import`（`@snowluma/sdk`、`ws`）。Edge TTS 间接带入的 `ws` 不在此检查的声明集合中。包检查脚本未列入允许修改范围，vendor 按方案保留。
-- 第 2 步的保留依赖：L1 条目 `C2-PRESET-2`（`tests/behavior-list/index.json:2271-2277`）通过 `tests/behavior-list/companion-request.native.mjs:2-5` → `scripts/measure/companion-requests.mjs:2,11-19,83` 调用 `run-sequence.mjs` 的 `experiment`，传入 `presetChecks: true`。其原生请求断言仍需执行。可保留这条预设抓取路径，在现有启动器里拆掉 OneBot 和渠道挂载。`scripts/measure/lib/byte-compare.mjs:30-39` 的独立入口仍调用旧序列，退役时需允许处理该入口，保留被测试复用的 `comparePosts`。
-- 已执行：`git status --short --branch`、`git diff --exit-code` 核对干净起点，`rg -n` 和 `git grep -n` 核对引用，`node --input-type=module` 用 TypeScript 语法树静态模拟移除两项依赖，确认上述两个导入会命中打包检查规则。未实际改依赖或运行打包检查。
-- 残留核对：按验收命令运行 `grep -rn`，删除前匹配 471 行，其中架构基线 351 行，其余 120 行。最终残留尚未核对。
-- 行为清单条目删除：无。断言搬家：无。
-- 未执行：依赖安装、构建、各步快测、架构检查、发行与打包检查、合并前行为清单和原生检查。本次停在范围核对。C4 和主人手动验收留到阶段 2 合成候选。
+上轮阻塞已按 `1cbadac` 调整。`@snowluma/sdk`、`ws`、其余依赖字段和锁文件保持原样。保留 `C2-PRESET-2` 的原生预设抓取及 `comparePosts`。六步均在 `codex/remove-channels` 完成。
+
+### 分步提交与验证
+
+| 步骤 | 提交与结果 | 检查 |
+| --- | --- | --- |
+| 1 测试与夹具 | `96245e8` 搬出共享会话、外观及角色设置断言。行为夹具脱离 Channels，合成备份改用静态旧记录。 | `pnpm run build` 通过。`node --test tests/behavior-list/{index,policy-life,policy-desktop,companion-preset,entries-lifecycle,presentation-r7,presentation-voice,usage-ledger,families}.test.mjs tests/core/capabilities.test.mjs dist/tests/core/context-contracts.test.js tests/infrastructure/offline-backup.test.mjs tests/migrate/*.test.mjs` 270 通过。同名换绑断言改为核对已开始轮次的下一步被拒后复跑。 |
+| 2 脚本 | `6317edc` 退役 C4 的 QQ 场景。`079b0f3` 删除旧序列命令、保留字节比较。`2335701` 保留预设抓取。`7376db1` 删除 QQ 驱动、搬出 `until`。`84f04e3` 撤下渠道专项，保留历史和原生请求检查。 | 各提交 `pnpm run build` 通过。`node --check` 核对 C4 模块，场景导入、`node scripts/checks/downgrade-roundtrip.mjs --help` 和离线依赖打包探测通过。`node --test tests/measure/{confinement,capture-server}.test.mjs tests/behavior-list/measure-switches.test.mjs` 7 通过。`node --test dist/tests/core/history-maintenance.test.js tests/behavior-list/companion-request.native.mjs` 11 通过，含两套标准预设 POST 字节、伙伴工具、写入及冷恢复。场景名预期和启动参数的初次失败均已修正。 |
+| 3 Console、World、Room | `e48f37c` 去掉连接设置与 World 渠道转导出，经 Room 适配层更新文案，构建再生成桌宠设置资源。 | `pnpm run build`、`node --check tests/manual/companion-settings-window.cjs` 通过。`node --test tests/core/capabilities.test.mjs tests/world/world-{modules,foundation}.test.mjs tests/desktop/pet-platform.test.mjs tests/regressions/mapped-channel-path-binding.test.mjs dist/tests/core/settings.test.js` 45 通过。经 `pnpm run check:arch -- --write-baseline` 删除 4 条已消失的 R8 记录后，`pnpm run check:arch` 通过。 |
+| 4 Core、Life | `396d55f` 主动消息只送桌宠，更新预设提示、旧用量标签及旧队列整步拒绝测试。 | `pnpm run build`、`pnpm run check:arch` 通过。`node --test tests/behavior-list/{companion-preset,entries-lifecycle,usage-ledger}.test.mjs` 56 通过。 |
+| 5 删除模块 | `1d52bc2` 单提交删模块、装载入口及只供渠道的实现，旧 home 只等 Life，旧访客副本隔离，六条旧存储登记归 Core 且停写。 | `pnpm run build` 通过。`node --test tests/behavior-list/{companion-preset,companion-compaction,index,policy-life,usage-ledger,presentation-r7}.test.mjs tests/behavior-list/companion-request.native.mjs dist/tests/core/{companion-foundation,context-contracts,history-maintenance,tables-registry,usage-coverage,usage-totals}.test.js dist/tests/life/life-core-integration.test.js dist/tests/memory/memory-batch.test.js tests/core/capabilities.test.mjs tests/infrastructure/offline-backup.test.mjs tests/migrate/rollback.test.mjs` 155 通过。`node --test tests/arch/*.test.mjs` 47 通过。补登 Emotion 已有的 `llm/stream` 监听后，`pnpm run check:arch -- --write-baseline` 只删 125 条 R8 记录，复查通过。初次快测的恢复夹具、测试语法和叶子依赖预期已修正。`pnpm run check:release`、`COPYFILE_DISABLE=1 pnpm pack --pack-destination .cache/release`、`pnpm run check:package .cache/release/her-world-0.11.0.tgz` 通过。 |
+| 6 文档 | `c33ecd7` 同步现行入口、旧资料兼容、C4、接入登记口及第三方声明，核对 MIT 正文与原文一致。 | `git diff --check`、45 项本地链接与锚点核对通过。`pnpm run build` 和第 5 步的发行、打包、包检查命令复跑通过。 |
+
+构建后以隔离的 `HOME`、`DSH_HOME`、`DSH_AGENTS_HOME` 跑 `pnpm run test:behavior-list`。索引自检 11 条、非 L3 行为 201 条全部通过，3 条 L3 按 runner 规则未执行。
+
+### 删除的行为清单条目
+
+- `B12` QQ 渠道入口收件后重启不丢失且不重复送达
+- `B13` 换目录使在途渠道请求失效且不写旧目录
+- `GUEST-IDENTITY-01` QQ guest 的公开前缀沿用 Core 配置的伙伴身份
+- `M2A-20` guest 预设屏蔽继承和晚登记工具，仅组装公开角色卡、身份、情绪与召回
+- `M2A-21` guest 回复剥离 footer，混入其他来源也不写共享情绪
+- `M2A-24` QQ 补答在途关闭渠道，晚到回复不能送出
+- `M2A-29` 渠道关闭时保留访客输入，重启启用后仍按访客身份恢复
+- `M2A-33` QQ guest 已准入的消息在会话 cwd 或组合预设变化后被拒
+- `M2A-35` 关闭渠道取消 home 里已准入的 QQ 主人轮次
+- `M2A-36` 关闭渠道取消已准入的 QQ guest 轮次
+- `2A3D-03` 3D 桌宠探测抛错时保留告警并继续送达 QQ
+- `3-VOICE-03` 启用 QQ 语音但 Voice 缺席时，一条语音回复降级为一条纯文字
+- `3-VOICE-04` 关闭 Channels 时，即使查询尚未结束也会立即取消 QQ 语音
+- `3-CHANNELS-01` Channels 只刷新当前绑定并跟随 home 写入、运行、暂停和卸载
+- `3-CHANNELS-02` 钱包的 world.changed 刷新不发送 QQ 主动消息
+- `3-CHANNELS-04` 排队中的渠道通知遇同名绑定换代后失效
+- `3-VOICE-05` 撤销在途的 QQ 语音合成不会改发文字
+- `3-VOICE-06` 回到 A 后取消旧 QQ 合成并保持零送达
+- `LEDGER-CHANNEL-01` QQ 主人和访客跨账号合计，旧记录停写，账本不可读时渠道设置仍可保存
+- `C1-PRESET-2` C1 原 QQ 凭证在过渡期旧 home 结清，换家后旧 home 失去资格
+- `C1-PRESET-13` C1 旧 home 等待渠道与生活都能确认，微信重试空记录允许换家
+- `C1-PRESET-15` C1 渠道单独运行时保留旧 home
+- `C1-PRESET-18` C1 渠道补复制按冷日志的当前预设排除切成标准的 guest
+
+### 搬家后保留的断言
+
+- `M2A-19`、`M2A-22`、`M2A-23` 和 `EMOTION-IDENTITY-01` 移至 `tests/behavior-list/policy-life.test.mjs`。核对共享 home 的来源、同名换绑后旧轮次失效、首步及后续步工具、主人记忆和情绪、Life 原生接管、回顾日记及来源跨重启恢复。5.8 其余单元格通过自检。
+- `2A1A-06` 保留 Room 原会话和历史跨重启复用。`C1-PRESET-10` 保留 Life 原号结清，`C1-PRESET-16` 保留切预设时撤销 Life 段、唤醒准入和上游工具授权。`C1-PRESET-14` 按拍板核对 Life 端口缺席及失效。
+- `2A3D-04` 保留桌宠送达、呈现失败警告和无出口报错，核对伙伴名及完整新文案。`3-SAFETY-01`、`3-SAFETY-02` 保留五个外围入口的开关、反序装载、逐个卸载、重载及在途计划。
+- `audit-r6-channel-drafts.test.mjs` 的四条角色／档案绑定及偏好回执断言移至 `tests/core/capabilities.test.mjs`。旧测量的系列标记归属断言移至 `tests/measure/capture-server.test.mjs`。
+- 保留合成 guest 的来源、工具及私有事实隔离测试。新增已有原生访客日志和仅有便携访客副本两例，均验证主人恢复与旧副本原样保留。离线备份仍验证旧 kind、旧空间的两种发送回执和微信 WAL 文件组。重复事件只记一次用量的断言改走原生主人入口。
+
+### 机械衔接与退役清理
+
+- `tests/behavior-list/policy-life.test.mjs` 承接共享 home、回顾和情绪断言。
+- `scripts/measure/lib/clock.mjs` 去掉 QQ 调用链的随机种子特判。`scripts/measure/sequence.json` 随旧序列退役，预设抓取保留原合成初始时间、默认回复和间隔。
+- `src/memory/batch.ts` 删掉已无调用方的压缩待办查询回调，保留 Life 回顾的压缩请求登记。
+- `tests/arch/shared-leaf.test.mjs` 去掉已不存在的模块样例。`scripts/arch/fixtures/known-violations/src/core/services.ts` 改用仍存在的未授权服务。`scripts/arch/fixtures/known-violations/src/channels/writers.ts` 移到 `scripts/arch/fixtures/known-violations/src/room/legacy-receipts.ts`，保留旧记录访问的报告断言。
+
+### 残留核对
+
+执行 `grep -rn "src/channels\|petChannels\|60-Channels\|channel-guest\|attachGuest\|ownerReceiptsBusy" src tests scripts arch package.json cordis.patch.yml`，共 7 行。
+
+- `tests/behavior-list/fixture.mjs:16` 旧访客会话合成头。
+- `tests/behavior-list/companion-preset.test.mjs:395` 旧访客便携日志恢复用例。
+- `tests/core/companion-foundation.test.ts:62` 旧访客不渲染伙伴基础说明。
+- `tests/life/life-core-integration.test.ts:112` 合成访客不取得私有环境事实。
+- `scripts/checks/lib/c4-profile.mjs:66` 核对旧版渠道服务随换包有无。
+- `scripts/checks/lib/c4-profile.mjs:82` 核对旧版外部预设随换包有无。
+- `scripts/checks/lib/c4-packages.mjs:46` 读取旧包导出以确定基准装载预期。
+
+上述条目均用于旧访客隔离或 C4 的旧包核对。另核对 Room 的上游文字替换锚点、旧账本标签、旧队列拒绝、便携副本隔离和离线备份保护项。与 `1cbadac` 对比，禁止修改的文件及锁文件一致。`package.json` 的全部依赖字段、`files`、`imports` 均一致。
+
+### 未过或待验收的检查
+
+- `node scripts/checks/check-native-services.mjs` 在空隔离 profile 中首次缺清单。补合成清单后，标准预设的冷自主轮缺少 `native-session-sources`。已用 `1cbadac` 的原脚本和本次业务改动前的构建复现同一失败。
+- `node scripts/checks/check-native-life.mjs` 的隔离夹具只登记标准预设，首次创建生活 home 报 `agent-preset/not-found`。该脚本原本没有渠道挂载，保持源码不变。
+- C4 实装降级往返和主人的窗口、桌宠送达验收按方案留到阶段 2 合成候选。发布全量门禁留发布工作流。本轮使用合成资料和回环假模型，未安装依赖。
 - 临时文案：无。
 
 ## 审查结论
