@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { createCore } from '../../dist/src/core/index.js';
 import { content, openDomains } from '../../scripts/fixtures/synthetic-companion.mjs';
+import { generateSyntheticRoom, roomExpectations } from '../../scripts/fixtures/synthetic-room.mjs';
 import { fileHashes } from '../../scripts/lib/repo-storage.mjs';
 import { economyPaths, offlineFixture } from './offline-helpers.mjs';
 
@@ -54,16 +55,19 @@ async function fixture(t) {
   return { ...f, reports };
 }
 
-function run(f, name, { installation = f.installation, copy = f.out, out = join(f.reports, name + '.json') } = {}) {
+function run(f, name, { installation = f.installation, copy = f.out, out = join(f.reports, name + '.json'),
+  sensitive = [] } = {}) {
   const args = ['--copy', copy, '--installation', installation, '--report', out];
   const result = spawnSync(process.execPath, [command, ...args], { encoding: 'utf8' });
   assert.ifError(result.error);
   assert.equal(result.signal, null);
   const report = statSync(out, { throwIfNoEntry: false }) ? readFileSync(out, 'utf8') : '';
-  for (const stream of [result.stdout, result.stderr, report]) {
-    for (const secret of [...Object.values(content), planId, stepId, operationId, unknownKey, unknownSpot,
-      rawVersion, parseText, expectedParseError, tableName, f.out, f.storageId, f.target.id, f.config.companionId]) {
-      assert.ok(!stream.includes(secret), '盘点输出不得含原始内容或身份');
+  const secrets = [...Object.values(content), planId, stepId, operationId, unknownKey, unknownSpot,
+    rawVersion, parseText, expectedParseError, tableName, f.out, f.storageId, f.target.id, f.config.companionId,
+    ...sensitive];
+  for (const [name, stream] of Object.entries({ stdout: result.stdout, stderr: result.stderr, report })) {
+    for (const secret of secrets) {
+      assert.ok(!stream.includes(secret), `盘点的 ${name} 不得含原始内容或身份`);
     }
   }
   return { ...result, out, report: report ? JSON.parse(report) : null };
@@ -71,9 +75,35 @@ function run(f, name, { installation = f.installation, copy = f.out, out = join(
 
 function status(result, codes = []) {
   const ok = codes.length === 0;
+  assert.deepEqual(JSON.parse(result.stdout || result.stderr), { ok, codes });
   assert.equal(result.status, ok ? 0 : 1);
   assert.equal(ok ? result.stderr : result.stdout, '');
-  assert.deepEqual(JSON.parse(ok ? result.stdout : result.stderr), { ok, codes });
+}
+
+function roomSecrets(f, input) {
+  // 请求前缀也覆盖未写入 oracle 的起始动作及坏档里的合成标记。
+  const secrets = new Set([input, 'SYNTHETIC_ROOM_', 'SYNTHETIC_BODY_COMMIT_817']);
+  function collectIds(record) {
+    if (!record || typeof record !== 'object') return;
+    for (const [key, value] of Object.entries(record)) {
+      if (typeof value === 'string' && ['operationId', 'requestId', 'admissionRequestId', 'planId'].includes(key)) {
+        secrets.add(value);
+      } else {
+        collectIds(value);
+      }
+    }
+  }
+  collectIds(f.oracle);
+  for (const { id } of f.oracle?.steps ?? []) secrets.add(id);
+  for (const file of [join(f.data, 'behavior/home.json'), join(f.data, 'life/home.json')]) {
+    if (f.state === 'corrupt' && file === f.homeFile || !statSync(file, { throwIfNoEntry: false })) continue;
+    const body = JSON.parse(readFileSync(file, 'utf8'));
+    collectIds(body);
+    for (const key of [...Object.keys(body.plannedExecutions ?? {}), ...Object.keys(body.interactionReceipts ?? {})]) {
+      secrets.add(key);
+    }
+  }
+  return secrets;
 }
 
 const updatedAt = '2026-01-01T00:00:00Z';
@@ -397,4 +427,22 @@ test('钱包读取含 WAL 的临时副本，并只报告固定字段和条数', 
   const missing = run(f, 'missing-wallet');
   status(missing, ['economy-database-missing']);
   assert.equal(missing.report.garden.state, 'missing-adopted');
+});
+
+test('全部 15 种合成 Room 存档的盘点输出不含内容、标识或存档根路径', async t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'room-inventory-synthetic-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const reports = join(root, 'reports');
+  mkdirSync(reports);
+  const states = Object.keys(roomExpectations);
+  assert.equal(states.length, 15);
+  for (const state of states) {
+    await t.test(state, async () => {
+      const input = join(root, state);
+      const f = await generateSyntheticRoom(input, state);
+      const result = run({ ...f, reports }, state, { sensitive: roomSecrets(f, input) });
+      status(result, state === 'corrupt' ? ['behavior-home-invalid'] : []);
+      assert.ok(result.report, '盘点应写出明细报告');
+    });
+  }
 });
