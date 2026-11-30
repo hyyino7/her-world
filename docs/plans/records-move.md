@@ -159,3 +159,24 @@
 - 待验证包括 `pnpm run check:release` 和主人在隔离机上的 Console 自述重启读回及日记显示。完整 C4 降级往返按拍板点 5 采用代码证据。临时文案无。
 
 ## 审查结论
+
+两层审查（Codex 只读审查 + Claude 核实，2026-11-30）通过，没有需要 Codex 返工的问题。
+
+核实过的事实：
+
+- 提交 2、3 只搬家：`saveSelf`（`src/core/records.ts:68-102`）与 main 逐字一致；两个搬走的文件除导入行外不变；提交 2 抽出的三个函数与原 `records.ts:37-45,73-78` 逐行对应，绑定检查和文件检查的先后不变。
+- `tests/` 在提交 1 之后只改了 `tests/core/companion-foundation.test.ts:12` 的导入；`tests/behavior-list/` 无改动。
+- `arch/layers.json` 只加 `memory.subscribes` 的 `tools/pre-execute`；`arch/storage.json` 只把 `records.ts:29` 改为 `:23`（指向同一行代码）；基线去掉行列号后与 main 按对照改键逐条一致（391 对 391）。基线里另有 183 组行列号变化，来自 `bbea1d8` 改了 `room.ts`、`plugin.ts` 后基线没刷新，`--write-baseline` 按实时扫描顺带刷新，身份零增减。
+- `scripts/checks/lib/c4-data.mjs:44-47` 探测的目录与 `fromPackage()`（`scripts/checks/lib/c4-profile.mjs:39,101`）是同一个包目录，新旧布局都能选对。
+- `docs/architecture.md` 新写的行号逐条对过代码；`docs/product.md` 检查表两列已按拍板点 5 改为「—（附代码证据）」。
+- 复跑：`pnpm run build` 后八文件快测 58/58、`check:arch`（8 / 391，增减 0）、两个 arch 测试 22/22，构建后工作区无改动。行为清单全量沿用执行结果（同一提交已通过，不重跑）。
+
+合并时由 Claude 处理（不交回 Codex）：
+
+1. `docs/product.md:208` 写的是「已在本分支实现」，合并进 main 后不成立。合并时按届时状态改成「已实现，随 `0.13.0-rc.1` 待主人验收」一类的现状句。
+2. 降级往返的代码证据现用 `v0.12.0-rc.1`。目前 `v0.12.0-rc.1..main` 在 `src/`、`arch/`、`scripts/`、`package.json` 上没有差异；0.12.0 正式版打标签后，用正式标签重跑 `git diff v0.12.0..HEAD -- src/core/workspace.ts src/core/storage.ts` 和 `record-paths.ts`、`arch/storage.json` 的对照，再合并。
+3. 提交 `430dc37` 标题写着「验收阻塞」，阻塞已在 `0b487f3` 解决。两个提交只改本方案文件，合并时整份删除。建议合并前 rebase 到最新 main 时（「特殊情况·并行线」本来就要求），把 `0b487f3` 并进 `430dc37`，标题改为「记录记录库搬家的执行结果」。
+
+建议修（不影响合并）：
+
+- `scripts/checks/lib/c4-data.mjs:45` 自己拼了一遍 `node_modules/her-world/dist/src`，与 `c4-profile.mjs:39,101` 重复。可以让 `c4-profile.mjs` 提供与 `fromPackage()` 同根的存在性检查，以后包目录只改一处。
