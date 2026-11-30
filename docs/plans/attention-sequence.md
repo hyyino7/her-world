@@ -67,7 +67,7 @@
 - **哪些写入要检查**：来自生活会话轮次的所有改计划或闹钟的入口——`life_plan_update`、`life_plan_keep`、`life_plan_control`、`life_read_segment`、`life_read_confirm`，以及上游的 `plan_next`、`cancel_alarm`。
 - **怎么检查**：工具入口用 `current(exec.agent.id)` 取凭证；在 Life 写队列里真正提交之前（`commit`/`control` 已有贯穿到 Body 队列的 `validate`，`src/living/plan/plan.ts:249,316`，在它里面、任何副作用之前）调用 `stale(token)`，为 true 就拒绝，返回定稿文案，不改计划、不碰身体、不清返回点。
 - **重读刷新**：`life_plan_read` 成功返回时调 `observe(token)`，所以她重读之后可以在同一轮里重新决定。
-- **上游两件工具**：在 Her World 提供给上游的写队列接点（`src/living/plan/plugin.ts:349-355`）里检查。执行时先确认这个接点拿得到调用会话；拿不到就停下回来改方案，不改 vendor。
+- **上游两件工具**（2026-11-30 Claude 调整）：上游给生活会话登记的 `plan_next`、`cancel_alarm` 在提交点只调用 Her World 的 `serializePlanChange(work)` 和 `host.isArchived(id)`，前者拿不到调用会话，后者在别处也被调用、不能借来抛错（`vendor/dsh-world/lib/life/runtime.js:147,379,404,529,998-1010`）。改为在**调用入口**拦：用 DSH 的工具守卫 `ctx.tools.guard`（现有写法见 `src/living/plan/plugin.ts:95`），对生活会话的这两件工具，`stale(current(agent.id))` 为 true 时返回定稿文案，工具不执行。残留窗口：入口通过之后、在 Life 写队列里排队期间主人恰好生效的那一次不会被拦（一般只有毫秒级），记进执行结果和架构 10.8，不改 vendor。当面会话的这两件工具走 Her World 自己的包装（`src/living/plan/plugin.ts:105-117`），按设计 4 记主人生效。
 - **不检查的**：读计划；Life 自己的定时推进 `advance`、身体回执、唤醒结算（都是事实，不是旧判断）；当面会话和 Console 自己的计划写入（它们本身就是主人生效）。
 
 ### 4. 记录主人生效（Body、Life）
