@@ -2452,7 +2452,7 @@
       "file": "tests/behavior-list/extract-distill.test.mjs",
       "name": "EX-8 同键判重，她能更新自己的卡、情节和推断",
       "l1Stage": "阶段 2",
-      "decision": "审查返工覆盖更新时省略种类、主体和方式；显式改种类仍会被拒。",
+      "decision": "审查返工覆盖更新时省略种类、主体和方式。显式改种类时，可编辑条目返回定稿的种类冲突文案，主人说的事实仍返回不能改这条。",
       "families": []
     },
     {

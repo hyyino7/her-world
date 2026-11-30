@@ -238,17 +238,21 @@ test('EX-8 同键判重，她能更新自己的卡、情节和推断', async t =
     {kind:'事实',subject:'主人',content:'我听见主人说过小王。'},
   ]) {
     const old = await write(f,turn,{...args,...record});
+    const target = {memory_id:old.memoryId,expected_version:old.revision};
     if (record.kind === '人物') {
       assert.match(await write(f,turn,{...args,...record}),/已经有「小王（主人同事）」/);
       const other = await write(f,turn,{...args,...record,subject:'小王（邻居）'});
       assert.ok(other.memoryId);
       assert.match(await f.tool(turn,'pet_memory_people',{}),/有另一张同名的卡（小王（邻居））/);
-      assert.match(await write(f,turn,{...args,...record,kind:'情节',
-        memory_id:old.memoryId,expected_version:old.revision}),/主人说过的事只有主人能改/);
+      assert.equal(await write(f,turn,{...args,...record,...target,kind:'情节'}),
+        '这条是我写的人物卡，不能改成情节；要记成别的种类，就另记一条。');
     }
-    const edited = await write(f,turn,{...args,content:record.content+' 我加了一句。',memory_id:old.memoryId,expected_version:old.revision});
-    if (record.subject === '主人') assert.match(edited,/主人说过的事只有主人能改/);
-    else {
+    const edited = await write(f,turn,{...args,...target,content:record.content+' 我加了一句。'});
+    if (record.subject === '主人') {
+      assert.match(edited,/主人说过的事只有主人能改/);
+      assert.equal(await write(f,turn,{...args,...record,...target,kind:'情节'}),
+        '这条不是我写的人物卡、约定、情节或我自己的推断，我不能改；主人说过的事只有主人能改。');
+    } else {
       assert.equal(edited.revision,2);
       const {memory} = await detail(f,edited.memoryId);
       const expectedKind = {'人物':'person','情节':'episode','事实':'fact'}[record.kind];

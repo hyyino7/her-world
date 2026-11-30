@@ -599,7 +599,12 @@ class MemoryPort:
                 old_meta = old["metadata"]
                 old_kind = old_meta.get("pet_kind", FACT)
                 if kind is not None and kind != old_kind:
-                    raise ConflictError(CANNOT_EDIT)
+                    kind_labels = {EPISODE: "情节", FACT: "事实", PERSON: "人物卡", PROMISE: "约定"}
+                    if old_kind not in kind_labels or kind not in kind_labels:
+                        raise ValueError("请填写条目种类和正文。")
+                    raise ConflictError(
+                        f"这条是我写的{kind_labels[old_kind]}，不能改成{kind_labels[kind]}；要记成别的种类，就另记一条。"
+                    )
                 kind = old_kind
                 if subject is None:
                     subject = old_meta.get("pet_person_key" if kind == PERSON else "pet_subject")

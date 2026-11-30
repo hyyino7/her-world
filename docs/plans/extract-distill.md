@@ -371,3 +371,9 @@
 我在本机重跑：`pnpm run test:memory`（Python 35 + 2、Node 4）、`pnpm run test:behavior-list`（索引 11 项、行为 232 条）、`pnpm run check:arch`，全部通过。
 
 主人已决定（「先改文案再合并」），定稿见「核验不过时返回」表的「不能改种类」一行。原问题：她显式把一条条目的种类改掉（例如把人物卡改成事实）时，仍返回「这条不是我写的人物卡、约定、情节或我自己的推断，我不能改」，这个原因不实。推荐的定稿文案：`这条是我写的{旧种类}，不能改成{新种类}；要记成别的种类，就另记一条。`
+
+## 改种类文案
+
+- 本节与代码同提交，提交号用 `git log -1 --format=%h -G '^## 改种类文案$' -- docs/plans/extract-distill.md` 查询。
+- `src/memory/provider.py` 在编辑权限和版本核验通过后返回定稿文案，EX-8 核对种类显示名和主人事实的拒绝文案，行为索引已更新 `decision`。
+- 修复前用 EX-8 复现旧提示。修复后 `pnpm run test:memory` 通过（含 `pnpm run build`，Python 37 项、Node 4 项），再用 `node scripts/checks/run-behavior-list.mjs` 加 EX-8 临时索引单跑，1 条通过。`dist/src/**` 无差异。
