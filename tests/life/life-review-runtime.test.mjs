@@ -6,7 +6,24 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createLifeRuntime} from '../../vendor/dsh-world/lib/life/runtime.js';
 import {createLifeStore} from '../../vendor/dsh-world/lib/life/lifeStore.js';
+import {greetingText, wakeText} from '../../vendor/dsh-world/lib/life/alarm.js';
+import {readAlarmMessages} from '../../vendor/dsh-world/lib/life/messages.js';
 import {reviewDiaryStatus} from '../../dist/src/living/plan/review-completion.js';
+import {REVIEW_ALARM_FILE} from '../../dist/src/living/plan/review.js';
+
+const voiceReminder = /请用中文、以第一人称思考和写记忆：「我」就是你自己；提到主人时明确指主人，不用「他」「她」代称。$/;
+
+test('Life 闹钟、早晨兜底和问候采用伙伴提醒的结尾', () => {
+  const messages = readAlarmMessages(REVIEW_ALARM_FILE);
+  assert.equal(messages.error, undefined);
+  const now = new Date('2026-11-15T07:00:00Z');
+  for (const source of ['plan', 'fallback']) {
+    assert.match(wakeText({source,at:now.toISOString()},now,'UTC','07:00',messages), voiceReminder);
+  }
+  for (const kind of ['arrival', 'return']) {
+    assert.match(greetingText(kind,'UTC','07:00',messages), voiceReminder);
+  }
+});
 
 async function fixture(t) {
   const root=mkdtempSync(join(tmpdir(),'life-review-runtime-')),records=join(root,'.chatpet'),directory=join(records,'data/life');
@@ -27,7 +44,7 @@ async function fixture(t) {
   const emit=async(type,data)=>{const event={type,data,seq:events.length,time:now};events.push(event);for(const handler of handlers.get('session/event')??[])await handler(session,event);};
   const start=async()=>{
     runtime=createLifeRuntime({ctx,store,config:{agentPreset:'standard',worldId:'world'},
-      options:{worldDir:directory,roomDir:root,diaryDir:join(records,'diary'),selfFile:join(records,'self.md'),timeZone:'UTC',schedule:()=>({wake:'',review:reviewTime})},
+      options:{worldDir:directory,roomDir:root,diaryDir:join(records,'diary'),selfFile:join(records,'self.md'),timeZone:'UTC',schedule:()=>({wake:'',review:reviewTime}),alarmFile:REVIEW_ALARM_FILE},
       clock:()=>new Date(now),timers:{set(fn,ms){const id=++serial;handles.set(id,{at:now+ms,fn});return id;},clear:id=>handles.delete(id)},
       hasCurrentPlan:()=>true,requirePlanningDecision:true,planningRepairAttempts:()=>1,inWorkspace:id=>id==='home',notifier:{outlets:[]},
       host:{workspace:async()=>({id:'world',sessionIds:['home']}),resolveAgent:async()=>agent,isArchived:()=>false,rename:async()=>{},origin:()=>''},
@@ -59,6 +76,7 @@ async function fixture(t) {
 test('wrong tool refusal does not complete review; exact day survives midnight and restart until native write',async t=>{
   const f=await fixture(t);await f.advance(0);const first=await f.admit();
   assert.equal(first.source.reviewDay,'2026-11-15');
+  assert.match(first.content[0].text, voiceReminder);
   await f.emit('tool/call',{turn:1,name:'bash',callId:'wrong-tool',arguments:'{}'});
   await f.emit('tool/result',{turn:1,message:{toolCallId:'wrong-tool',isError:true,content:[]}});
   await f.end();assert.equal(f.completed,0);

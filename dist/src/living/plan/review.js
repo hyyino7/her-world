@@ -2,8 +2,8 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { fileURLToPath } from 'node:url';
 import { check } from '../../core/storage.js';
 import { OWNER_LIFE_TOOL_SOURCES } from '../../core/native/conversation.js';
-// Only the daily review section is adapted. World supplies the original alarm
-// text and fallback for every other section.
+// Her World supplies the daily review and closing reminder. World supplies
+// the other sections.
 export const REVIEW_ALARM_FILE = fileURLToPath(new URL('../../../../locale/life/review-alarm.md', import.meta.url));
 export function installLifeReview(ctx, host, getScope, inFlight) {
     // Core installs self-description and guarded writing even without Life.
