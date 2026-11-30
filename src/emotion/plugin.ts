@@ -2,6 +2,7 @@ import { fail, requiredText, type ConsoleOperation } from '../core/tables/consol
 import { ROOM_MOOD_DIMENSIONS } from '../contracts/emotion.js';
 import type { Context } from '@deepseek-ai/cordis';
 import type { PetCoreHost } from '../core/index.js';
+import type { AttentionToken } from '../core/attention.js';
 import { OWNER_LIFE_TOOL_SOURCES } from '../core/native/conversation.js';
 import { registerWorldPrompt, registerWorldContext } from '../core/native/prompt.js';
 import { COMPANION_FEELINGS, decideExpression, expressionStream, readRoomMood, type ExpressionAsset, type ExpressionEvent, type PlaybackReceipt, type ReplyIntent } from './index.js';
@@ -13,6 +14,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 
 interface Turn {
   turn: number; workspaceId: string; path: string; intent?: ReplyIntent;
+  attention?: AttentionToken;
   user?: { id: string; text: string };
   memoryIds: string[];
   memoryCalls: Map<string, { name: string; memoryId?: string; playbackId?: string }>;
@@ -22,6 +24,7 @@ export class CompanionEmotion {
   private readonly catalogs = new Map<string, {token: symbol; value: EmotionCatalog}>();
   private readonly confirmed = new Map<string, EmotionSnapshot>();
   private readonly changes = new Set<(workspaceId:string,snapshot:EmotionSnapshot)=>void>();
+  private readonly lastMoodSequence = new Map<string, number>();
   private queue: Promise<unknown> = Promise.resolve();
   private closed=false;
   constructor(readonly host: PetCoreHost) {}
@@ -99,7 +102,12 @@ export class CompanionEmotion {
       assertCurrent?.();
       const {expectedRevision:_revision,expectedHash:_hash,...values}=input;
       const candidate=readEmotionState({...values,reason:input.reason ?? '',at:Date.now(),memories:input.memories ?? []});
+      const binding = this.host.workspace.homeScope();
       const snapshot=this.file(workspaceId).update(input,candidate.at);
+      if (binding?.workspaceId === workspaceId) {
+        const seq = this.host.native.attention.markOwnerEffect(binding);
+        if (seq !== undefined) this.lastMoodSequence.set(binding.storageId, seq);
+      }
       this.confirm(workspaceId,snapshot);
       return structuredClone(snapshot);
     });
@@ -126,6 +134,11 @@ export class CompanionEmotion {
     const ledger=this.ledger(turn.workspaceId);if(!ledger)return;
     const previousRead=await this.read(turn.workspaceId), previous=previousRead.state;
     if (this.closed || !current()) return;
+    const token = turn.attention;
+    if (token && token.admittedSeq < (this.lastMoodSequence.get(token.binding.storageId) ?? 0)) {
+      ledger.reply(turn.intent, turn.user, turn.memoryIds);
+      return;
+    }
     const carriesReason = !turn.intent.reason && (!turn.intent.mood || turn.intent.mood === previous?.mood);
     let state = previous;
     if (turn.intent.mood || turn.intent.feelings || turn.intent.roomMood || turn.intent.reason) {
@@ -137,6 +150,7 @@ export class CompanionEmotion {
         ...(turn.intent.feelings ? {feelings: turn.intent.feelings} : carriesReason && previous?.feelings ? {feelings: previous.feelings} : {}),
         ...(turn.intent.roomMood ? {roomMood: turn.intent.roomMood} : carriesReason && previous?.roomMood ? {roomMood: previous.roomMood} : {}),
       });
+      if (token) this.lastMoodSequence.set(token.binding.storageId, token.admittedSeq);
       this.confirm(turn.workspaceId, next);
       state = next.state;
     }
@@ -151,7 +165,7 @@ export class CompanionEmotion {
       ...(selected ? {actionLabel: selected.label ?? selected.name} : {})};
     for(const listener of this.listeners)listener(event);
   }
-  async close() {this.closed=true;this.catalogs.clear();this.listeners.clear();this.changes.clear();this.confirmed.clear();await this.queue;}
+  async close() {this.closed=true;this.catalogs.clear();this.listeners.clear();this.changes.clear();this.confirmed.clear();this.lastMoodSequence.clear();await this.queue;}
 }
 const instances = new WeakMap<PetCoreHost, CompanionEmotion>();
 export function emotionFor(host: PetCoreHost): CompanionEmotion {
@@ -269,7 +283,10 @@ export function installEmotion(ctx: Context, host: PetCoreHost): void {
         const w = bound(session);
         if (w?.id === turn.workspaceId && w.path === turn.path) {
           const footerAllowed = host.native.captureEmotionFooter(session.id, turn.turn);
-          if (footerAllowed) await emotion.complete(session.id, turn, () => playback.lease.isCurrent() && footerAllowed());
+          if (footerAllowed) {
+            turn.attention = host.native.attention.token(session.id, turn.turn);
+            await emotion.complete(session.id, turn, () => playback.lease.isCurrent() && footerAllowed());
+          }
         }
       }
     } catch (error) { warn(error); }
