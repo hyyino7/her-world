@@ -216,6 +216,35 @@ class ProviderConformance(unittest.TestCase):
         with self.assertRaisesRegex(ConflictError, "不能用作记忆依据"):
             remember("信封", "事实包里的句子", "主人", "本人说", [envelope])
 
+    def test_authored_quote_requires_a_reference_when_multiple_raw_lines_match(self):
+        shared = "我们聊过地图。"
+        first, _ = self.source("ambiguous-first", f"{shared} 我刚回来。")
+        second, _ = self.source("ambiguous-second", f"{shared} 我还想聊聊。")
+        reply = {"id": "ambiguous-reply", "revision": "1"}
+        self.port.observe(self.scope, source_id=reply["id"], content=shared, revision="1",
+            actor_id="pet", source_kind="agent_inference", roots=[first])
+        excluded = {"id": "ambiguous-tv", "revision": "1"}
+        self.port.observe(self.scope, source_id=excluded["id"], content=shared, revision="1",
+            actor_id="owner", source_kind="user_statement", occasion="电视")
+
+        def remember(op, sources, quotes):
+            return self.port.propose(self.scope, operation_id=op, content="我记下地图",
+                kind="fact", subject="我", mode="我推断", sources=sources, evidence_quotes=quotes)
+
+        for op, other, quote in [("same-speaker", second, shared), ("different-speakers", reply, {"text": shared})]:
+            with self.subTest(op=op):
+                with self.assertRaises(ConflictError) as case:
+                    remember(op, [first, other], ["我刚回来。", quote])
+                self.assertEqual(str(case.exception),
+                    "第 2 条引文在好几句原话里都出现过，请用 pet_memory_browse 找到你指的那一句，填上它的引用号再记。")
+        self.assertEqual(self.port.authored_rows(self.ctx.db.connect(), "fact"), [])
+
+        explicit = remember("by-ref", [first, second], [{"ref": quote_reference(second["id"])[:8], "text": shared}])
+        unique = remember("only-eligible", [first, first, excluded], [shared])
+        for entry, dep in [(explicit, second), (unique, first)]:
+            quotes = self.port.read(self.scope, memory_id=entry["id"])["evidence_quotes"]
+            self.assertEqual([(quote["sourceId"], quote["text"]) for quote in quotes], [(dep["id"], shared)])
+
     def test_typescript_build_and_provider_share_the_authored_vocabulary(self):
         compiled = ROOT / "dist/src/memory/kinds.json"
         self.assertEqual(json.loads(compiled.read_text(encoding="utf-8")), VOCABULARY)

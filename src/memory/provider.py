@@ -32,6 +32,7 @@ CANNOT_EDIT = "这条不是我写的人物卡、约定、情节或我自己的�
 VERSION_CHANGED = "这条记忆在你读过之后已经变了，请先读最新版本再改。"
 UNAVAILABLE_QUOTE = "第 {n} 条引文所在的原话已经撤回或不能用作记忆依据，这条不能记。"
 MISSING_QUOTE = "第 {n} 条引文在原话里找不到，请用 pet_memory_browse 重新核对后再记。"
+AMBIGUOUS_QUOTE = "第 {n} 条引文在好几句原话里都出现过，请用 pet_memory_browse 找到你指的那一句，填上它的引用号再记。"
 
 
 def quote_reference(source_id: str) -> str:
@@ -533,8 +534,8 @@ class MemoryPort:
                         and self.validate(self.scope, sources=[dep])["decision"] == "eligible"]
             if not eligible:
                 raise ConflictError((UNAVAILABLE_QUOTE if found else MISSING_QUOTE).format(n=number))
-            if len({raw["kind"] for _, raw in eligible}) > 1:
-                raise ConflictError(MISSING_QUOTE.format(n=number))
+            if len({raw["id"] for _, raw in eligible}) > 1:
+                raise ConflictError(AMBIGUOUS_QUOTE.format(n=number))
             dep, raw = eligible[0]
             if text not in raw["content"]:
                 raise ConflictError(MISSING_QUOTE.format(n=number))
