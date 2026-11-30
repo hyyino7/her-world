@@ -13,7 +13,7 @@ function launch() {
   try {
     const child = spawnSync(join(app, 'MacOS/DeepSeek Harness'),
       ['--expose-internals', fileURLToPath(import.meta.url), '--dsh-worker'], {
-        cwd: home, stdio: 'inherit', timeout: 90_000,
+        cwd: home, stdio: 'inherit', timeout: 90_000, killSignal: 'SIGKILL',
         env: {
           PATH: '/usr/bin:/bin', HOME: home, TMPDIR: home,
           DSH_HOME: join(home, 'dsh'), DSH_AGENTS_HOME: join(home, 'agents'),
