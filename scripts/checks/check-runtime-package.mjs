@@ -32,6 +32,8 @@ try {
   }
   tar(['--no-xattrs','-xzf',archive,'-C',stage]);
   const root=join(stage,'package'),files=walk(root),manifest=JSON.parse(readFileSync(join(root,'package.json')));
+  const takenOverLife='src/world/life';
+  const packagedLife=`dist/${takenOverLife}`;
   const sourceManifest=JSON.parse(readFileSync(join(checkout,'package.json')));
   assert.deepEqual(manifest.exports, sourceManifest.exports, 'Packaged exports differ from source');
   checkBundleExports(root, manifest);
@@ -56,6 +58,10 @@ try {
     }
   }
   let references=0,markdownReferences=0,buildFiles=0,firstPartyFiles=0,vendorFiles=0,sourceOnlyOrigins=0;
+  for(const name of readdirSync(join(checkout,takenOverLife))) {
+    if(name.endsWith('.js')||name.endsWith('.d.ts'))present(join(root,packagedLife,name));
+  }
+  present(join(root,packagedLife,'origin.json'));
   const requireTarget=(specifier,from)=>{
     // This local override is served at the Room URL by roomAsset(), alongside
     // native-room.js; browser imports resolve from that URL, not src/room/.
@@ -69,10 +75,14 @@ try {
       assert.equal(digest(file),digest(join(checkout,local)),'Stale packaged source/helper: '+local);firstPartyFiles++;
     }
     if(local.startsWith('dist/src/')) {
-      const original=local.replace(/^dist\//,'').replace(/(?:\.d)?\.js$|\.d\.ts$/,'.ts');
+      const original=local.replace(/^dist\//,'');
       const generatedUpstream=local.startsWith('dist/src/desktop/upstream/') ||
         /^dist\/src\/voice\/upstream\/host\/(voice\/[^/]+|routes\/(voice|result))\.js$/.test(local);
-      if(!generatedUpstream)assert.ok(existsSync(join(checkout,original)),'Build output has no current source: '+local);
+      if(local.startsWith(packagedLife+'/')) {
+        assert.equal(digest(file),digest(join(checkout,original)),'Changed taken-over Life artifact: '+local);
+      } else if(!generatedUpstream) {
+        assert.ok(existsSync(join(checkout,original.replace(/(?:\.d)?\.js$|\.d\.ts$/,'.ts'))),'Build output has no current source: '+local);
+      }
       assert.equal(digest(file),digest(join(checkout,local)),'Stale packaged build: '+local);buildFiles++;
     }
     // Declaration files remain available for consumers; this pass checks the
@@ -153,6 +163,9 @@ try {
     const result=next(specifier,peer?{...context,parentURL:pathToFileURL(join(checkout,'package.json')).href}:context);
     if(result.url.startsWith('file:')){const file=fileURLToPath(result.url);assert.ok(!['src','dist','vendor'].some(name=>file.startsWith(join(checkout,name)+'/')),'Development implementation import: '+file);}return result;
   }});
+  const {DEFAULT_ALARM_FILE, readAlarmMessages}=await import(pathToFileURL(join(root,packagedLife,'messages.js')));
+  assert.equal(DEFAULT_ALARM_FILE,join(root,'vendor/dsh-world/templates/alarm.md'));
+  assert.ok(readAlarmMessages().sections['闹钟响了'],'Packaged default alarm template has no alarm text');
   const {CompanionRoom}=await import(pathToFileURL(join(root,'dist/src/living/body/room.js')));
   const {PersistentLifePlan}=await import(pathToFileURL(join(root,'dist/src/living/plan/plan.js')));
   const {EconomyStore}=await import(pathToFileURL(join(root,'dist/src/living/economy/store.js')));

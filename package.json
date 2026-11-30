@@ -85,7 +85,7 @@
   "scripts": {
     "check:env": "node scripts/doctor.mjs --development",
     "check:types": "tsc --noEmit",
-    "build": "node scripts/build/clean-build.mjs && node scripts/build/build-desktop-animation.mjs && node scripts/build/build-animation-map.mjs && node scripts/build/build-pet-platform.mjs && tsc -p tsconfig.build.json",
+    "build": "node scripts/build/clean-build.mjs && node scripts/build/build-desktop-animation.mjs && node scripts/build/build-animation-map.mjs && node scripts/build/build-pet-platform.mjs && tsc -p tsconfig.build.json && node scripts/build/copy-taken-over.mjs",
     "test": "pnpm run build && node --test dist/tests/*/*.test.js tests/world/world-*.test.mjs",
     "test:native-workspace": "pnpm run build && node scripts/checks/check-native-workspace.mjs",
     "test:memory": "pnpm run build && .venv/bin/python tests/memory/memory_provider_test.py && node --test tests/memory/memory-process.test.mjs tests/memory/fact-attribution-contract.test.mjs",

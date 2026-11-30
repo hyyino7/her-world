@@ -699,6 +699,49 @@
     {
       "rule": "R8",
       "file": "src/console/client.js",
+      "line": 556,
+      "column": 26,
+      "scope": "factory/LifePage",
+      "target": "{\"file\":\"src/world/life/runtime.js\",\"scope\":\"createLifeRuntime/retryFailedPlanning/change\"}",
+      "expression": "{ active : \"进行中\" , paused : \"已暂停\" , waiting : \"等待中\" , completed : \"已完成\" , cancelled : \"已取消\" }",
+      "values": [
+        "active",
+        "cancelled",
+        "completed",
+        "paused",
+        "waiting"
+      ],
+      "shape": "labels",
+      "relation": "子集",
+      "other": {
+        "file": "src/world/life/runtime.js",
+        "scope": "createLifeRuntime/retryFailedPlanning/change",
+        "line": 813
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/world/life/runtime.js",
+      "line": 813,
+      "column": 76,
+      "scope": "createLifeRuntime/retryFailedPlanning/change",
+      "target": "{\"file\":\"src/console/client.js\",\"scope\":\"factory/LifePage\"}",
+      "expression": "[ \"active\" , \"waiting\" ]",
+      "values": [
+        "active",
+        "waiting"
+      ],
+      "shape": "array",
+      "relation": "子集",
+      "other": {
+        "file": "src/console/client.js",
+        "scope": "factory/LifePage",
+        "line": 556
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/console/client.js",
       "line": 558,
       "column": 39,
       "scope": "factory/LifePage",
@@ -2153,6 +2196,48 @@
         "file": "src/core/native/result.ts",
         "scope": "<module>",
         "line": 6
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/core/native/result.ts",
+      "line": 35,
+      "column": 6,
+      "scope": "nativeResult",
+      "target": "{\"file\":\"src/world/life/runtime.js\",\"scope\":\"createLifeRuntime/retryFailedPlanning/change\"}",
+      "expression": "[ \"error\" , \"blocked\" , \"max-tokens\" ]",
+      "values": [
+        "blocked",
+        "error",
+        "max-tokens"
+      ],
+      "shape": "array",
+      "relation": "重复",
+      "other": {
+        "file": "src/world/life/runtime.js",
+        "scope": "createLifeRuntime/retryFailedPlanning/change",
+        "line": 809
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/world/life/runtime.js",
+      "line": 809,
+      "column": 68,
+      "scope": "createLifeRuntime/retryFailedPlanning/change",
+      "target": "{\"file\":\"src/core/native/result.ts\",\"scope\":\"nativeResult\"}",
+      "expression": "[ \"error\" , \"blocked\" , \"max-tokens\" ]",
+      "values": [
+        "blocked",
+        "error",
+        "max-tokens"
+      ],
+      "shape": "array",
+      "relation": "重复",
+      "other": {
+        "file": "src/core/native/result.ts",
+        "scope": "nativeResult",
+        "line": 35
       }
     },
     {
@@ -5545,6 +5630,92 @@
     {
       "rule": "R8",
       "file": "src/living/plan/plan.ts",
+      "line": 10,
+      "column": 26,
+      "scope": "<module>",
+      "target": "{\"file\":\"src/world/life/runtime.js\",\"scope\":\"createLifeRuntime/retryFailedPlanning/change\"}",
+      "expression": "\"active\" | \"paused\" | \"waiting\" | \"completed\" | \"cancelled\"",
+      "values": [
+        "active",
+        "cancelled",
+        "completed",
+        "paused",
+        "waiting"
+      ],
+      "shape": "union",
+      "relation": "子集",
+      "other": {
+        "file": "src/world/life/runtime.js",
+        "scope": "createLifeRuntime/retryFailedPlanning/change",
+        "line": 813
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/world/life/runtime.js",
+      "line": 813,
+      "column": 76,
+      "scope": "createLifeRuntime/retryFailedPlanning/change",
+      "target": "{\"file\":\"src/living/plan/plan.ts\",\"scope\":\"<module>\"}",
+      "expression": "[ \"active\" , \"waiting\" ]",
+      "values": [
+        "active",
+        "waiting"
+      ],
+      "shape": "array",
+      "relation": "子集",
+      "other": {
+        "file": "src/living/plan/plan.ts",
+        "scope": "<module>",
+        "line": 10
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/living/plan/plan.ts",
+      "line": 180,
+      "column": 13,
+      "scope": "PersistentLifePlan/decode",
+      "target": "{\"file\":\"src/world/life/runtime.js\",\"scope\":\"createLifeRuntime/retryFailedPlanning/change\"}",
+      "expression": "[ \"active\" , \"paused\" , \"waiting\" , \"completed\" , \"cancelled\" ]",
+      "values": [
+        "active",
+        "cancelled",
+        "completed",
+        "paused",
+        "waiting"
+      ],
+      "shape": "array",
+      "relation": "子集",
+      "other": {
+        "file": "src/world/life/runtime.js",
+        "scope": "createLifeRuntime/retryFailedPlanning/change",
+        "line": 813
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/world/life/runtime.js",
+      "line": 813,
+      "column": 76,
+      "scope": "createLifeRuntime/retryFailedPlanning/change",
+      "target": "{\"file\":\"src/living/plan/plan.ts\",\"scope\":\"PersistentLifePlan/decode\"}",
+      "expression": "[ \"active\" , \"waiting\" ]",
+      "values": [
+        "active",
+        "waiting"
+      ],
+      "shape": "array",
+      "relation": "子集",
+      "other": {
+        "file": "src/living/plan/plan.ts",
+        "scope": "PersistentLifePlan/decode",
+        "line": 180
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/living/plan/plan.ts",
       "line": 336,
       "column": 49,
       "scope": "PersistentLifePlan/control",
@@ -5750,6 +5921,136 @@
         "file": "src/living/plan/plugin.ts",
         "scope": "CompanionLife/controlPlan",
         "line": 722
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/living/plan/review-completion.ts",
+      "line": 9,
+      "column": 143,
+      "scope": "reviewDiaryStatus",
+      "target": "{\"file\":\"src/world/life/runtime.d.ts\",\"scope\":\"<callback>\"}",
+      "expression": "\"written\" | \"existing\" | \"missing\"",
+      "values": [
+        "existing",
+        "missing",
+        "written"
+      ],
+      "shape": "union",
+      "relation": "重复",
+      "other": {
+        "file": "src/world/life/runtime.d.ts",
+        "scope": "<callback>",
+        "line": 30
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/world/life/runtime.d.ts",
+      "line": 30,
+      "column": 83,
+      "scope": "<callback>",
+      "target": "{\"file\":\"src/living/plan/review-completion.ts\",\"scope\":\"reviewDiaryStatus\"}",
+      "expression": "\"written\" | \"existing\" | \"missing\"",
+      "values": [
+        "existing",
+        "missing",
+        "written"
+      ],
+      "shape": "union",
+      "relation": "重复",
+      "other": {
+        "file": "src/living/plan/review-completion.ts",
+        "scope": "reviewDiaryStatus",
+        "line": 9
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/presentation/images.ts",
+      "line": 6,
+      "column": 48,
+      "scope": "<module>",
+      "target": "{\"file\":\"src/world/life/photos.js\",\"scope\":\"validate\"}",
+      "expression": "\"image/png\" | \"image/jpeg\" | \"image/webp\" | \"image/gif\"",
+      "values": [
+        "image/gif",
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+      ],
+      "shape": "union",
+      "relation": "重复",
+      "other": {
+        "file": "src/world/life/photos.js",
+        "scope": "validate",
+        "line": 9
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/world/life/photos.js",
+      "line": 9,
+      "column": 13,
+      "scope": "validate",
+      "target": "{\"file\":\"src/presentation/images.ts\",\"scope\":\"<module>\"}",
+      "expression": "[ \"image/png\" , \"image/jpeg\" , \"image/webp\" , \"image/gif\" ]",
+      "values": [
+        "image/gif",
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+      ],
+      "shape": "array",
+      "relation": "重复",
+      "other": {
+        "file": "src/presentation/images.ts",
+        "scope": "<module>",
+        "line": 6
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/presentation/images.ts",
+      "line": 43,
+      "column": 20,
+      "scope": "PortableImages/validateImage",
+      "target": "{\"file\":\"src/world/life/photos.js\",\"scope\":\"validate\"}",
+      "expression": "[ \"image/png\" , \"image/jpeg\" , \"image/webp\" , \"image/gif\" ]",
+      "values": [
+        "image/gif",
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+      ],
+      "shape": "array",
+      "relation": "重复",
+      "other": {
+        "file": "src/world/life/photos.js",
+        "scope": "validate",
+        "line": 9
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/world/life/photos.js",
+      "line": 9,
+      "column": 13,
+      "scope": "validate",
+      "target": "{\"file\":\"src/presentation/images.ts\",\"scope\":\"PortableImages/validateImage\"}",
+      "expression": "[ \"image/png\" , \"image/jpeg\" , \"image/webp\" , \"image/gif\" ]",
+      "values": [
+        "image/gif",
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+      ],
+      "shape": "array",
+      "relation": "重复",
+      "other": {
+        "file": "src/presentation/images.ts",
+        "scope": "PortableImages/validateImage",
+        "line": 43
       }
     },
     {
@@ -6232,6 +6533,46 @@
         "file": "src/room/window-main.cjs",
         "scope": "<module>",
         "line": 10
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/world/life/alarm.d.ts",
+      "line": 22,
+      "column": 44,
+      "scope": "greetingText",
+      "target": "{\"file\":\"src/world/life/types.d.ts\",\"scope\":\"<module>\"}",
+      "expression": "\"arrival\" | \"return\"",
+      "values": [
+        "arrival",
+        "return"
+      ],
+      "shape": "union",
+      "relation": "重复",
+      "other": {
+        "file": "src/world/life/types.d.ts",
+        "scope": "<module>",
+        "line": 18
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/world/life/types.d.ts",
+      "line": 18,
+      "column": 11,
+      "scope": "<module>",
+      "target": "{\"file\":\"src/world/life/alarm.d.ts\",\"scope\":\"greetingText\"}",
+      "expression": "\"arrival\" | \"return\"",
+      "values": [
+        "arrival",
+        "return"
+      ],
+      "shape": "union",
+      "relation": "重复",
+      "other": {
+        "file": "src/world/life/alarm.d.ts",
+        "scope": "greetingText",
+        "line": 22
       }
     },
     {
@@ -8791,6 +9132,194 @@
           "till",
           "visit",
           "water"
+        ]
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/world/life/types.d.ts",
+      "line": 27,
+      "column": 36,
+      "scope": "<module>",
+      "target": "{\"file\":\"src/contracts/behavior.ts\",\"scope\":\"<module>\"}",
+      "expression": "\"body\" | \"economy\"",
+      "values": [
+        "body",
+        "economy"
+      ],
+      "shape": "union",
+      "relation": "子集",
+      "other": {
+        "file": "src/contracts/behavior.ts",
+        "scope": "<module>",
+        "line": 56,
+        "column": 27,
+        "shape": "object table",
+        "table": "PLAN_KINDS",
+        "keyUse": "keyof",
+        "values": [
+          "body",
+          "economy",
+          "garden",
+          "hold",
+          "move",
+          "read",
+          "room"
+        ]
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/contracts/behavior.ts",
+      "line": 56,
+      "column": 27,
+      "scope": "<module>",
+      "target": "{\"file\":\"src/world/life/types.d.ts\",\"scope\":\"<module>\"}",
+      "expression": "{ hold : { target : false , executable : false } , room : { target : true , executable : false } , move : { target : true , executable : true } , garden : { target : false , executable : true } , body : { target : false , executable : true } , economy : { target : false , executable : true } , read : { target : false , executable : true } , }",
+      "values": [
+        "body",
+        "economy",
+        "garden",
+        "hold",
+        "move",
+        "read",
+        "room"
+      ],
+      "shape": "object table",
+      "table": "PLAN_KINDS",
+      "keyUse": "keyof",
+      "relation": "子集",
+      "other": {
+        "file": "src/world/life/types.d.ts",
+        "scope": "<module>",
+        "line": 27,
+        "column": 36,
+        "shape": "union",
+        "values": [
+          "body",
+          "economy"
+        ]
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/world/life/types.d.ts",
+      "line": 27,
+      "column": 36,
+      "scope": "<module>",
+      "target": "{\"file\":\"src/contracts/interaction.ts\",\"scope\":\"<module>\"}",
+      "expression": "\"body\" | \"economy\"",
+      "values": [
+        "body",
+        "economy"
+      ],
+      "shape": "union",
+      "relation": "重复",
+      "other": {
+        "file": "src/contracts/interaction.ts",
+        "scope": "<module>",
+        "line": 3,
+        "column": 29,
+        "shape": "object table",
+        "table": "FACT_DOMAINS",
+        "keyUse": "keyof",
+        "values": [
+          "body",
+          "economy"
+        ]
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/contracts/interaction.ts",
+      "line": 3,
+      "column": 29,
+      "scope": "<module>",
+      "target": "{\"file\":\"src/world/life/types.d.ts\",\"scope\":\"<module>\"}",
+      "expression": "{ body : { ... BODY_ACTIONS , visit : true , go : true , place : true , sick : true , heal : true } , economy : { purchase : true , sale : true , \"money-grant\" : true , \"item-gift\" : true , \"reading-import\" : true } , }",
+      "values": [
+        "body",
+        "economy"
+      ],
+      "shape": "object table",
+      "table": "FACT_DOMAINS",
+      "keyUse": "keyof",
+      "relation": "重复",
+      "other": {
+        "file": "src/world/life/types.d.ts",
+        "scope": "<module>",
+        "line": 27,
+        "column": 36,
+        "shape": "union",
+        "values": [
+          "body",
+          "economy"
+        ]
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/world/life/types.d.ts",
+      "line": 27,
+      "column": 36,
+      "scope": "<module>",
+      "target": "{\"file\":\"src/living/plan/plan-tools.ts\",\"scope\":\"<module>\"}",
+      "expression": "\"body\" | \"economy\"",
+      "values": [
+        "body",
+        "economy"
+      ],
+      "shape": "union",
+      "relation": "子集",
+      "other": {
+        "file": "src/living/plan/plan-tools.ts",
+        "scope": "<module>",
+        "line": 70,
+        "column": 26,
+        "shape": "object table",
+        "table": "planStepBranches",
+        "keyUse": "Object.entries",
+        "values": [
+          "body",
+          "economy",
+          "garden",
+          "hold",
+          "move",
+          "read",
+          "room"
+        ]
+      }
+    },
+    {
+      "rule": "R8",
+      "file": "src/living/plan/plan-tools.ts",
+      "line": 70,
+      "column": 26,
+      "scope": "<module>",
+      "target": "{\"file\":\"src/world/life/types.d.ts\",\"scope\":\"<module>\"}",
+      "expression": "{ hold : { kind : { type : \"string\" , required : true , description : \"Continue an activity at the current position without a new body/garden operation.\" } , ... timedActivityFields , } , room : { kind : { type : \"string\" , required : true , description : \"Stay at the target position until duration/until, or explicit control when last. For arrival-only travel use move.\" } , room : { type : \"string\" , required : true , description : \"Exact existing room identifier from room_state; do not invent a location.\" } , spot : { type : \"string\" , required : true , description : \"Exact spot identifier belonging to the selected room in room_state.\" } , ... timedActivityFields , } , move : { kind : { type : \"string\" , required : true , description : \"Travel to room/spot and finish on actual arrival, including when already there. No durationMinutes/until.\" } , room : { type : \"string\" , required : true , description : \"Exact existing room identifier from room_state.\" } , spot : { type : \"string\" , required : true , description : \"Exact existing spot in the selected room.\" } , } , body : { kind : { type : \"string\" , required : true } , action : { type : \"string\" , enum : PLAN_BODY_ACTIONS , required : true , description : \"Existing bodily action. feed and water are free basic food/drinking water; paid catalog foods require kind=economy and type=consume. No durationMinutes/until; completion follows the actual body result.\" } , } , garden : { kind : { type : \"string\" , required : true } , garden : gardenOperation , } , economy : { kind : { type : \"string\" , required : true } , economy : { type : \"object\" , required : true , properties : { type : { type : \"string\" , enum : PLAN_ECONOMY_OPERATION_NAMES , required : true } , itemId : { type : \"string\" , required : true , description : \"Stable item id returned by the economy catalog. Actual holdings, configured prices and quantities are validated by the program.\" } , quantity : { type : \"integer\" , required : true , description : \"Positive whole-item count. consume requires exactly one food item; a stable operation receipt prevents duplicate effects or payment.\" } , } , additionalProperties : false } , } , read : { kind : { type : \"string\" , required : true } , reading : { type : \"object\" , required : true , properties : { itemId : { type : \"string\" , required : true , description : \"Owned reading item id from the economy library.\" } , segment : { type : \"integer\" , required : true , description : \"Nonnegative actual segment number from the reading catalog. The step waits for the model to read returned text and explicitly confirm that segment; an animation cannot finish it.\" } , } , additionalProperties : false } , } , }",
+      "values": [
+        "body",
+        "economy",
+        "garden",
+        "hold",
+        "move",
+        "read",
+        "room"
+      ],
+      "shape": "object table",
+      "table": "planStepBranches",
+      "keyUse": "Object.entries",
+      "relation": "子集",
+      "other": {
+        "file": "src/world/life/types.d.ts",
+        "scope": "<module>",
+        "line": 27,
+        "column": 36,
+        "shape": "union",
+        "values": [
+          "body",
+          "economy"
         ]
       }
     },
