@@ -14,7 +14,7 @@ const fake = args.length === 1 && args[0] === '--fake';
 const fixturePointer = join(tmpdir(), `her-world-c9-${userInfo().uid}-${digest(resolve('.')).slice(7, 23)}.json`);
 const days = [...new Set(samples.map(sample => sample.day))];
 const identity = {companionId: 'c9-fixture', ownerActorId: 'c9-owner', scopeId: 'c9-owner', bankId: 'c9-bank'};
-const sourceId = sample => `native-input:${digest(['c9-attribution', sample.id])}`;
+const sourceId = sample => `${sample.speaker === '我' ? 'result:native' : 'native-input'}:${digest(['c9-attribution', sample.id])}`;
 
 function workspace() {
   if (!fake) {
@@ -48,13 +48,15 @@ function seedCore({root, session, bankId}) {
       for (const [index, sample] of samples.entries()) {
         const id = sourceId(sample);
         const recordedAt = new Date(localDayStart(sample.day, timeZone).ms + (12 * 60 + index % 8) * 60_000).toISOString();
-        const row = {sourceId: id, origin: 'owner_statement', actorId: settings.ownerActorId, occasion: '当面',
-          locator: `dsh:${session}:${sample.id}`, rootSourceIds: [], text: sample.text, recordedAt};
+        const self = sample.speaker === '我';
+        const row = {sourceId: id, origin: self ? 'model_interpretation' : 'owner_statement',
+          actorId: self ? settings.companionId : settings.ownerActorId, occasion: '当面',
+          locator: `dsh:${session}:${sample.id}`, rootSourceIds: self ? [rows.at(-1).sourceId] : [], text: sample.text, recordedAt};
         const previous = store.get('source', id);
         if (previous) assert.deepEqual(previous, row, '已存在的合成原话不同，请核对评测工作区。');
         else {
           store.put('source', id, row);
-          store.put('memory-source-work', id, {sourceId: id, workspaceId: storageId, sourceKind: 'user_statement',
+          store.put('memory-source-work', id, {sourceId: id, workspaceId: storageId, sourceKind: self ? 'agent_inference' : 'user_statement',
             attribution: {channel: 'dsh', sessionId: session}, state: 'queued', observationId: null});
         }
         rows.push(row);
@@ -72,7 +74,9 @@ async function fakeReview(root, {rows, scope}) {
     for (const [index, sample] of samples.entries()) {
       const row = rows[index];
       const source = {source_id: row.sourceId, revision: '1', content: row.text, actor_id: row.actorId,
-        occasion: row.occasion, occurred_at: row.recordedAt, conversation_context: true};
+        source_kind: sample.speaker === '我' ? 'agent_inference' : 'user_statement',
+        roots: row.rootSourceIds.map(id => ({id, revision: '1'})), occasion: row.occasion,
+        occurred_at: row.recordedAt, conversation_context: true};
       await memory.call('observe', source, scope.bankId);
       // The scripted model supplies these choices. Exercise unknown, incorrect and omitted answers too.
       if (index === 37) continue;

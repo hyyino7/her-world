@@ -82,6 +82,7 @@ export async function roundtrip(options) {
   await runProfile(options);
   const blocked = result.checks.find(row => row.item === 'run' && (row.reason.startsWith('ENV_') || !result.candidateCompanionPresets));
   for (const scenario of scenarioIds) {
+    if (scenario === 'extract-distill' && options.baseline.input !== 'v0.11.0') continue;
     if (!blocked && !prepare && result.candidateCompanionPresets?.length === 2) {
       const detail = {id:result.id, checks:[]};
       await runProfile({...options, result:detail}, scenario);

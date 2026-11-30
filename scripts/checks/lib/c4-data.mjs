@@ -5,7 +5,7 @@ import {backupPlan} from '../../lib/offline-backup.mjs';
 import {until} from '../../measure/lib/confinement.mjs';
 import {read} from './c4-packages.mjs';
 import {samples, seedWriting, verifyFiles} from './c4-fixture.mjs';
-import {talk} from './c4-sessions.mjs';
+import {rawLog, talk} from './c4-sessions.mjs';
 
 const lifeFile = p => join(p.root, '.chatpet/data/life/life.json');
 export const diskHome = p => read(lifeFile(p)).homeSessionId;
@@ -73,4 +73,59 @@ export async function resumeWrite(p, id) {
       return diskHome(p) === id && (after.ino !== before.ino || after.mtimeNs !== before.mtimeNs);
     }, 'resumed-life-disk-mirror');
   } finally { await life.control(ws, false); }
+}
+
+export async function extractDistillRoundtrip(phase, p, state) {
+  const {resolveCompanionHome} = await p.fromPackage('core/companion-foundation.js');
+  const home = await resolveCompanionHome(p.ctx, p.host);
+  assert.ok(home, 'EXTRACT_DISTILL_HOME_UNAVAILABLE');
+  const memory = p.host.native.memory;
+  await memory.prepare(home.id);
+  const bank = memory.connection;
+  const raw = 'SYNTHETIC_C4_EXTRACT：纸灯放左边，木盒放右边。';
+  const rawSecond = '木盒放右边。';
+  const readMemory = id => bank.call('read', {memory_id:id});
+  if (phase === 'baseline') {
+    await talk(p,'extract_distill_baseline',home);
+    assert.ok(p.host.native.toolTable.get('read_review_dialogue'), 'EXTRACT_DISTILL_OLD_REVIEW_UNAVAILABLE');
+    return {home:home.id};
+  }
+  if (phase === 'candidate') {
+    await talk(p,'extract_distill_candidate',home,raw);
+    const store = p.host.workspace.runtime.store;
+    const source = store.get('native-session-sources',home.id).map(id => store.get('source',id)).find(row=>row?.text===raw);
+    assert.equal(source?.occasion,'当面');
+    const references = [{id:source.sourceId,revision:'1'}];
+    const first = await bank.call('propose',{operation_id:'c4-extract-first',kind:'fact',content:'我记下纸灯放左边。',
+      sources:references,evidence_quotes:['纸灯放左边']});
+    const second = await bank.call('propose',{operation_id:'c4-extract-second',kind:'fact',content:'我记下木盒放右边。',
+      sources:references,evidence_quotes:[rawSecond]});
+    assert.equal((await readMemory(first.id)).evidence_quotes[0].speaker,'主人');
+    assert.equal((await readMemory(second.id)).evidence_quotes[0].text,rawSecond);
+    state.extractDistill = {first:first.id,second:second.id,source:references[0],home:home.id};
+    return {typed:2,originals:1};
+  }
+  const {first,second,source,home:originalHome} = state.extractDistill;
+  if (phase === 'downgrade') {
+    const oldSource = p.host.workspace.runtime.store.get('source',source.id);
+    assert.equal(oldSource.occasion,'当面');
+    const dialogue = await memory.dialogueForDay(p.workspace.id,p.sessionIds(),{query:raw,timeZone:'UTC'});
+    assert.ok(dialogue.items.some(row=>row.text===raw && row.role==='user'));
+    const originals = await Promise.all([readMemory(first),readMemory(second)]);
+    assert.ok(originals.every(row=>row.memory.type==='semantic' && row.conversation.length===1));
+    const {records} = await bank.call('recall',{query:'纸灯 木盒',include_recent:true,limit:40});
+    assert.ok([first,second].every(id=>records.some(row=>row.memory.id===id)));
+    assert.ok(p.host.native.toolTable.get('read_review_dialogue'));
+    const corrected = await bank.call('correct',{memory_id:first,expected_version:originals[0].memory.version,
+      content:'我在旧版纠正了纸灯的位置。',sources:[source],evidence_quotes:['纸灯放左边']});
+    assert.equal(corrected.id,first);
+    assert.equal((await bank.call('withdraw',{memory_id:first,expected_version:corrected.version})).withdrawal_state,'settled');
+    await talk(p,'extract_distill_downgrade',home);
+  }
+  for (const id of [first,second]) await assert.rejects(readMemory(id),{status:409});
+  assert.equal(await bank.validate({sources:[source],memories:[]}), 'ineligible');
+  const {events} = await rawLog(p,originalHome);
+  assert.ok(events.some(event => event.type==='user/message' && event.data.content.some(part => part.text===raw)));
+  if (phase === 'reupgrade') await talk(p,'extract_distill_reupgrade',home);
+  return {withdrawn:1,legacyCollateral:1,originalLogRetained:true};
 }
