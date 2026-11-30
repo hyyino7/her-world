@@ -175,11 +175,19 @@
 
 ## 执行结果
 
-- 开工核对触发设计 3 的停止条件，批次 1–4 均未开始，无实现提交。起点为 `5280006`。
-- 上游 `plan_next`、`cancel_alarm` 的调用会话保存在工具闭包中（`vendor/dsh-world/lib/life/runtime.js:998-1009`）。入队只传 `work: () => T`（同文件 `:361-404`、`runtime.d.ts:43`），Her World 的接点只能核对绑定并调用 `work()`（`src/living/plan/plugin.ts:349-355`）。自动重试也共用此队列（`vendor/dsh-world/lib/life/runtime.js:830-834`）。
-- 现有工具 `guard` 可以看到调用会话，但只返回拒绝原因或放行（`src/core/native/agent.ts:212-224`）。它没有把会话传入写队列的接点，也不能代替排队后、写入前的检查。续做前需要在方案中确认如何将调用会话传到提交点。
-- `pnpm run check:arch -- --report` 通过，R8 基线新增 0、消失 0。`git diff --exit-code v0.11.0..HEAD -- src/core/storage.ts src/core/storage-migration.ts src/core/workspace.ts` 无输出，退出码为 0。
-- 无新增或改断言的行为清单条目。无清单外机械改动，无临时文案。构建、各批快测、`test:native-life`、行为清单均未运行，因为开工核对已触发停止条件。往返和主人实测仍留到阶段 2 合成候选验收。
+- 已按 4b58e70 调整。上游 `plan_next`、`cancel_alarm` 通过 `ctx.tools.guard` 在入口检查。若主人恰好在入口放行后、队列执行前生效，该次上游写入仍可能执行，已记入架构 10.8。
+- 第 1 批 `bf58ece`。Core 事务发号、保存轮次凭证、登记新 kind。`pnpm run build`、`node --test dist/tests/core/*.test.js`（94 项）、`node --test tests/arch/storage-locations.test.mjs`（8 项）、`pnpm run check:arch` 均通过。
+- 第 2 批 `247b421`。Emotion 按准入顺序保护心情，显式修改发号，旧回复照常记入近期经历。改断言先复现覆盖。`pnpm run build`、`node --test dist/tests/emotion/*.test.js`（3 项）、`pnpm run check:arch` 在修复后通过。
+- 第 3 批 `8a816d1`。Body、Life 在动作提交时发号，生活写入口复核，读计划刷新凭证，Core 按同会话实际轮次保留凭证。`pnpm run build`、`node --test dist/tests/life/*.test.js tests/life/*.test.mjs dist/tests/core/attention.test.js`（158 项）、`pnpm run check:arch` 均通过。
+- 第 4 批 `bc3d41b`。新增 SEQ-1 至 SEQ-9，更新架构的拥有者、守卫和 C10，更新产品的当前状态及往返口径。定向 `node --test tests/behavior-list/attention-sequence.test.mjs` 通过 9 项。`pnpm run build && pnpm run test:behavior-list` 首轮通过 208 条、两条夹具缺接口，补齐后索引 11 项和行为清单 210 条全通过。架构检查仍为新增 0、消失 0。
+- SEQ-4 的 `decision` 记下经拍板改变的断言。`tests/emotion/emotion-state.test.ts` 由后完成的回复留下心情改为后准入的轮次留下心情，并核对晚到旧轮的经历。
+- 计划控制守卫沿用仓库里的工具名 `life_activity_control`，对应方案所写的 `life_plan_control`。定稿文案已由 SEQ-5、SEQ-6、SEQ-7 核对。
+- 清单外机械改动一。`tests/regressions/audit-r6-memory-scope.test.mjs` 的合成宿主补 `homeScope`，用夹具自己的绑定版本返回代次，M2A-26 原断言通过。
+- 清单外机械改动二。`tests/room/room-garden-tool.test.mjs` 的合成宿主补 `markOwnerEffect` 接口，3-ROOM-GARDEN-01 原断言通过。同样的接线补在范围内的 `tests/life/` 的 body、clock-intent、desktop-integration 和 domain-integration 夹具。
+- 往返代码证据。`git diff --exit-code v0.11.0..HEAD -- src/core/storage.ts src/core/storage-migration.ts src/core/workspace.ts` 无输出，退出码 0。0.11.0 按 kind 精确查询，忽略新记录。
+- `pnpm run test:native-life` 构建通过，隔离夹具退出 1，原因是仅登记 `standard`，报 `agent-preset/not-found`、缺 `chatpet-companion-life`。与 main 已知失败形态一致，夹具及预设入口与 main 的 diff 为空。
+- 本单位按上述口径免做实际换包往返。阶段 2 合成候选再跑 C4 和主人真实流程，发行全量门禁留到发行工作流。
+- 临时文案无。
 
 ## 审查结论
 
