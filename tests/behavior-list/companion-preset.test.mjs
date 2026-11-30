@@ -117,6 +117,25 @@ test('C1 未提交的生活会话不能使用 home 权限，空白 home 切走�
   assert.equal(fresh.session.header.agentPreset,'chatpet-companion-life');
 });
 
+test('C1 手动新建生活会话仍被拒绝并给出正确提示',async t=>{
+  const f=await fixture(t,{policy:true,life:false,economy:false});
+  const home=await f.home();
+  const api=f.service('sessionController');
+  const agentPreset='chatpet-companion-life';
+  const manual=await api.create({workspaceId:'world',sessionId:'manual-life',agentPreset});
+  await assert.rejects(f.begin(manual.sessionId),{
+    message:'「生活」只有一个，由她的家、Life、QQ 和微信共用，不能手动新开。日常聊天请新开「当面」，或者去 Room、桌宠找我。',
+  });
+
+  const outside=await f.registry.create(f.root);
+  const external=await api.create({workspaceId:outside.id,sessionId:'outside-life',agentPreset});
+  await assert.rejects(f.begin(external.sessionId),{message:'这是伙伴预设，请在伙伴工作区使用，或切回标准预设'});
+
+  const turn=await f.begin(home.id);
+  assert.match(JSON.stringify(turn.prompt.sections),/你是Fixture，主人的伙伴。请用中文、以第一人称思考和写记忆/);
+  await f.end(turn);
+});
+
 test('C1 旧生活记录无法读取时保留原 home，记录恢复后在安全点换家',async t=>{
   const {symlinkSync,unlinkSync,writeFileSync}=await import('node:fs');
   const {join}=await import('node:path');
