@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
+import { buildRoute, HOME_LAYOUT } from '../../vendor/feiyu-room-template/home-state.js';
 import { contains, geometry, length, samePoint } from './geometry.mjs';
 import { checkRestart, checkWake } from './route-clock.mjs';
 
@@ -19,21 +20,33 @@ function withProbes(layout) {
   } };
 }
 
-function checkedPath({ nav, layout, map }, origin, target) {
-  const result = nav.path(origin, target);
+function checkedPath({ nav, layout, map }, origin, target, result = nav.path(origin, target)) {
   assert.ok(result.segments?.length, `${origin.atPoint ?? origin.pos} → ${target}: ${result.unreachable ?? 'empty path'}`);
+  assert.ok(result.segments.some(({ kind }) => kind === 'approach'), '路径含接近段');
   let cursor = origin.pos;
-  const occupied = map.furniture.find(({ rect }) => contains(origin.pos, rect));
   const targetPoint = layout.points[target];
   const all = [cursor];
   for (const [index, { kind, points }] of result.segments.entries()) {
     assert.ok(points.length >= 2 && samePoint(points[0], cursor), '连续分段');
     assert.ok(['approach', 'entry'].includes(kind));
-    const owner = kind === 'entry' && (index === 0 ? occupied?.id
-      : index === result.segments.length - 1 ? targetPoint.owner : null);
-    if (kind === 'entry') assert.ok(owner, '进出段有且只有一个所属家具');
+    let owner;
+    if (kind === 'entry') {
+      assert.equal(points.length, 2, '进出段直接连接两个端点');
+      if (index === 0) {
+        const occupied = map.furniture.filter(({ rect }) => contains(origin.pos, rect));
+        assert.equal(occupied.length, 1, '脱困起点只在一件家具的占地内');
+        assert.ok(map.walkable(points[1]), '脱困终点可走');
+        owner = occupied[0].id;
+      } else {
+        assert.equal(index, result.segments.length - 1, '进入段位于末尾');
+        assert.ok(targetPoint.owner, '进入段有所属家具');
+        assert.ok(map.walkable(points[0]) && targetPoint.approach.some(pos => samePoint(pos, points[0])),
+          '进入段从声明的可走接近点出发');
+        owner = targetPoint.owner;
+      }
+    }
     for (let i = 1; i < points.length; i++) {
-      assert.ok(map.clear(points[i - 1], points[i], owner || undefined),
+      assert.ok(map.clear(points[i - 1], points[i], owner),
         `${kind} 段碰撞：${points[i - 1]} → ${points[i]}`);
       if (!samePoint(all.at(-1), points[i])) all.push(points[i]);
     }
@@ -41,6 +54,32 @@ function checkedPath({ nav, layout, map }, origin, target) {
   }
   assert.ok(samePoint(cursor, targetPoint.use), '抵达实际使用位');
   return { points: all, segments: result.segments };
+}
+
+// 先检查两轴上的投影，再用线段所在直线分离矩形，独立于导航的碰撞实现。
+function avoidsRectangle(points, [x0, z0, x1, z1], name) {
+  const corners = [[x0, z0], [x0, z1], [x1, z0], [x1, z1]];
+  for (const [i, [bx, bz]] of points.slice(1).entries()) {
+    const [ax, az] = points[i];
+    const separateX = Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1;
+    const separateZ = Math.max(az, bz) < z0 || Math.min(az, bz) > z1;
+    if (separateX || separateZ) continue;
+    const sides = corners.map(([x, z]) => (bx - ax) * (z - az) - (bz - az) * (x - ax));
+    assert.ok(sides.every(side => side < 0) || sides.every(side => side > 0), `路线穿过${name}`);
+  }
+}
+
+function checkReachability(context, origin, targets) {
+  const unreachable = targets.filter(target => {
+    const result = context.nav.path(origin, target);
+    if (result.unreachable !== undefined) {
+      assert.deepEqual(result, { unreachable: 'no-route' }, target);
+      return true;
+    }
+    checkedPath(context, origin, target, result);
+    return false;
+  });
+  if (unreachable.length) return { unreachable, reason: `no-route: ${unreachable.join(', ')}` };
 }
 
 function crossDoor(layout, points, id) {
@@ -80,13 +119,19 @@ const checkDirections = (target, directions, owner) => ({ layout, ...context }) 
     const outward = checkedPath({ layout, ...context }, at(layout, target), id);
     assert.equal(inward.segments.at(-1).kind, owner ? 'entry' : 'approach', id);
     assert.equal(outward.segments[0].kind, owner ? 'entry' : 'approach', id);
+    if (id === 'tv-south') {
+      // world.js:1149-1153 的桌面矩形加上 0.18 m 留边。
+      avoidsRectangle(inward.points, [5.54, 3.37, 7.06, 4.33], '茶几');
+    }
   }
 };
 
-function editDoor(create, { layout, nav }) {
+function editDoor(create, context) {
+  const { layout } = context;
   const from = at(layout, 'foyer.door');
-  const required = ['her_room.bed', 'her_room.bedside', 'living.shelf'];
-  assert.ok(required.every(id => nav.path(from, id).segments), '编辑前均可达');
+  const blocked = [bed, 'her_room.bedside'];
+  const shelf = 'living.shelf';
+  for (const target of [...blocked, shelf]) checkedPath(context, from, target);
   const { fixed, opening: [x0, x1] } = layout.doors.find(({ id }) => id === 'bedroom');
   const edited = {
     ...layout, furniture: [...layout.furniture, { id: 'door-blocker', rect: [x0, fixed - 0.2, x1, fixed + 0.2] }],
@@ -95,8 +140,10 @@ function editDoor(create, { layout, nav }) {
   const candidate = create(edited);
   const rebuildMs = performance.now() - rebuildStart;
   try {
+    const map = geometry(edited);
     const validationStart = performance.now();
-    const blocked = required.filter(id => candidate.path(from, id).unreachable);
+    for (const target of blocked) assert.deepEqual(candidate.path(from, target), { unreachable: 'no-route' }, target);
+    checkedPath({ layout: edited, nav: candidate, map }, from, shelf);
     const validationMs = performance.now() - validationStart;
     return { rebuildMs, validationMs, blocked };
   } finally {
@@ -123,6 +170,23 @@ export function runScenarios(create, fixture) {
       crossDoor(layout, route.points, 'bedroom');
       crossDoor(layout, route.points, 'balcony');
     }],
+    ['玄关到阳台躺椅并绕开花盆', context => {
+      const { points } = checkedPath(context, at(layout, 'foyer.door'), 'balcony.chair');
+      crossDoor(layout, points, 'balcony');
+      // world.js:1565,1631 的门边花盆按盆底外接矩形加上 0.18 m 留边。
+      avoidsRectangle(points, [5.26, 7.61, 5.94, 8.29], '门边花盆');
+    }],
+    ['玄关到卫生间洗手台、马桶和淋浴', context => {
+      const origin = at(layout, 'foyer.door');
+      const spots = ['sink', 'toilet', 'shower'];
+      for (const spot of spots) {
+        const legacy = buildRoute(origin.pos, HOME_LAYOUT.spots.foyer.door, { room: 'bathroom', spot }, 0);
+        assert.ok(legacy, `旧路线可达 ${spot}`);
+        assert.deepEqual(legacy.points.at(-1), layout.points[`bathroom.${spot}`].use);
+        crossDoor(layout, legacy.points, 'bathroom');
+      }
+      return checkReachability(context, origin, spots.map(spot => `bathroom.${spot}`));
+    }],
     ['玄关、小径和菜园门双向连通', context => {
       for (const [from, to] of [['laundry.washer', 'garden.plot7'], ['garden.plot7', 'laundry.washer']]) {
         const route = checkedPath(context, at(layout, from), to);
@@ -136,6 +200,10 @@ export function runScenarios(create, fixture) {
     ['足够角色通过的窄门', () => withNavigator(create, narrow(.56), context => {
       checkedPath(context, at(context.layout, 'from'), 'to');
     })],
+    ...[42, 43, 44, 45, 46, 47, 48].map(cm => [`临界门宽 0.${cm} m`, () => {
+      return withNavigator(create, narrow(cm / 100), context =>
+        checkReachability(context, at(context.layout, 'from'), ['to']));
+    }]),
     ['斜角和拉直后的连续碰撞', () => withNavigator(create, corner, context => {
       const origin = at(context.layout, 'from');
       const end = context.layout.points.to.use;
@@ -151,13 +219,15 @@ export function runScenarios(create, fixture) {
     ['堵门编辑被拒并记录两段耗时', context => {
       Object.assign(edit, editDoor(create, context));
       assert.deepEqual(edit.blocked, ['her_room.bed', 'her_room.bedside']);
-      checkedPath(context, at(layout, 'foyer.door'), 'her_room.bed');
+      checkedPath(context, at(layout, 'foyer.door'), bed);
     }],
-    ['已在使用位与同坐标的自由落点有别', ({ nav, ...context }) => {
+    ['只有同点位同坐标且正在使用才返回空路径', ({ nav, ...context }) => {
       const origin = at(layout, sofa);
       assert.deepEqual(nav.path(origin, sofa), { segments: [] });
       const sameCoordinates = checkedPath({ ...context, nav }, { ...origin, using: false }, sofa);
       assert.deepEqual(sameCoordinates.segments.map(({ kind }) => kind), ['entry', 'approach', 'entry']);
+      const differentCoordinates = { ...origin, pos: [6.5, 5.2] };
+      checkedPath({ ...context, nav }, differentCoordinates, sofa);
     }],
     ['未知点和地图外起点明确不可达', ({ nav }) => {
       assert.deepEqual(nav.path(at(layout, sofa), 'missing'), { unreachable: 'unknown-point' });
@@ -174,8 +244,8 @@ export function runScenarios(create, fixture) {
   return withNavigator(create, layout, context => ({
     scenarios: cases.map(([name, run]) => {
       try {
-        run(context);
-        return { name, ok: true };
+        const outcome = run(context);
+        return { name, ok: !outcome, ...outcome };
       } catch (error) {
         return { name, ok: false, reason: error.message };
       }
