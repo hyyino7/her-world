@@ -1,0 +1,9 @@
+{
+  "name": "her-world-room-navigation-recast",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "dependencies": {
+    "recast-navigation": "0.44.0"
+  }
+}
