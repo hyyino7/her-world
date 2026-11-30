@@ -153,6 +153,24 @@
       "families": []
     },
     {
+      "id": "SEQ-17",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "新请求直接去菜园撤掉延后，纯重放保持生效号",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-18",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "新请求直接去菜园打断原计划，纯重放保持生效号",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
       "id": "B01",
       "categories": [
         "计划续行"

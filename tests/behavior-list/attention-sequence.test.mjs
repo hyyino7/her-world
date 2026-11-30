@@ -313,6 +313,45 @@ test('聊天摸摸与库存投喂后按同一操作号种地且只结算一次',
   assert.equal(ledger.filter(row=>row.kind==='use-consume').length,1);
 });
 
+for (const planned of [false,true]) {
+  test(planned ? '新请求直接去菜园打断原计划，纯重放保持生效号'
+    : '新请求直接去菜园撤掉延后，纯重放保持生效号',async t=>{
+    const f = await fixture(t,{policy:true,economy:false});
+    await f.enable();
+    let operationId;
+    if (planned) {
+      await ownerPlan(f,[{id:'rest',kind:'hold',activity:'等候'}],face);
+      await until(async()=> (await f.life.readPlan(world)).plan?.execution?.status==='running','原活动已接纳');
+      operationId = (await f.life.readPlan(world)).plan.operationId;
+    } else {
+      await f.body.act(world,'sleep','garden-defer-sleep');
+    }
+    const life = await beginLife(f);
+    await planRead(f,life);
+    const before = lastEffect(f);
+    const deferred = await f.body.garden(world,'control',{type:'careNow',decision:'defer',requestId:'later'});
+    assert.equal(deferred.accepted,true);
+    const job = deferred.garden.care.queue.find(row=>row.requestId==='later');
+    assert.ok(job?.deferUntilIdle);
+    if (planned) assert.equal(job.deferOperationId,operationId);
+    assert.equal(lastEffect(f),before);
+    const force = {type:'careNow',decision:'force',requestId:'go-now'};
+    const started = await f.body.garden(world,'control',force);
+    assert.equal(started.accepted,true);
+    assert.equal(started.reused,true);
+    const resumed = [started.garden.care.task,...started.garden.care.queue].find(row=>row?.id===job.id);
+    assert.ok(resumed);
+    assert.equal(resumed.deferUntilIdle,undefined);
+    if (planned) assert.equal((await f.body.inspectPlanned(world,operationId)).status,'interrupted');
+    const effect = lastEffect(f);
+    assert.ok(effect>before);
+    assert.equal(f.host.native.attention.stale(getToken(f,life)),true);
+    assert.equal((await f.body.garden(world,'control',force)).accepted,true);
+    assert.equal(lastEffect(f),effect);
+    await f.end(life);
+  });
+}
+
 test('顺序号写入失败时保留对话并让无凭证的生活写入继续',async t=>{
   const f = await fixture(t,{policy:true,room:true,console:true,economy:false});
   f.workspace.status = async () => 'ok';
