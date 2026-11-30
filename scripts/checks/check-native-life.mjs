@@ -8,7 +8,7 @@ import {join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {mountFixtureServices} from '../lib/native-fixture-mount.mjs';
-import {mountInstalledStandard} from './lib/native-standard-preset.mjs';
+import {mountCompanionPresets, mountInstalledStandard, registerInstalledCompanionModules} from './lib/native-standard-preset.mjs';
 import {call, say} from './lib/native-conversation-scenarios.mjs';
 import {checkLifeHistory} from '../lib/check-life-history.mjs';
 import {checkLifeReview} from '../lib/check-life-review.mjs';
@@ -20,8 +20,12 @@ if (!process.versions.electron) {
   process.exit(child.status ?? 1);
 }
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'chatpet-native-life-')));
+process.env.DSH_HOME = join(root, 'dsh');
+process.env.DSH_AGENTS_HOME = join(root, 'agents');
+process.env.DSH_TELEMETRY_DISABLED = '1';
 const require = createRequire(join(app, 'Resources/app.asar/dsh/package.json'));
 const load = name => import(require.resolve('@deepseek-ai/' + name));
+registerInstalledCompanionModules(require);
 const {Context} = await load('cordis');
 const {LlmAdapter} = await load('dsh-llm');
 const ctx = new Context();
@@ -47,6 +51,8 @@ class Fixture extends LlmAdapter {
 }
 let lifeComponent;
 try {
+  const boot = await load('dsh-app-boot');
+  boot.initProfile(boot.resolveProfileDir('desktop'), ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']);
   const mount = await mountFixtureServices(ctx, load, root);
   await mountInstalledStandard(ctx, require);
   for(const name of ['dsh-typert-registry','dsh-api-remote-access','dsh-api-gateway','dsh-session-query']) await mount(name);
@@ -59,6 +65,7 @@ try {
     companionId:'fish', scopeId:'fixture', ownerActorId:'owner', displayName:'大肥鱼', character:'生活测试',
     memory:{dataDir:join(root,'.chatpet/data/memory'), python:resolve('.venv/bin/python')}});
   await ctx.plugin(await import('../../dist/src/memory/plugin.js'));
+  await mountCompanionPresets(ctx);
   const host = ctx.petCore, request = id => host.operator.request('life-check-' + id);
   const workspace = await ctx.workspaceRegistry.create(root, 'Disposable Life');
   const prefs = unwrap(await host.services.preferences.read(request('read'), {}));

@@ -191,7 +191,7 @@ Her World 是跑在 DSH 里的伙伴插件，同一个伙伴的身份、记忆�
 | --- | --- |
 | 6. 新装桌宠外观编辑器未加载 | 0.1.8 在新设备曾出现 `EDITOR_NOT_LOADED`。0.6.0 正式包在主人隔离环境经更新按钮激活后，外观编辑器可打开（主人验收）。全新设备的新装路径未复测，再出现时记录入口和加载结果。 |
 | <a id="known-issue-12"></a>12. 关闭多只桌宠时换绑 | **保持主人接受的边界**。已交给上游的那一只可能在原工作区保存显示状态；后续宠物和新工作区受绑定校验保护（`src/desktop/platform/plugin.ts` 的 `hide()`、`tests/desktop/pet-platform.test.mjs:163–193`）。 |
-| 两条原生检查在 main 上失败 | 删渠道验收时发现，`ec14ee5` 上已经失败，跟删渠道无关：`pnpm run test:native-services` 在标准预设的冷自主轮之后读不到 `native-session-sources`（`scripts/checks/check-native-services.mjs` 冷自主轮的来源记录断言）；`pnpm run test:native-life` 的隔离夹具只登记了 `standard`，首次创建生活 home 报 `agent-preset/not-found`。待单独修复。 |
+| 原生服务检查在 main 上失败 | 删渠道验收时发现，`ec14ee5` 上已经失败，跟删渠道无关：`pnpm run test:native-services` 在标准预设的冷自主轮之后读不到 `native-session-sources`（`scripts/checks/check-native-services.mjs` 冷自主轮的来源记录断言）。待单独修复。 |
 | 伙伴文件的写入范围 | 「当面」「生活」保留宿主的文件读写。主人档案 `USER.md` 和角色卡 `SOUL.md` 目前也在原生工具的可写范围内。 |
 | 伙伴压缩第二批的遗留改进 | 验收时记下、不挡合并的六条，按[撤回边界](decisions.md#companion-compaction-withdrawal)仍成立：①换模型压缩在 `agent/request` 里晚于检查点检查，摘要生成期间另一会话完成的撤回，会让新检查点进入本次普通请求，窗口是一次摘要调用的耗时（`src/core/native/agent.ts:196`）；②摘要路径等完来源校验后不复核绑定，换绑时会多发一次注定被拒的摘要请求（`src/core/companion-compaction.ts:191-192`）；③请求前检查没有接取消信号，已取消的轮次会等满超时后按查不清撤下检查点（`src/core/companion-sources.ts:265`）；④工具省略说明直接拼会话里记录的工具名（`src/core/companion-sources.ts:178,212`）；⑤`memory-batch.lastSummary.reason` 的新值 `checkpoint_sources_unproven` 未进词表核对；⑥旧检查点回溯每次请求重扫全日志，最终回复判定和 `src/core/upstream/messages.ts` 的 `finalReply` 重复。 |
 

@@ -1,4 +1,5 @@
 import {companionRecordPaths} from '../../dist/src/core/record-paths.js';
+import {companionPresets} from '../../dist/src/core/companion-presets.js';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {existsSync, readFileSync} from 'node:fs';
@@ -18,8 +19,8 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
   const {lifeDirectory,directory}=companionRecordPaths(root);
   const scope = () => ({id: workspaceId, directory, sessionIds: workspace.sessionIds, isHome: id => life.isHome(id), timeZone: life.timeZone});
   const textOf = options => options.messages.flatMap(m => m.content.filter(b => b.type==='text').map(b => b.text)).join('\n');
-  async function talk(input, existing) {
-    const sessionId = existing ?? (await ctx.sessionController.create({workspaceId, agentPreset: 'standard'})).sessionId;
+  async function talk(input, {sessionId: existing, agentPreset = companionPresets.face.id} = {}) {
+    const sessionId = existing ?? (await ctx.sessionController.create({workspaceId, agentPreset})).sessionId;
     const {agent} = await ctx.sessionController.resolveAgent(sessionId);
     const id = randomUUID();
     agent.followup({id, role:'user', source:{kind:'user'}, content:[{type:'text', text:input}]});
@@ -36,7 +37,7 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
   await talk(shop);
   setProgram(async function*() { yield* say('Fixture response.'); });
   host.native.setMemoryEnabledForNewSessions(false);
-  await talk(privateText);
+  await talk(privateText, {agentPreset: 'standard'});
   host.native.setMemoryEnabledForNewSessions(true);
   const settings=await life.snapshot(workspaceId);
   if(!settings.preferences.review)await life.settings(workspaceId,settings.preferences,{...settings.preferences,review:'23:00'});
@@ -107,7 +108,7 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
       yield* say('The missing diary was backfilled; its original contents remain.');
     }
   });
-  await talk('Please backfill the missing diary for '+priorDay+'.',homeId);
+  await talk('Please backfill the missing diary for '+priorDay+'.', {sessionId: homeId});
   assert.equal(backfillStep,3);
   assert.match(readFileSync(backfillFile,'utf8'),/I noticed the red lighthouse yesterday/);
   assert.ok(!store.read().pendingReviews?.some(item=>item.day===priorDay),'Owner backfill acknowledges its original pending date');
@@ -116,7 +117,7 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
     yield* say('I have my notebook.');
   });
   const other = await talk('Which hobby is part of your self-description?');
-  await talk('Continue our conversation.', other);
+  await talk('Continue our conversation.', {sessionId: other});
   assert.equal(ctx.agents.get(other).session.surface.nodes.filter(seq=>{const e=ctx.agents.get(other).session.eventAt(seq);return e.type==='user/message' && e.data.source.kind==='chatpet-recall';}).length, 1, 'Warm continuation reuses the original recall block');
   const rows = await host.native.memory.connection.call('recall', {query:'lighthouse', limit:16});
   const fact = rows.records.find(r=>r.memory.content===shop && !r.memory.metadata?.pet_context);
@@ -128,20 +129,23 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
     .find(id => host.workspace.runtime.store.get('source',id)?.text===revision);
   const corrected = await host.native.memory.connection.call('correct', {memory_id:fact.memory.id, expected_version:fact.memory.version,
     content: revision, sources:[{id:inputId,revision:'1'}], evidence_quotes:[revision]});
+  const detail = await host.native.memory.connection.call('read', {memory_id:fact.memory.id});
+  assert.equal(detail.memory.content, revision);
+  assert.deepEqual(detail.evidence_quotes.map(quote => quote.text), [revision]);
   const revised = await host.native.memory.dialogueForDay(workspaceId, workspace.sessionIds, {day,timeZone:life.timeZone});
-  assert.ok(!revised.items.some(row=>row.text===shop) && revised.items.some(row=>row.text===revision), 'Correction replaces readable evidence');
+  assert.ok(revised.items.some(row=>row.text===shop) && revised.items.some(row=>row.text===revision), '纠正记忆保留两句独立原话');
   assert.equal((await readCompanionWriting(host,scope(),'self.md'))?.trim(),self);
   assert.equal((await readCompanionWriting(host,scope(),'diary/'+day+'.md'))?.trim(),'Today I noticed the lighthouse.');
   assert.equal((await readCompanionWriting(host,scope(),'self.history/'+day+'.md'))?.trim(),self);
   await host.native.memory.connection.call('withdraw', {memory_id:fact.memory.id, expected_version:corrected.version});
   const withdrawn = await host.native.memory.dialogueForDay(workspaceId,workspace.sessionIds,{day,timeZone:life.timeZone});
-  assert.ok(withdrawn.items.some(row=>row.text===revision), '撤回单条记忆后独立原话仍能读取');
+  assert.ok(withdrawn.items.some(row=>row.text===shop) && withdrawn.items.some(row=>row.text===revision), '撤回单条记忆后两句独立原话仍能读取');
   await assert.rejects(host.native.memory.connection.call('read', {memory_id:fact.memory.id}), {status:409});
   setProgram(async function*(options) {
     assert.ok(textOf(options).includes(self), 'Bank withdrawal preserves independent original self-description');
     yield* say('I can continue.');
   });
-  await talk('Hello again.', other);
+  await talk('Hello again.', {sessionId: other});
   await talk('Hello from a fresh chat.');
   assert.equal(existsSync(join(directory,'conversations',day+'.jsonl')),false);
   await life.control(workspaceId, false);

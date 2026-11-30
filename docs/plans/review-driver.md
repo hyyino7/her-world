@@ -197,6 +197,7 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
 - `pnpm pack --pack-destination .cache/review-driver-pack.0IDVFc` 和 `pnpm run check:package .cache/review-driver-pack.0IDVFc/her-world-0.13.0-rc.1.tgz` 通过。
 - 旧 Life 导入只余 C4 旧包分支和来源注释。第一段核对未见 `lifeStore.read()` 对象跨副本传递，持久格式沿用代码证据，C4 未做实机往返。
 - `pnpm run test:native-life` 本次跳过，main 的 `agent-preset/not-found` 夹具缺口仍使原生 home 创建和闹钟接线待验。L3、真实模型和主人验收未做。架构措辞及 `worldSwitch.js` 与副本 `alarm.js` 的一致性按原分工留待 Claude。临时产品文案无。
+- 合并前单独修复原生夹具：Life 和 Room 共用「当面」「生活」预设的挂载、解析和宿主模块加载；Life 初始化临时宿主配置，回顾场景改用「当面」采集原话，并核对纠正和撤回保留独立原话。`pnpm run test:native-life` 通过（含闹钟、原生历史和回顾）；`node scripts/checks/check-native-room.mjs` 通过，`pnpm run test:native-room` 的拍照需独立 Electron 窗口进程，待验。`node --test tests/behavior-list/attention-sequence.test.mjs` 21 项通过。
 
 ## 审查结论
 
