@@ -86,7 +86,24 @@ function copyBoundary(input) {
     return { path: bounded, exists: !!(type === 'directory'
       ? lstatSync(bounded, { throwIfNoEntry: false }) : regular(bounded)) };
   }
-  return { at };
+
+  function reportOutsideCopy(input) {
+    requireInventory(!input.includes('\0'), 'usage');
+    const path = resolve(input);
+    requireInventory(!inside(root, path) && !inside(supplied, path), 'binding-changed');
+    const copyStat = lstatSync(root, { bigint: true });
+    let cursor = parse(path).root;
+    for (const part of relative(cursor, dirname(path)).split(sep).filter(Boolean)) {
+      cursor = join(cursor, part);
+      const stat = lstatSync(cursor, { throwIfNoEntry: false, bigint: true });
+      if (!stat) break;
+      requireInventory(stat.isDirectory(), 'symlink-or-hardlink');
+      // Directory identity also catches alternate spellings on case-insensitive volumes.
+      requireInventory(stat.dev !== copyStat.dev || stat.ino !== copyStat.ino, 'binding-changed');
+    }
+    return path;
+  }
+  return { at, pathInCopy, reportOutsideCopy };
 }
 
 function assertOffline(boundary, directory, kind) {
@@ -126,7 +143,8 @@ function requireTables(db, ...names) {
 }
 
 function discoverBinding(boundary, installation) {
-  const { config, profileDir, actualPaths } = readInstallation(boundary.at(installation).path);
+  const { config, profileDir, actualPaths, binding: receiptBinding, storageRepo, initialization } =
+    readInstallation(boundary.at(installation).path);
   const core = boundary.at(config.dataDir, 'directory');
   const profile = boundary.at(profileDir, 'directory');
   const memory = config.memory ? boundary.at(config.memory.dataDir, 'directory').path : null;
@@ -138,6 +156,9 @@ function discoverBinding(boundary, installation) {
       : boundary.at(actualPaths.memoryDataDir, 'directory').path;
     requireInventory(actualCore === core.path && actualMemory === memory, 'binding-changed');
   }
+  const profileLock = join(profile.path, '.her-world-setup.lock');
+  const assertProfileIdle = () => requireInventory(!boundary.at(profileLock, 'directory').exists, 'writer-running');
+  assertProfileIdle();
   assertOffline(boundary, core.path, 'core');
   const source = databaseAt(boundary, join(core.path, 'core.sqlite'));
   const saved = checked('binding-changed', () => fromDatabase(source.path, db => {
@@ -155,6 +176,15 @@ function discoverBinding(boundary, installation) {
   const bound = boundary.at(saved.binding?.target?.path, 'directory');
   requireInventory(repo.exists && repo.path === bound.path && saved.binding.phase === 'ready'
     && saved.binding.target.id === saved.selected.id, 'binding-changed');
+  const storageId = core.path !== repo.path && inside(repo.path, core.path)
+    ? saved.storageId ?? saved.selected.id : saved.selected.id;
+  requireInventory(nonempty(storageId), 'binding-changed');
+
+  const savedWorkspace = receiptBinding?.workspace;
+  requireInventory(savedWorkspace == null || savedWorkspace.id === saved.selected.id
+    && boundary.pathInCopy(savedWorkspace.path) === repo.path, 'binding-changed');
+  requireInventory(storageRepo === undefined || boundary.pathInCopy(storageRepo) === repo.path, 'binding-changed');
+  requireInventory(initialization?.storageId === undefined || initialization.storageId === storageId, 'binding-changed');
 
   const registry = boundary.at(join(dirname(dirname(profile.path)), 'storages/workspace.json')).path;
   const registered = checked('binding-changed', () => json(registry)?.tables?.workspaces);
@@ -167,9 +197,6 @@ function discoverBinding(boundary, installation) {
   requireInventory(manifest?.companionId === config.companionId && manifest.schemaVersion === 3
     && Array.isArray(manifest.files) && !boundary.at(join(managed, '.initialization-pending.json')).exists, 'binding-changed');
 
-  const storageId = core.path !== repo.path && inside(repo.path, core.path)
-    ? saved.storageId ?? saved.selected.id : saved.selected.id;
-  requireInventory(nonempty(storageId), 'binding-changed');
   const economy = join(managed, 'data/economy');
   const migrationLock = boundary.at(join(managed, 'data/migration.lock')).path;
   const memoryDirs = new Set([memory, join(managed, 'data/memory')].filter(Boolean));
@@ -179,6 +206,7 @@ function discoverBinding(boundary, installation) {
     memoryDirs.add(dirname(dirname(join(managed, name))));
   }
   const assertNoWriters = () => {
+    assertProfileIdle();
     assertOffline(boundary, core.path, 'core');
     assertOffline(boundary, economy, 'economy');
     boundary.at(migrationLock);
@@ -199,12 +227,17 @@ function localRead(codes, code, read) {
   }
 }
 
-function rawJson(file, code, codes) {
+function rawJson(file, code, codes, validate = () => true) {
   return file.exists ? localRead(codes, code, () => {
     const raw = json(file.path);
-    if (!object(raw)) throw new Error();
+    if (!object(raw) || !validate(raw)) throw new Error();
     return raw;
   }) : null;
+}
+
+function hasBodyCreationTime(raw) {
+  const createdAt = Number(raw.createdAt);
+  return Number.isFinite(createdAt) && createdAt > 0;
 }
 
 function unknownLocations(references) {
@@ -270,18 +303,21 @@ function stepState(plan, step, body, bodyInvalid, codes) {
     return { state: 'unresolved', bodyReceipt };
   }
   if (wait && !row) return { state: 'awaiting-admission', bodyReceipt };
-  if (row && (!execution || execution.status !== row.status || execution.phase !== row.phase || execution.updatedAt !== row.updatedAt)
+  if (row && (!execution || execution.status !== row.status || !nonempty(execution.phase)
+    || execution.phase !== row.phase || !nonempty(execution.updatedAt) || execution.updatedAt !== row.updatedAt)
     || plan.status === 'waiting' && (!execution || execution.status === 'running'))
     return { state: 'awaiting-receipt', bodyReceipt };
-  if (!row) return { state: 'submission-unconfirmed', bodyReceipt };
+  if (!row) return { state: execution ? 'reconciliation-required' : 'submission-unconfirmed', bodyReceipt };
   return { state: 'acknowledged', bodyReceipt };
 }
 
 function planDetails(raw, identity, body, bodyInvalid, codes) {
   if (raw?.currentPlan == null) return { path: files.plan, currentPlan: 0 };
   const plan = raw.currentPlan;
-  if (object(plan) && nonempty(plan.companionId) && nonempty(plan.storageId))
-    requireInventory(plan.companionId === identity.companionId && plan.storageId === identity.storageId, 'binding-changed');
+  if (object(plan)) {
+    requireInventory(!Object.hasOwn(plan, 'companionId') || plan.companionId === identity.companionId, 'binding-changed');
+    requireInventory(!Object.hasOwn(plan, 'storageId') || plan.storageId === identity.storageId, 'binding-changed');
+  }
   if (!object(plan) || !nonempty(plan.companionId) || !nonempty(plan.storageId) || plan.version !== 1
     || !planStatuses.includes(plan.status) || !Array.isArray(plan.steps) || !plan.steps.every(object)
     || !Number.isSafeInteger(plan.cursor) || plan.cursor < 0 || plan.cursor > plan.steps.length) {
@@ -349,8 +385,7 @@ function gardenDetails(sources, repo, identity, body, adoption, migrations, code
   return { path: files.wallet, state: fields ? 'wallet' : 'unreadable', ...(fields ? { fields } : {}) };
 }
 
-async function inventory(copy, installation) {
-  const boundary = copyBoundary(copy);
+async function inventory(boundary, installation) {
   requireInventory(!installation.split(sep).includes('..'), 'binding-changed');
   const { repo, identity, assertNoWriters } = discoverBinding(boundary, resolve(installation));
   const behavior = boundary.at(join(repo, files.behavior));
@@ -369,8 +404,8 @@ async function inventory(copy, installation) {
     legacyGarden: boundary.at(join(repo, directory, 'garden.json')),
   };
   const codes = new Set();
-  const rawBehavior = rawJson(behavior, 'behavior-home-invalid', codes);
-  const rawLife = rawJson(life, 'life-home-invalid', codes);
+  const rawBehavior = rawJson(behavior, 'behavior-home-invalid', codes, hasBodyCreationTime);
+  const rawLife = rawJson(life, 'life-home-invalid', codes, hasBodyCreationTime);
   const rawBody = life.exists ? rawLife : rawBehavior;
   const rawPlan = rawJson(planFile, 'life-state-invalid', codes);
   const report = {
@@ -387,9 +422,12 @@ async function inventory(copy, installation) {
 async function main() {
   try {
     const options = argumentsFor(process.argv.slice(2));
-    const { report, codes } = await inventory(options.get('--copy'), options.get('--installation'));
-    if (options.has('--report')) {
-      try { writeFileSync(options.get('--report'), JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 }); }
+    const boundary = copyBoundary(options.get('--copy'));
+    const output = options.has('--report') ? boundary.reportOutsideCopy(options.get('--report')) : null;
+    const { report, codes } = await inventory(boundary, options.get('--installation'));
+    if (output !== null) {
+      const path = boundary.reportOutsideCopy(output);
+      try { writeFileSync(path, JSON.stringify(report, null, 2) + '\n', { flag: 'wx', mode: 0o600 }); }
       catch { codes.push('report-write-failed'); }
     }
     const ok = codes.length === 0;

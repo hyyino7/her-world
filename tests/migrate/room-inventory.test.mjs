@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync,
+  statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
@@ -45,9 +47,14 @@ function changeCore(f, kind, update) {
   } finally { db.close(); }
 }
 
-function run(f, name, installation = f.installation, copy = f.out) {
-  const out = join(f.out, 'reports', name + '.json');
-  mkdirSync(dirname(out), { recursive: true });
+async function fixture(t) {
+  const f = await offlineFixture(t, false);
+  const reports = realpathSync(mkdtempSync(join(tmpdir(), 'room-inventory-reports-')));
+  t.after(() => rmSync(reports, { recursive: true, force: true }));
+  return { ...f, reports };
+}
+
+function run(f, name, { installation = f.installation, copy = f.out, out = join(f.reports, name + '.json') } = {}) {
   const args = ['--copy', copy, '--installation', installation, '--report', out];
   const result = spawnSync(process.execPath, [command, ...args], { encoding: 'utf8' });
   assert.ifError(result.error);
@@ -69,7 +76,9 @@ function status(result, codes = []) {
   assert.deepEqual(JSON.parse(ok ? result.stdout : result.stderr), { ok, codes });
 }
 
-const bodyRow = { operationId, status: 'completed', phase: 'completed', kind: 'move', input: { operationId } };
+const updatedAt = '2026-01-01T00:00:00Z';
+const createdAt = Date.parse(updatedAt);
+const bodyRow = { operationId, status: 'completed', phase: 'completed', updatedAt, kind: 'move', input: { operationId } };
 const admissionWait = { version: 1, kind: 'owner-activity', operationId, requestId: content.profile,
   observedAt: '2026-01-01T00:00:00Z' };
 
@@ -87,6 +96,11 @@ test('拒绝越界的回执、回执数据路径、父目录链接和硬链接',
   const other = await offlineFixture(t);
   const cases = {
     'receipt-outside': (f, other) => other.installation,
+    'receipt-outside-invalid': f => {
+      const path = join(f.reports, 'invalid-installation.json');
+      writeFileSync(path, rawInvalidJSON);
+      return path;
+    },
     'receipt-link': (f, other) => {
       const link = join(f.out, 'linked-installation.json');
       symlinkSync(other.installation, link); return link;
@@ -122,22 +136,79 @@ test('拒绝越界的回执、回执数据路径、父目录链接和硬链接',
   };
   for (const [name, mutate] of Object.entries(cases)) {
     await t.test(name, async t => {
-      const f = await offlineFixture(t, false);
+      const f = await fixture(t);
       const installation = mutate(f, other) ?? f.installation;
-      const result = run(f, name, installation);
+      const result = run(f, name, { installation });
       status(result, [/link/.test(name) ? 'symlink-or-hardlink' : 'binding-changed']);
       assert.equal(result.report, null);
     });
   }
   await t.test('copy-root-parent-link', async t => {
-    const f = await offlineFixture(t, false);
+    const f = await fixture(t);
     const link = join(f.out, 'linked-copy-parent');
     symlinkSync(dirname(other.out), link);
     const copy = join(link, basename(other.out));
-    const result = run(f, 'copy-root-parent-link', join(copy, 'installation.json'), copy);
+    const result = run(f, 'copy-root-parent-link', { installation: join(copy, 'installation.json'), copy });
     status(result, ['symlink-or-hardlink']);
     assert.equal(result.report, null);
   });
+});
+
+test('报告拒绝副本内的新文件和副本外的链接父目录', async t => {
+  const f = await fixture(t);
+  const inside = join(f.data, 'life/home.json');
+  mkdirSync(dirname(inside), { recursive: true });
+  const external = join(f.reports, 'external');
+  const linked = join(f.reports, 'linked');
+  mkdirSync(join(external, 'nested'), { recursive: true });
+  symlinkSync(external, linked);
+
+  await t.test('inside-copy', () => {
+    const before = fileHashes(f.repo);
+    const inCopy = run(f, 'inside-copy', { out: inside });
+    status(inCopy, ['binding-changed']);
+    assert.equal(inCopy.report, null);
+    assert.deepEqual(fileHashes(f.repo), before);
+  });
+  await t.test('linked-parent', () => {
+    const throughLink = run(f, 'linked-parent', { out: join(linked, 'nested', 'report.json') });
+    status(throughLink, ['symlink-or-hardlink']);
+    assert.equal(throughLink.report, null);
+    assert.equal(statSync(join(external, 'nested', 'report.json'), { throwIfNoEntry: false }), undefined);
+  });
+});
+
+test('安装回执里的可选工作区和存储绑定逐项与 Core 核对', async t => {
+  const f = await fixture(t);
+  const other = await offlineFixture(t, false);
+  // Repo 内的 Core 可以保留与 DSH 工作区 ID 不同的存储身份。
+  f.storageId = 'SYNTHETIC_RELOCATED_STORAGE_817';
+  const db = new DatabaseSync(join(f.config.dataDir, 'core.sqlite'));
+  try { db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('workspace.storage-id', ?)").run(JSON.stringify(f.storageId)); }
+  finally { db.close(); }
+  const base = JSON.parse(readFileSync(f.installation, 'utf8'));
+  const evidence = { binding: { workspace: f.target }, storageRepo: f.repo, initialization: { storageId: f.storageId } };
+  write(f.installation, { ...base, ...evidence });
+  status(run(f, 'receipt-binding-matches'));
+  write(f.installation, { ...base, binding: { workspace: null } });
+  status(run(f, 'receipt-no-workspace-evidence'));
+
+  const cases = {
+    'workspace-id': { binding: { workspace: { ...f.target, id: content.self } } },
+    'workspace-path-outside': { binding: { workspace: { ...f.target, path: other.repo } } },
+    'workspace-path-in-copy': { binding: { workspace: { ...f.target, path: f.home } } },
+    'storage-repo-outside': { storageRepo: other.repo },
+    'storage-repo-in-copy': { storageRepo: f.home },
+    'initialization-storage-id': { initialization: { storageId: f.target.id } },
+  };
+  for (const [name, invalid] of Object.entries(cases)) {
+    await t.test(name, () => {
+      write(f.installation, { ...base, ...evidence, ...invalid });
+      const result = run(f, name);
+      status(result, ['binding-changed']);
+      assert.equal(result.report, null);
+    });
+  }
 });
 
 test('拒绝不一致的绑定和仍有写入者的副本', async t => {
@@ -152,10 +223,11 @@ test('拒绝不一致的绑定和仍有写入者的副本', async t => {
     'economy-writer': [f => writeFileSync(join(f.data, 'economy/economy.lock'), `${process.pid}:${content.self}`), 'writer-running'],
     'migration-writer': [f => writeFileSync(join(f.data, 'migration.lock'), `${process.pid}:${content.self}`), 'writer-running'],
     'memory-writer': [f => write(join(f.data, 'memory/runtime/service.json'), { pid: process.pid, secret: content.memory }), 'writer-running'],
+    'profile-writer': [f => mkdirSync(join(f.profile, '.her-world-setup.lock')), 'writer-running'],
   };
   for (const [name, [mutate, code]] of Object.entries(cases)) {
     await t.test(name, async t => {
-      const f = await offlineFixture(t, false);
+      const f = await fixture(t);
       mutate(f);
       const result = run(f, name);
       status(result, [code]);
@@ -164,13 +236,35 @@ test('拒绝不一致的绑定和仍有写入者的副本', async t => {
   }
 });
 
+test('计划身份逐项核对，任一存在字段不符就拒绝整次盘点', async t => {
+  const f = await fixture(t);
+  const file = join(f.data, 'life/life.json');
+  const cases = {
+    'wrong-companion-missing-storage': { companionId: content.self, storageId: undefined },
+    'wrong-storage-missing-companion': { companionId: undefined, storageId: content.self },
+  };
+  for (const [name, identity] of Object.entries(cases)) {
+    await t.test(name, () => {
+      write(file, plans(f, identity));
+      const result = run(f, name);
+      status(result, ['binding-changed']);
+      assert.equal(result.report, null);
+    });
+  }
+
+  write(file, plans(f, { storageId: undefined }));
+  const missing = run(f, 'missing-storage');
+  status(missing, ['plan-invalid']);
+  assert.equal(missing.report.plan.state, 'unresolved');
+});
+
 test('原样盘点两份 Body，计划只用现用检查点的同号回执', async t => {
-  const f = await offlineFixture(t, false);
+  const f = await fixture(t);
   const behavior = join(f.data, 'behavior/home.json');
   const life = join(f.data, 'life/home.json');
   const plan = join(f.data, 'life/life.json');
-  write(behavior, { asleep: true, plannedExecutions: { [operationId]: bodyRow } });
-  const rawLife = { v: rawVersion, activity: content.self, [unknownKey]: content.profile,
+  write(behavior, { createdAt: String(createdAt), asleep: true, plannedExecutions: { [operationId]: bodyRow } });
+  const rawLife = { createdAt, v: rawVersion, activity: content.self, [unknownKey]: content.profile,
     room: 'living', spot: 'sofa', lastEventAt: { [unknownKey]: 1 }, visitors: { counts: { [unknownKey]: 3 } },
     freeTarget: { pos: [0, 0], until: Date.now() },
     route: { points: [[0, 0], [1, 1]], target: { room: 'garden', spot: unknownSpot, plannedOperationId: operationId } } };
@@ -212,9 +306,31 @@ test('原样盘点两份 Body，计划只用现用检查点的同号回执', asy
   assert.deepEqual(unresolved.report.plan.currentStep, { state: 'awaiting-receipt', bodyReceipt: 'absent' });
 });
 
+test('只有完整一致的回执才确认，Body 丢失已确认的回执时提示核对', async t => {
+  const f = await fixture(t);
+  const life = join(f.data, 'life/home.json');
+  const plan = join(f.data, 'life/life.json');
+  const cases = {
+    'complete-receipts': [bodyRow, bodyRow, 'acknowledged', 'present'],
+    'missing-phase': [{ ...bodyRow, phase: undefined }, { ...bodyRow, phase: undefined }, 'awaiting-receipt', 'present'],
+    'missing-update': [{ ...bodyRow, updatedAt: undefined }, { ...bodyRow, updatedAt: undefined }, 'awaiting-receipt', 'present'],
+    'lost-body-receipt': [bodyRow, undefined, 'reconciliation-required', 'absent'],
+    'unconfirmed-submission': [undefined, undefined, 'submission-unconfirmed', 'absent'],
+  };
+  for (const [name, [execution, receipt, state, bodyReceipt]] of Object.entries(cases)) {
+    await t.test(name, () => {
+      write(plan, plans(f, { execution }));
+      write(life, { createdAt, plannedExecutions: { [operationId]: receipt } });
+      const result = run(f, name);
+      status(result);
+      assert.deepEqual(result.report.plan.currentStep, { state, bodyReceipt });
+    });
+  }
+});
+
 test('一个坏档只给原因码，其余文件和当前 Body 路径照盘', async t => {
-  const f = await offlineFixture(t, false);
-  write(join(f.data, 'behavior/home.json'), { activity: content.self, plannedExecutions: { [operationId]: bodyRow } });
+  const f = await fixture(t);
+  write(join(f.data, 'behavior/home.json'), { createdAt, activity: content.self, plannedExecutions: { [operationId]: bodyRow } });
   const current = join(f.data, 'life/home.json');
   mkdirSync(dirname(current), { recursive: true });
   writeFileSync(current, rawInvalidJSON);
@@ -231,7 +347,13 @@ test('一个坏档只给原因码，其余文件和当前 Body 路径照盘', as
   assert.equal(result.report.garden.state, 'authority-unresolved');
   assert.equal(result.report.garden.fields.queue, 1);
 
-  write(current, { activity: content.self });
+  write(current, {});
+  const empty = run(f, 'empty-body');
+  status(empty, ['life-home-invalid']);
+  assert.deepEqual(empty.report.plan.currentStep, { state: 'unresolved', bodyReceipt: 'unavailable' });
+  assert.equal(empty.report.garden.fields.queue, 1);
+
+  write(current, { createdAt, activity: content.self });
   writeFileSync(join(f.data, 'life/life.json'), rawInvalidJSON);
   const planDamage = run(f, 'plan-damage');
   status(planDamage, ['life-state-invalid']);
@@ -241,7 +363,7 @@ test('一个坏档只给原因码，其余文件和当前 Body 路径照盘', as
 });
 
 test('钱包读取含 WAL 的临时副本，并只报告固定字段和条数', async t => {
-  const f = await offlineFixture(t, false);
+  const f = await fixture(t);
   const host = createCore(f.config);
   const domains = openDomains(host);
   try { await domains.economy.snapshot(f.target.id); }
