@@ -31,7 +31,7 @@ export async function open(input, state, cleanup) {
   const installed = !['standard-control','cold-uninstall'].includes(input.phase);
   boot.initProfile(profile, []);
   if (input.phase === 'baseline') writeFileSync(join(profile,'cordis.patch.yml'), JSON.stringify([
-    {id:'00-Core', config}, {id:'60-Channels',config:{deviceDirectory:profile}},
+    {id:'00-Core', config},
   ]));
   const loaded = boot.loadProfileDirectory('c4', profile, anchor);
   assert.deepEqual(loaded.skippedBundles, []);
@@ -61,8 +61,9 @@ export async function open(input, state, cleanup) {
   for (const row of rows) ids.push(await ctx.loader.create(row));
   await ctx.loader.await();
   const host = ctx.get('petCore');
-  if (installed) for (const name of ['petCore','petLife','petDesktop','petRoom','petChannels','petMemory'])
+  if (installed) for (const name of ['petCore','petLife','petDesktop','petRoom','petMemory'])
     assert.ok(ctx.get(name), name);
+  if (installed) assert.equal(Boolean(ctx.get('petChannels')), input.legacyChannels, 'CHANNEL_SERVICE_ROSTER');
   const ok = result => { assert.ok(result.ok, result.error?.code); return result.value; };
   const request = label => host.operator.request('SYNTHETIC_C4_' + label);
   if (input.phase === 'standard-control' || input.scenario && input.phase === 'baseline') state.workspaceId = (await ctx.workspaceRegistry.create(root, 'SYNTHETIC_C4')).id;
@@ -78,6 +79,7 @@ export async function open(input, state, cleanup) {
   const sessionIds = () => [...ctx.workspaceRegistry.get(workspace.id).sessionIds];
   const presetRows = rows.filter(r => r.name === '@deepseek-ai/dsh-agent-preset');
   const presets = presetRows.map(r => r.config.id);
+  assert.equal(presets.includes('chatpet-channel-preset'), installed && input.legacyChannels, 'CHANNEL_PRESET_ROSTER');
   for (const id of presets) assert.ok(!(await ctx.agentPresets.resolve(id)).broken, id);
   async function unload() {
     for (const id of ids.toReversed()) {

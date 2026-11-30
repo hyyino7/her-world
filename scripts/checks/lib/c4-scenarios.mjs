@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import {talk} from './c4-sessions.mjs';
 import {alarm, delivered, diary} from './c4-scenario-life.mjs';
-import {qq} from './c4-scenario-qq.mjs';
 import {runMaterialRoundtrip} from './c4-compaction.mjs';
 
-const cases = {'alarm-not-due':alarm, 'delivered-unsettled':delivered, 'diary-before-completion':diary, 'qq-checkpoint':qq,
+const cases = {'alarm-not-due':alarm, 'delivered-unsettled':delivered, 'diary-before-completion':diary,
   'compaction-material':{run:runMaterialRoundtrip}};
 export const scenarioIds = Object.keys(cases);
 // Each case keeps one directory across all six cold installs. Roll back both

@@ -3,11 +3,12 @@ import {once} from 'node:events';
 import {dirname,join} from 'node:path';
 import {realpathSync} from 'node:fs';
 
-// 受限假跑使用系统沙箱限制文件访问，只放行本遍指定的三个回环端口。
+// 受限假跑使用系统沙箱限制文件访问，只放行本遍指定的回环端口。
 export function workerPolicy(repo, dir, app, {capture,memory,oneBot}) {
-  const ports = [capture,memory,oneBot];
-  if (new Set(ports).size!==3 || ports.some(port=>!Number.isSafeInteger(port) || port<1 || port>65535))
-    throw Error('本遍的三个回环端口必须已确定且互异');
+  const ports = [capture,memory];
+  if (oneBot !== undefined) ports.push(oneBot);
+  if (new Set(ports).size!==ports.length || ports.some(port=>!Number.isSafeInteger(port) || port<1 || port>65535))
+    throw Error('本遍的回环端口必须已确定且互异');
   const runtime = dirname(dirname(realpathSync(join(repo,'.venv/bin/python'))));
   const reads = [app, runtime, ...['scripts','dist','vendor','node_modules','.venv'].map(p=>join(repo,p)),
     '/System/Library','/System/Volumes/Preboot/Cryptexes/OS/usr','/usr','/bin','/sbin',
