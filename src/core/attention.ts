@@ -90,9 +90,9 @@ export class CompanionAttention {
   }
 
   finishTurn(sessionId: string, turn: number) {
-    const binding = this.refreshBinding();
     const session = this.sessions.get(sessionId);
     if (session?.active !== turn) return;
+    const binding = this.refreshBinding();
     delete session.active;
     if (!sameHomeBinding(binding,session.tokens.get(turn)?.binding)) session.tokens.delete(turn);
     if (!session.tokens.size) this.sessions.delete(sessionId);

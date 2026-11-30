@@ -79,10 +79,10 @@ export class CompanionAttention {
         return token;
     }
     finishTurn(sessionId, turn) {
-        const binding = this.refreshBinding();
         const session = this.sessions.get(sessionId);
         if (session?.active !== turn)
             return;
+        const binding = this.refreshBinding();
         delete session.active;
         if (!sameHomeBinding(binding, session.tokens.get(turn)?.binding))
             session.tokens.delete(turn);
