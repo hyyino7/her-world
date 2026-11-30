@@ -11,6 +11,7 @@ export function memoryDirectory(config: MemoryConfig, workspacePath: string, use
 export interface MemoryScope { companionId: string; scopeId: string; bankId: string }
 export interface SourceDependency { id: string; revision: string }
 export interface Dependencies { sources: SourceDependency[]; memories: SourceDependency[] }
+export interface ValidationItem extends Dependencies { key: string }
 export type Decision = 'eligible' | 'ineligible' | 'unknown';
 export interface RecalledMemory { memory: { id: string; version: number; content: string;
   type?: string; status?: string; epistemic?: string; metadata?: { epistemic?: string } }; dependencies: Dependencies;
@@ -82,6 +83,15 @@ export class MemoryConnection {
   async validate(dependencies: Dependencies, expectedBankId?: string): Promise<Decision> {
     try { return (await this.call<{ decision: Decision }>('validate', { ...dependencies }, expectedBankId)).decision; }
     catch { return 'unknown'; }
+  }
+  async validateEach(items: readonly ValidationItem[], expectedBankId?: string): Promise<Record<string, Decision>> {
+    if (!items.length) return {};
+    const response = await this.call<{ decisions: Record<string, Decision> }>('validate', { items }, expectedBankId)
+      .catch(() => undefined);
+    return Object.fromEntries(items.map(({ key }): [string, Decision] => {
+      const decision = response?.decisions?.[key];
+      return [key, decision === 'eligible' || decision === 'ineligible' ? decision : 'unknown'];
+    }));
   }
   async close(): Promise<void> {
     const next = this.transition.then(() => this.stop());

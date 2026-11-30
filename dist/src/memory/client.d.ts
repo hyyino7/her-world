@@ -18,6 +18,9 @@ export interface Dependencies {
     sources: SourceDependency[];
     memories: SourceDependency[];
 }
+export interface ValidationItem extends Dependencies {
+    key: string;
+}
 export type Decision = 'eligible' | 'ineligible' | 'unknown';
 export interface RecalledMemory {
     memory: {
@@ -53,6 +56,7 @@ export declare class MemoryConnection {
     private open;
     call<T>(operation: string, args: Record<string, unknown>, expectedBankId?: string): Promise<T>;
     validate(dependencies: Dependencies, expectedBankId?: string): Promise<Decision>;
+    validateEach(items: readonly ValidationItem[], expectedBankId?: string): Promise<Record<string, Decision>>;
     close(): Promise<void>;
     private stop;
 }

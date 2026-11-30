@@ -403,6 +403,22 @@ class ProviderConformance(unittest.TestCase):
         self.assertEqual(self.port.validate(self.scope, sources=sources)["decision"], "ineligible")
         self.assertEqual(self.port.validate(self.scope, sources=[{"id": "graph-17"}])["decision"], "unknown")
 
+    def test_validate_items_distinguishes_live_withdrawn_and_unknown_dependencies(self):
+        active, live = self.memory("summary-live", "Live conversation evidence")
+        withdrawn, _ = self.source("summary-revoked", "Withdrawn conversation evidence")
+        self.port.derivations.record_tombstone(root_source_id=withdrawn["id"], reason="forgotten")
+        items = [
+            {"key": "checkpoint-live", "sources": [live], "memories": [{"id": active["id"], "revision": "1"}]},
+            {"key": "checkpoint-revoked", "sources": [live, withdrawn], "memories": []},
+            {"key": "checkpoint-unknown", "sources": [{"id": live["id"], "revision": "2"}], "memories": []},
+        ]
+        self.assertEqual(self.port.validate(self.scope, items=items), {"decisions": {
+            "checkpoint-live": "eligible", "checkpoint-revoked": "ineligible", "checkpoint-unknown": "unknown",
+        }})
+        self.assertEqual(self.port.validate(self.scope, sources=[live, withdrawn]), {"decision": "ineligible"})
+        self.port.withdraw(self.scope, memory_id=active["id"], expected_version=1)
+        self.assertEqual(self.port.validate(self.scope, items=items)["decisions"]["checkpoint-live"], "ineligible")
+
     def test_small_recall_blocks_read_full_original_and_exclude_current_native_dialogue(self):
         original = "The owner is comparing amber and violet sketches. " * 60 + "Finish with the north-facing window."
         self.port.observe(self.scope, source_id="long-dialogue", content=original, revision="1", actor_id="owner",
@@ -444,6 +460,30 @@ class ProviderConformance(unittest.TestCase):
                 self.assertNotIn(old["id"], ids)
         detail = self.port.read(self.scope, memory_id=old["id"])
         self.assertEqual(detail["memory"]["content"], args["content"])
+
+    def test_summary_material_replays_after_reopen_and_rejects_payload_changes(self):
+        source, _ = self.source("material-dialogue", "We discussed the violet lighthouse.")
+        other, _ = self.source("material-other", "Independent conversation evidence.")
+        args = dict(session_id="material-session", content="Violet lighthouse summary", sources=[source],
+                    template="companion-1")
+        old = self.port.summary(self.scope, summary_seq=30, **args)
+        material = self.port.summary(self.scope, material_id="ready-checkpoint", **args)
+        self.assertNotEqual(old["id"], material["id"])
+        self.assertEqual(old["metadata"]["summary_seq"], 30)
+        self.assertNotIn("material_id", old["metadata"])
+        self.assertEqual(material["metadata"]["material_id"], "ready-checkpoint")
+        self.assertNotIn("summary_seq", material["metadata"])
+        self.ctx.db.close()
+        self.open()
+        self.assertEqual(self.port.summary(self.scope, material_id="ready-checkpoint", **args)["id"], material["id"])
+        for changes in ({"content": "Changed text"}, {"sources": [other]}):
+            with self.assertRaisesRegex(ConflictError, "replay payload changed"):
+                self.port.summary(self.scope, material_id="ready-checkpoint", **(args | changes))
+        with self.assertRaises(ValueError):
+            self.port.summary(self.scope, **args)
+        self.port.derivations.record_tombstone(root_source_id=source["id"], reason="forgotten")
+        with self.assertRaisesRegex(ConflictError, "sources unavailable"):
+            self.port.summary(self.scope, material_id="ready-checkpoint", **args)
 
     def test_original_context_builder_only_packs_admitted_scope_and_keeps_budget_honest(self):
         self.ctx.service.propose_memory(MemoryProposeIn(type="semantic", content="PRIVATE foreign-only secret"))
