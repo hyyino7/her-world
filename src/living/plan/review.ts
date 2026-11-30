@@ -8,8 +8,8 @@ import { check } from '../../core/storage.js';
 import { OWNER_LIFE_TOOL_SOURCES } from '../../core/native/conversation.js';
 import type { InFlight } from '../index.js';
 
-// Only the daily review section is adapted. World supplies the original alarm
-// text and fallback for every other section.
+// Her World supplies the daily review and closing reminder. World supplies
+// the other sections.
 export const REVIEW_ALARM_FILE = fileURLToPath(new URL('../../../../locale/life/review-alarm.md', import.meta.url));
 
 export function installLifeReview(ctx: Context, host: PetCoreHost, getScope: () => CompanionWritingScope | undefined, inFlight: InFlight) {

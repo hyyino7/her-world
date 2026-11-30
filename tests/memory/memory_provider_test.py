@@ -446,18 +446,40 @@ class ProviderConformance(unittest.TestCase):
         args = dict(session_id="life", content="Violet lighthouse summary", sources=[source])
         old = self.port.summary(self.scope, summary_seq=11, **args)
         new = self.port.summary(self.scope, summary_seq=22, template="companion-1", **args)
+        second = self.port.summary(self.scope, summary_seq=23, template="companion-1",
+                                   **(args | {"content": "Violet lighthouse current detail"}))
+        tagged = self.port.summary(self.scope, summary_seq=12, template="other-template",
+                                   **(args | {"content": "Violet lighthouse older detail"}))
+        withdrawn, _ = self.source("withdrawn-summary-source", "Violet lighthouse withdrawn detail.")
+        revoked = self.port.summary(self.scope, summary_seq=10, **(args | {
+            "content": "Violet lighthouse private detail", "sources": [withdrawn],
+        }))
+        self.port.derivations.record_tombstone(root_source_id=withdrawn["id"], reason="forgotten")
         self.assertNotIn("template", old["metadata"])
         self.assertEqual(new["metadata"]["template"], "companion-1")
         retry = self.port.summary(self.scope, summary_seq=11, template="companion-1", **args)
         self.assertEqual(retry["id"], old["id"])
         self.assertNotIn("template", retry["metadata"])
         for recent in (True, False):
-            for lookup in (self.port.recall, self.port.context):
-                options = {"max_chars": 6000} if lookup == self.port.context else {}
-                rows = lookup(self.scope, query="violet lighthouse", include_recent=recent, **options)["records"]
-                ids = {row["memory"]["id"] for row in rows}
-                self.assertIn(new["id"], ids)
-                self.assertNotIn(old["id"], ids)
+            options = {"query": "violet lighthouse", "include_recent": recent}
+            archive = self.port.recall(self.scope, **options)
+            self.assertCountEqual([row["memory"]["id"] for row in archive["records"]],
+                                  [new["id"], second["id"]])
+            context = self.port.context(self.scope, max_chars=6000, block_chars=128, **options)
+            ids = [row["memory"]["id"] for row in context["records"]]
+            self.assertCountEqual(ids[:2], [new["id"], second["id"]])
+            self.assertCountEqual(ids[2:], [old["id"], tagged["id"]])
+            self.assertNotIn(revoked["id"], ids)
+            self.assertNotIn(revoked["content"], context["text"])
+            note = "（旧格式记录，其中的「用户」「the user」「他」都指主人，我回想时按第一人称、称主人。）"
+            for summary in (old, tagged):
+                self.assertIn(note + summary["content"], context["text"])
+            self.assertNotIn(note + second["content"], context["text"])
+        excluded = self.port.context(self.scope, query="violet lighthouse", max_chars=6000,
+                                     exclude_sources=[source["id"]])
+        self.assertFalse(excluded["records"])
+        generic = self.port.context(self.scope, query="continue", max_chars=6000, include_recent=True)
+        self.assertIn(note + tagged["content"], generic["text"])
         detail = self.port.read(self.scope, memory_id=old["id"])
         self.assertEqual(detail["memory"]["content"], args["content"])
 

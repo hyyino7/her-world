@@ -23,8 +23,8 @@ export declare const DEFAULT_COMPANION_SETTINGS: Readonly<{
     memorySummaryTurns: 10;
     memorySummaryIdleMinutes: 10;
     memorySummaryMinimumMinutes: 5;
-    memoryRecallCount: 8;
-    memoryRecallBlockChars: 600;
+    memoryRecallCount: 20;
+    memoryRecallBlockChars: 2400;
     offlineBodyHours: 4;
     offlineNeedCeilingPercent: 70;
     offlineEnergyFloorPercent: 35;

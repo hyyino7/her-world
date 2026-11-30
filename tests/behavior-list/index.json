@@ -2124,6 +2124,15 @@
       "families": []
     },
     {
+      "id": "C1-PRESET-LIFE-MANUAL-NOTICE",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/companion-preset.test.mjs",
+      "name": "C1 手动新建生活会话仍被拒绝并给出正确提示",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
       "id": "C1-PRESET-7",
       "categories": [],
       "level": "L1",

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+from itertools import chain, repeat, zip_longest
 from typing import Any
 
 from cognitive_memory.core.service import ConflictError, NotFoundError
@@ -15,6 +16,14 @@ from cognitive_memory.domain.spatiotemporal import is_temporally_expired
 from cognitive_memory.retrieval.pipeline import run_retrieve
 from cognitive_memory.evidence.derivation import DerivationStore
 from cognitive_memory.governance.workspace import grant_workspace_read
+
+
+COMPANION_SUMMARY_TEMPLATE = "companion-1"
+LEGACY_SUMMARY_NOTE = "（旧格式记录，其中的「用户」「the user」「他」都指主人，我回想时按第一人称、称主人。）"
+
+
+def is_legacy_summary(metadata: dict) -> bool:
+    return metadata.get("pet_summary") is True and metadata.get("template") != COMPANION_SUMMARY_TEMPLATE
 
 
 class MemoryPort:
@@ -474,13 +483,14 @@ class MemoryPort:
                 for op in self.service.withdrawal_status()
                 if self.service.get_memory(op["memory_id"]).get("metadata", {}).get("pet_scope") == scope]
 
-    def recall(self, scope: dict, *, query: str, limit: int = 8, include_recent: bool = False, exclude_sources: list[str] | None = None, exclude_memories: list[str] | None = None) -> dict:
+    def recall(self, scope: dict, *, query: str, limit: int = 8, include_recent: bool = False, exclude_sources: list[str] | None = None, exclude_memories: list[str] | None = None, include_legacy_summaries: bool = False) -> dict:
         self.authorize(scope)
         records = []
         # Existing upstream search supplies ranking/tokenization; filter at this
         # single decision boundary, never invent another retrieval implementation.
         metadata_scope = {f"pet_scope.{key}": value for key, value in self.scope.items()}
-        selections = [(MemoryType.EPISODIC, {**metadata_scope, "pet_summary": True, "template": "companion-1"}),
+        summary_scope = {**metadata_scope, "pet_summary": True}
+        selections = [(MemoryType.EPISODIC, {**summary_scope, "template": COMPANION_SUMMARY_TEMPLATE}),
             (MemoryType.SEMANTIC, metadata_scope),
             (MemoryType.EPISODIC, {**metadata_scope, "pet_context": True, "source_kind": "user_statement"}),
             (MemoryType.EPISODIC, {**metadata_scope, "pet_context": True, "source_kind": "agent_inference"}),
@@ -488,6 +498,7 @@ class MemoryPort:
         channels = [run_retrieve(self.service, query=query, force=True, types=[memory_type],
             metadata_match=metadata, limit=min(50, max(1, limit))).get("items", [])
             for memory_type, metadata in selections]
+        current_summary_rounds = len(channels[0])
         if include_recent and query.strip():
             # Recent dialogue is a chronological window, not another relevance
             # query. Reuse the provider's native search directly, keeping the
@@ -498,10 +509,24 @@ class MemoryPort:
                 limit=min(50, max(1, limit)), order_by="created_at",
                 mode="any", spatiotemporal_rerank=False))]
                 for memory_type, metadata in selections]
+            current_summary_rounds = max(current_summary_rounds, len(recent[0]))
             channels = [recent[4], recent[0], self.latest_archive(limit), recent[2], recent[3], *channels, recent[1]]
+        if include_legacy_summaries:
+            # Upstream metadata matching accepts equality only. Use its bounded
+            # summary search, then filter missing or older template markers.
+            legacy = [item for item in run_retrieve(self.service, query=query, force=True,
+                types=[MemoryType.EPISODIC], metadata_match=summary_scope, limit=50).get("items", [])
+                if is_legacy_summary(item["metadata"])]
+            if include_recent and query.strip():
+                legacy.extend({"id": memory.id} for memory in self.service.search(SearchQuery(
+                    query="", types=[MemoryType.EPISODIC], metadata_match=summary_scope,
+                    limit=50, order_by="created_at", mode="any", spatiotemporal_rerank=False))
+                    if is_legacy_summary(memory.metadata))
+            # Give current summaries in both streams priority over this extra
+            # channel, while preserving the interleave with facts and dialogue.
+            channels.append(chain(repeat(None, current_summary_rounds), legacy))
         # A full fact channel must not consume every slot before conversation
         # context is considered. Alternate the existing provider result channels.
-        from itertools import zip_longest
         seen = set()
         for item in (item for group in zip_longest(*channels) for item in group if item is not None):
             if item["id"] in seen or item["id"] in (exclude_memories or []):
@@ -598,7 +623,8 @@ class MemoryPort:
         self.authorize(scope)
         if type(max_chars) is not int or max_chars < 2:
             raise ValueError("positive context character allowance required")
-        recalled = self.recall(scope, query=query, limit=limit, include_recent=include_recent, exclude_sources=exclude_sources, exclude_memories=exclude_memories)
+        recalled = self.recall(scope, query=query, limit=limit, include_recent=include_recent,
+            exclude_sources=exclude_sources, exclude_memories=exclude_memories, include_legacy_summaries=True)
         records = {record["memory"]["id"]: record for record in recalled["records"]}
         if type(block_chars) is not int or not 128 <= block_chars <= 4000:
             raise ValueError("invalid recall block size")
@@ -611,8 +637,11 @@ class MemoryPort:
                         for dep in record["dependencies"]["sources"] if (source := self.source(dep["id"]))})}
             view["speakers"] = [{"actor_id": source["metadata"].get("actor_id"), "attribution": source["metadata"].get("attribution", {})}
                 for dep in record["dependencies"]["sources"] if (source := self.source(dep["id"]))]
-            view["memory"]["content"] = memory["content"][:block_chars]
-            view["detail_available"] = len(memory["content"]) > block_chars or bool(record.get("conversation") or record.get("interactions"))
+            content = memory["content"]
+            if is_legacy_summary(memory["metadata"]):
+                content = LEGACY_SUMMARY_NOTE + content
+            view["memory"]["content"] = content[:block_chars]
+            view["detail_available"] = len(content) > block_chars or bool(record.get("conversation") or record.get("interactions"))
             original_key = "interactions" if record.get("interactions") else "conversation"
             if record.get(original_key):
                 view["memory"].pop("content", None)  # Do not inject the same dialogue twice.

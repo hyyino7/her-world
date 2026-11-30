@@ -109,7 +109,9 @@ test('native tools commit correction and a separate save in the same turn; later
 
 test('a later native request can read the full prior reply', {timeout:25000}, async t => {
   const f = await fixture(t);
-  const conclusion = 'Background for the supplied documents. '.repeat(24) + 'Cedar costs 3 USD less than Willow.';
+  const {memoryRecallBlockChars} = f.host.workspace.companionSettings();
+  const background = 'Background for the supplied documents. ';
+  const conclusion = background.repeat(Math.ceil(memoryRecallBlockChars / background.length)) + 'Cedar costs 3 USD less than Willow.';
   const owner = message('analysis-1','Compare Cedar and Willow documents.');
   f.native.observeInputs('analysis',1,[owner]);
   await f.native.finishTurn('analysis',1,completed(conclusion));
@@ -133,7 +135,7 @@ test('a later native request can read the full prior reply', {timeout:25000}, as
   const preview = f.memory.context('follow-up');
   assert.match(preview,/pet_memory_read/);
   assert.ok(!preview.includes(conclusion));
-  const records = await f.port.call('context',{query:'Carry on from there.',include_recent:true,block_chars:600,max_chars:24000});
+  const records = await f.port.call('context',{query:'Carry on from there.',include_recent:true,block_chars:memoryRecallBlockChars,max_chars:24000});
   const detail = records.records.find(row => row.conversation?.some(part => part.text === conclusion));
   assert.ok(detail);
   assert.ok((await f.tool('follow-up','read',{memory_id:detail.memory.id})).includes(conclusion));

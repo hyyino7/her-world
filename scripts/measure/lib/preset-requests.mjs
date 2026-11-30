@@ -70,7 +70,8 @@ export async function capturePresetRequests(profile,state,{reference}) {
   for (const [workspaceId,preset] of [[other.id,face.id],[workspace.id,companionPresets.life.id]]) {
     const invalid=await create(workspaceId,'misplaced-'+preset,preset);
     const count=profile.streams.length;
-    await assert.rejects(say(invalid,'misplaced'),/这是伙伴预设，请在伙伴工作区使用，或切回标准预设/);
+    // 工作区外的「当面」报原文；工作区内手动新开的「生活」报专用提示（rc.3）。
+    await assert.rejects(say(invalid,'misplaced'),preset===face.id ? /这是伙伴预设，请在伙伴工作区使用，或切回标准预设/ : /「生活」只有一个/);
     assert.equal(profile.streams.length,count);
   }
   const child=await ctx.agents.create({sessionId:'inherited-face',agentOptions:{provider:'deepseek-official',model:'deepseek-flash'},meta:{cwd:root,agentPreset:face.id,origin:'subagent'},
