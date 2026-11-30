@@ -183,6 +183,80 @@ test('生活重读计划后可在同一轮恢复原活动',async t=>{
   await f.end(life);
 });
 
+for (const action of ['replace','pause','resume','cancel']) {
+  test(`Body 已生效后主人另有安排，计划照常${{replace:'替换',pause:'暂停',resume:'恢复',cancel:'取消'}[action]}`,async t=>{
+    const f = await fixture(t,{policy:true,economy:false});
+    await f.enable();
+    await ownerPlan(f,[{id:'rest',kind:'hold',activity:'等候'}],face);
+    await until(async()=> (await f.life.readPlan(world)).plan?.execution?.status==='running','原活动已接纳');
+    if (action==='resume') {
+      const {revision} = await f.life.readPlan(world);
+      await f.life.controlPlan(world,revision,'pause','先暂停原活动');
+    }
+    const life = await beginLife(f), {plan,revision} = await planRead(f,life), before = lastEffect(f);
+    const method = {replace:'cancelPlanned',pause:'pausePlanned',resume:'resumePlanned',cancel:'cancelPlanned'}[action];
+    const bodyWrite = f.body[method].bind(f.body);
+    t.mock.method(f.body,method,async (...args)=>{
+      const receipt = await bodyWrite(...args);
+      assert.equal(receipt.status,{replace:'cancelled',pause:'paused',resume:'running',cancel:'cancelled'}[action]);
+      f.host.native.attention.markOwnerEffect(f.host.workspace.homeScope());
+      return receipt;
+    });
+    const saved = action==='replace'
+      ? await f.tool(life,'life_plan_update',{expectedRevision:revision,plan:{goal:'安静等候',reason:'合成决定',steps:[],nextConsiderAt:null}})
+      : await f.tool(life,'life_activity_control',{expectedRevision:revision,action,reason:'合成决定'});
+    assert.ok(lastEffect(f)>before);
+    assert.equal(saved.revision,revision+1);
+    if (action==='replace') {
+      assert.equal(saved.plan.goal,'安静等候');
+      assert.equal((await f.body.inspectPlanned(world,plan.operationId)).status,'cancelled');
+    } else {
+      assert.equal(saved.plan.operationId,plan.operationId);
+      assert.equal(saved.plan.status,{pause:'paused',resume:'active',cancel:'cancelled'}[action]);
+      assert.deepEqual(saved.plan.execution,await f.body.inspectPlanned(world,plan.operationId));
+    }
+    await f.end(life);
+  });
+}
+
+test('Body 已交付片段或推进书签后主人另有安排，阅读照常结算',async t=>{
+  const f = await fixture(t,{policy:true});
+  await f.enable();
+  const text = '合成读物正文。';
+  const imported = await f.ownerAction({kind:'importReading',title:'合成书',content:text,source:{name:'fixture.txt'}},'import-book');
+  const itemId = imported.catalog.find(row=>row.name==='合成书').id;
+  await f.ownerAction({kind:'gift',itemId},'gift-book');
+  await ownerPlan(f,[{id:'read',kind:'read',activity:'阅读合成书',reading:{itemId,segment:0}}],face);
+  await until(async()=> (await f.life.readPlan(world)).plan?.execution?.status==='running','阅读已接纳');
+  const life = await beginLife(f), {plan,revision} = await planRead(f,life);
+  for (const method of ['readPlannedSegment','confirmPlannedReading']) {
+    const bodyWrite = f.body[method].bind(f.body);
+    t.mock.method(f.body,method,async (...args)=>{
+      const result = await bodyWrite(...args);
+      f.host.native.attention.markOwnerEffect(f.host.workspace.homeScope());
+      return result;
+    });
+  }
+  const args = {operationId:plan.operationId,expectedRevision:revision}, before = lastEffect(f);
+  const offer = await f.tool(life,'life_read_segment',args);
+  assert.equal(offer.text,text);
+  assert.ok(lastEffect(f)>before);
+  assert.deepEqual((await f.economy.snapshot(world)).bookmarks,[]);
+  const afterOffer = lastEffect(f);
+  const confirm = {...args,receiptToken:offer.receiptToken};
+  await assert.rejects(f.tool(life,'life_read_confirm',confirm),refusal);
+  assert.deepEqual((await f.economy.snapshot(world)).bookmarks,[]);
+  await planRead(f,life);
+  const saved = await f.tool(life,'life_read_confirm',confirm);
+  assert.ok(lastEffect(f)>afterOffer);
+  assert.equal(saved.execution.status,'completed');
+  assert.equal(saved.plan.cursor,1);
+  const {bookmarks} = await f.economy.snapshot(world);
+  assert.equal(bookmarks.length,1);
+  assert.equal(bookmarks[0].offset,offer.endOffset);
+  await f.end(life);
+});
+
 test('当面设置的闹钟拦住较早生活轮的两种闹钟修改',async t=>{
   const f = await fixture(t,{policy:true,economy:false});
   await f.enable();

@@ -86,7 +86,7 @@ export declare class PersistentLifePlan {
     };
     private projection;
     private change;
-    commit(expectedRevision: number, draft: PlanDraft, behavior?: CompanionBehavior, workspaceId?: string, validate?: () => void, ownerEffect?: () => void): Promise<{
+    commit(expectedRevision: number, draft: PlanDraft, behavior?: CompanionBehavior, workspaceId?: string, validate?: () => void, ownerEffect?: () => void, checkFresh?: () => void): Promise<{
         revision: number;
         plan: CurrentLifePlan | null;
     }>;
@@ -99,7 +99,7 @@ export declare class PersistentLifePlan {
         plan: CurrentLifePlan | null;
     };
     markAutoResume(enabled: boolean): void;
-    control(expectedRevision: number, action: 'pause' | 'resume' | 'cancel', reason: string, behavior?: CompanionBehavior, workspaceId?: string, validate?: () => void, ownerEffect?: () => void): Promise<{
+    control(expectedRevision: number, action: 'pause' | 'resume' | 'cancel', reason: string, behavior?: CompanionBehavior, workspaceId?: string, validate?: () => void, ownerEffect?: () => void, checkFresh?: () => void): Promise<{
         revision: number;
         plan: CurrentLifePlan | null;
     }>;

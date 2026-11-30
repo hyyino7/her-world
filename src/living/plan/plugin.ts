@@ -665,13 +665,13 @@ export class CompanionLife {
         return execution;
       }),
   };
-  updatePlan(workspaceId:string,expectedRevision:number,raw:unknown,validate:()=>void=()=>{},owner=false) {
+  updatePlan(workspaceId:string,expectedRevision:number,raw:unknown,validate:()=>void=()=>{},owner=false,checkFresh?:()=>void) {
     const draft=parsePlanDraft(raw);
     return this.enqueue(async()=>{
       const bound=await this.checkedPlan(workspaceId);validate();
-      const body=this.living.lookup('body'), admit=this.guardArea(body,validate);
+      const body=this.living.lookup('body'), admit=this.guardArea(body,()=>{validate();this.assertCurrentBinding(bound);});
       const result=await bound.plan.commit(expectedRevision,draft,body?.value,workspaceId,admit,
-        owner ? this.ownerEffect(bound.scope) : undefined);admit();
+        owner ? this.ownerEffect(bound.scope) : undefined,checkFresh);admit();
       this.runtime?.reschedulePlan();this.notifyLife(bound.scope);
       return {enabled:this.enabled,running:this.running(),...result};
     });
@@ -699,24 +699,24 @@ export class CompanionLife {
     }
     return plan;
   }
-  readPlannedSegment(workspaceId:string,expectedRevision:number,operationId:string,validate:()=>void=()=>{}) {
+  readPlannedSegment(workspaceId:string,expectedRevision:number,operationId:string,validate:()=>void=()=>{},checkFresh?:()=>void) {
     return this.enqueue(async()=>{
       const bound=await this.checkedPlan(workspaceId);
-      const guard=()=>{validate();this.checkReadingPlan(bound,expectedRevision,operationId);};guard();
-      const body=this.behavior(), admit=this.guardArea(body);
-      const segment=await withLivingCaller(admit,()=>body.value.readPlannedSegment(workspaceId,operationId,guard));admit();guard();
+      const body=this.behavior(), admit=this.guardArea(body,()=>{validate();this.assertCurrentBinding(bound);});
+      const guard=()=>{admit();checkFresh?.();this.checkReadingPlan(bound,expectedRevision,operationId);};guard();
+      const segment=await withLivingCaller(admit,()=>body.value.readPlannedSegment(workspaceId,operationId,guard));admit();
       return {...segment,operationId,confirmation:'Read this actual text before calling life_read_confirm with the returned receiptToken. Receiving an animation or owning the item does not advance the bookmark or establish understanding.'};
     });
   }
   confirmPlannedReading(workspaceId:string,expectedRevision:number,operationId:string,receiptToken:string,validate:()=>void=()=>{},
-    command?: CommandAdmission) {
+    command?: CommandAdmission,checkFresh?:()=>void) {
     return this.enqueue(async()=>{
       command?.validate();
       const bound=await this.checkedPlan(workspaceId);
-      const guard=()=>{validate();return this.checkReadingPlan(bound,expectedRevision,operationId,true,!!command);};
+      const body=this.behavior(), admit=this.guardArea(body,()=>{validate();this.assertCurrentBinding(bound);});
+      const guard=()=>{admit();checkFresh?.();return this.checkReadingPlan(bound,expectedRevision,operationId,true,!!command);};
       const original=guard();
-      const body=this.behavior(), admit=this.guardArea(body,validate);
-      const execution=await withLivingCaller(admit,()=>body.value.confirmPlannedReading(workspaceId,operationId,receiptToken,guard,command?.effect));admit();guard();
+      const execution=await withLivingCaller(admit,()=>body.value.confirmPlannedReading(workspaceId,operationId,receiptToken,guard,command?.effect));admit();
       if(command && original.operationId!==operationId)return {execution,...bound.plan.read()};
       // Completion is still accounted by the same persistent-plan executor.
       // The tool's confirmation records actual text receipt, never comprehension.
@@ -724,14 +724,14 @@ export class CompanionLife {
       this.runtime?.reschedulePlan();this.notifyLife(bound.scope);return {execution,...bound.plan.read()};
     });
   }
-  controlPlan(workspaceId:string,expectedRevision:number,action:'pause'|'resume'|'cancel',reason:string,validate:()=>void=()=>{},owner=false) {
+  controlPlan(workspaceId:string,expectedRevision:number,action:'pause'|'resume'|'cancel',reason:string,validate:()=>void=()=>{},owner=false,checkFresh?:()=>void) {
     if(!['pause','resume','cancel'].includes(action) || typeof reason!=='string' || !reason.trim())throw Error('Invalid life activity control');
     return this.enqueue(async()=>{
       const bound=await this.checkedPlan(workspaceId);validate();
       if(action==='resume' && !this.running())throw Error('Enable autonomous Life before resuming; this tool does not change that setting');
-      const body=this.living.lookup('body'), admit=this.guardArea(body,validate);
+      const body=this.living.lookup('body'), admit=this.guardArea(body,()=>{validate();this.assertCurrentBinding(bound);});
       const result=await bound.plan.control(expectedRevision,action,reason,body?.value,workspaceId,admit,
-        owner ? this.ownerEffect(bound.scope) : undefined);admit();
+        owner ? this.ownerEffect(bound.scope) : undefined,checkFresh);admit();
       this.runtime?.reschedulePlan();this.notifyLife(bound.scope);return result;
     });
   }

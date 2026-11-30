@@ -123,7 +123,7 @@ export declare class CompanionLife {
         running: boolean;
     }>;
     readonly worldCommands: Pick<WorldCommands, 'executePlanStep' | 'confirmReading'>;
-    updatePlan(workspaceId: string, expectedRevision: number, raw: unknown, validate?: () => void, owner?: boolean): Promise<{
+    updatePlan(workspaceId: string, expectedRevision: number, raw: unknown, validate?: () => void, owner?: boolean, checkFresh?: () => void): Promise<{
         revision: number;
         plan: CurrentLifePlan | null;
         enabled: boolean;
@@ -134,7 +134,7 @@ export declare class CompanionLife {
         plan: CurrentLifePlan | null;
     }>;
     private checkReadingPlan;
-    readPlannedSegment(workspaceId: string, expectedRevision: number, operationId: string, validate?: () => void): Promise<{
+    readPlannedSegment(workspaceId: string, expectedRevision: number, operationId: string, validate?: () => void, checkFresh?: () => void): Promise<{
         operationId: string;
         confirmation: string;
         title: string;
@@ -152,12 +152,12 @@ export declare class CompanionLife {
         itemId: string;
         segment: number;
     }>;
-    confirmPlannedReading(workspaceId: string, expectedRevision: number, operationId: string, receiptToken: string, validate?: () => void, command?: CommandAdmission): Promise<{
+    confirmPlannedReading(workspaceId: string, expectedRevision: number, operationId: string, receiptToken: string, validate?: () => void, command?: CommandAdmission, checkFresh?: () => void): Promise<{
         revision: number;
         plan: CurrentLifePlan | null;
         execution: PlannedExecution;
     }>;
-    controlPlan(workspaceId: string, expectedRevision: number, action: 'pause' | 'resume' | 'cancel', reason: string, validate?: () => void, owner?: boolean): Promise<{
+    controlPlan(workspaceId: string, expectedRevision: number, action: 'pause' | 'resume' | 'cancel', reason: string, validate?: () => void, owner?: boolean, checkFresh?: () => void): Promise<{
         revision: number;
         plan: CurrentLifePlan | null;
     }>;

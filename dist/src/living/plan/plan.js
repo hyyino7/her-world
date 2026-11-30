@@ -190,8 +190,9 @@ export class PersistentLifePlan {
             this.changed?.();
         return saved;
     }
-    async commit(expectedRevision, draft, behavior, workspaceId, validate = () => { }, ownerEffect) {
-        validate();
+    async commit(expectedRevision, draft, behavior, workspaceId, validate = () => { }, ownerEffect, checkFresh) {
+        const beforeEffect = () => { validate(); checkFresh?.(); };
+        beforeEffect();
         draft = parsePlan(draft);
         const old = this.read();
         check(old.revision === expectedRevision, 'Life plan changed; read it again');
@@ -213,22 +214,24 @@ export class PersistentLifePlan {
         // policy. Leave space for an execution receipt and native delivery metadata.
         check(Buffer.byteLength(JSON.stringify(candidate, null, 2)) + 8 * 1024 <= LIFE_STATE_MAX_BYTES, 'Life plan leaves insufficient room for durable execution metadata; previous plan retained');
         if (behavior && workspaceId && plan.reconsiderWhen.length) {
-            const snapshot = await withLivingCaller(validate, () => behavior.snapshot(workspaceId));
+            const snapshot = await withLivingCaller(beforeEffect, () => behavior.snapshot(workspaceId));
             plan.triggeredConditions = plan.reconsiderWhen.flatMap((condition, index) => {
                 const value = snapshot.needs?.[condition.metric] ?? snapshot.home.body?.[condition.metric];
                 return typeof value === 'number' && (condition.comparison === 'gte' ? value >= condition.value : value <= condition.value) ? [index] : [];
             });
         }
-        validate();
+        let validateSave = beforeEffect;
         if (old.plan?.operationId) {
             check(behavior && workspaceId, 'The body must be available before replacing an executing plan');
             const operationId = old.plan.operationId;
-            const accepted = await withLivingCaller(validate, () => behavior.inspectPlanned(workspaceId, operationId));
-            validate();
-            if (accepted)
-                await withLivingCaller(validate, () => behavior.cancelPlanned(workspaceId, operationId));
+            const accepted = await withLivingCaller(beforeEffect, () => behavior.inspectPlanned(workspaceId, operationId));
+            if (accepted) {
+                beforeEffect();
+                await withLivingCaller(beforeEffect, () => behavior.cancelPlanned(workspaceId, operationId));
+                validateSave = validate;
+            }
         }
-        validate();
+        validateSave();
         this.change(expectedRevision, () => plan, true, true, { decision: true });
         ownerEffect?.();
         return this.read();
@@ -320,25 +323,28 @@ export class PersistentLifePlan {
             return;
         this.change(revision, current => { check(current, 'No current plan'); current.resumeOnEnable = enabled; return current; }, false);
     }
-    async control(expectedRevision, action, reason, behavior, workspaceId, validate = () => { }, ownerEffect) {
-        validate();
+    async control(expectedRevision, action, reason, behavior, workspaceId, validate = () => { }, ownerEffect, checkFresh) {
+        const beforeEffect = () => { validate(); checkFresh?.(); };
+        beforeEffect();
         const current = this.read();
         check(current.revision === expectedRevision && current.plan, 'Life plan changed or does not exist');
         const plan = current.plan;
         check(!['completed', 'cancelled'].includes(plan.status), 'This plan has ended; submit a new plan');
         if (action === 'resume')
             check(!object(plan.execution) || plan.execution.status !== 'failed', 'A failed activity needs a revised plan, not a replay of the failed operation');
-        let execution;
+        let execution, validateSave = beforeEffect;
         if (plan.operationId) {
             check(behavior && workspaceId, 'The body must be available to control an executing activity');
             const operationId = plan.operationId;
-            const accepted = await withLivingCaller(validate, () => behavior.inspectPlanned(workspaceId, operationId));
-            validate();
-            if (accepted)
-                execution = await withLivingCaller(validate, () => action === 'pause' ? behavior.pausePlanned(workspaceId, operationId)
+            const accepted = await withLivingCaller(beforeEffect, () => behavior.inspectPlanned(workspaceId, operationId));
+            if (accepted) {
+                beforeEffect();
+                execution = await withLivingCaller(beforeEffect, () => action === 'pause' ? behavior.pausePlanned(workspaceId, operationId)
                     : action === 'cancel' ? behavior.cancelPlanned(workspaceId, operationId) : behavior.resumePlanned(workspaceId, operationId));
+                validateSave = validate;
+            }
         }
-        validate();
+        validateSave();
         const saved = this.change(expectedRevision, current => {
             check(current, 'No current plan');
             current.status = action === 'resume' ? 'active' : action === 'pause' ? 'paused' : 'cancelled';
