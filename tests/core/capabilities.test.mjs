@@ -257,10 +257,12 @@ test('设置页缺席状态、哔哩哔哩和 Memory 使用各自的显示规则
   const f = await pluginFixture(t);
   await f.bind();
   const snapshot = await f.snapshot();
-  const capabilities = snapshot.capabilities.filter(({owner}) => !['emotion', 'desktop', 'life', 'qq', 'voice'].includes(owner));
+  const capabilities = snapshot.capabilities.filter(({owner}) => !['emotion', 'desktop', 'life', 'voice'].includes(owner));
   for (const path of ['../../src/console/client.js', '../../src/desktop/platform/client.js']) {
     const {render, effects} = renderStatus(path, {...snapshot, capabilities});
     const initial = render();
+    assert.ok(!initial.some(node => node?.props?.role === 'tab' && node.children[0] === '连接'));
+    assert.ok(!initial.some(node => node?.type === 'button' && node.children.includes('连接聊天渠道')));
     // 通过实际的页面挂载、快照请求和工作区标签打开运行状态。
     const cleanup = effects.map(effect => effect()).filter(Boolean);
     t.after(() => cleanup.forEach(dispose => dispose()));
@@ -270,7 +272,7 @@ test('设置页缺席状态、哔哩哔哩和 Memory 使用各自的显示规则
     const terms = descendants(detail).filter(node => ['dt', 'dd'].includes(node?.type)).map(node => node.children[0]);
     assert.deepEqual(terms, [
       '核心服务', '可用', '记忆', '未运行，按需启动', '情绪', '不可用', '桌宠', '不可用', '生活', '不可用',
-      'QQ', '不可用', '哔哩哔哩', '未报告', '语音', '不可用', 'World 基础组件', '已加载 ' + snapshot.worldModules.length + ' 项',
+      '哔哩哔哩', '未报告', '语音', '不可用', 'World 基础组件', '已加载 ' + snapshot.worldModules.length + ' 项',
     ], path);
   }
 });

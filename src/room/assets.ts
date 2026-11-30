@@ -37,6 +37,9 @@ export function adaptRoomApp(source:string):string {
   if(source.split(before).length!==2)throw Error('Room mood chip source changed');
   const activity="  $('activityText').textContent = her.activity || '在发呆';";
   if(source.split(activity).length!==2)throw Error('Room activity label source changed');
+  const presence = "  $('qqText').textContent = her.asleep ? '睡着了' : (state.env?.unread > 0 ? 'QQ 有人找' : '在家');\n  $('qqChip').classList.toggle('active', !!state.env?.unread);";
+  if(source.split(presence).length!==2)throw Error('Room presence chip source changed');
+  source = source.replace(presence, "  $('qqText').textContent = her.asleep ? '睡着了' : '在家';");
   return adaptRoomIdentityScript(adaptRoomRefresh(source.replace(before,()=>after).replace(activity,
     "  const expressionText = state.presentation?.action === 'expression' ? state.presentation.expression?.actionLabel : '';\n  const animationNotice = state.playback?.notice || (charMode !== 'webm' && state.playback && !['idle','free','rest','walk','sleep','nap','wake'].includes(state.playback.kind) ? '当前形象的活动动作待补齐' : '');\n  $('activityText').textContent = (her.activity || '在发呆') + (expressionText ? ' · 表情：' + expressionText : '') + (animationNotice ? ' · ' + animationNotice : '');")));
 }
@@ -201,7 +204,7 @@ export async function roomAsset(request: Request): Promise<Response> {
       else if(name==='index.html') {
         const html=await readFile(file,'utf8'),marker='<script type="module" src="./app.js"></script>';
         if(html.split(marker).length!==2)throw Error('Room page source changed');
-        blob=new Blob([html.replaceAll('小蓝鱼','__CHATPET_NAME__').replace(marker,'<script src="./identity-client.js"></script>\n<script src="./shared-core.js"></script>\n<script type="module" src="./voice-client.js"></script>\n'+marker)],{type});
+        blob=new Blob([html.replaceAll('小蓝鱼','__CHATPET_NAME__').replaceAll('，不经过 QQ','').replaceAll(' · 不经过 QQ','').replace(marker,'<script src="./identity-client.js"></script>\n<script src="./shared-core.js"></script>\n<script type="module" src="./voice-client.js"></script>\n'+marker)],{type});
       } else blob=await openAsBlob(file,{type});
     }
     const headers = new Headers({'Content-Type':type, 'X-Content-Type-Options':'nosniff', 'Accept-Ranges':'bytes',
