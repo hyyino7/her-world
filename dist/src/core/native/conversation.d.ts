@@ -11,7 +11,7 @@ import { CompanionPorts, type CompanionBinding } from '../tables/companion-ports
 import { VoiceTable } from '../tables/voice.js';
 import { UsageEvidence } from '../usage/evidence.js';
 import { ConsoleTable } from '../tables/console.js';
-import { CompanionAttention } from '../attention.js';
+import { type Attention } from '../attention.js';
 export declare const OWNER_LIFE_TOOL_SOURCES: readonly ("life" | "owner" | "review")[];
 export interface NativeScope extends CompanionBinding {
     guest: boolean;
@@ -33,6 +33,7 @@ type ResolvePlaybackEvidence = (sessionId: string, playbackId: string) => {
 } | undefined;
 /** Scoped services for the existing DSH Agent; only autonomous inputs have extra allowances. */
 export declare class CoreNative {
+    #private;
     readonly runtime: CoreRuntime;
     readonly measureOff: import("./measure.js").MeasureSwitches;
     readonly usageEvidence: UsageEvidence;
@@ -43,7 +44,7 @@ export declare class CoreNative {
     readonly companionPorts: CompanionPorts;
     readonly voiceTable: VoiceTable;
     readonly consoleOperations: ConsoleTable;
-    readonly attention: CompanionAttention;
+    readonly attention: Attention;
     warnAttentionUnavailable: () => void;
     private readonly playbackProviders;
     private readonly reviewCompaction;

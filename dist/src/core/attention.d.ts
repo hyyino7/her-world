@@ -8,6 +8,7 @@ interface TurnToken {
     observedSeq: number;
 }
 export type AttentionToken = Readonly<TurnToken>;
+export type Attention = Pick<CompanionAttention, 'token' | 'current' | 'observe' | 'issueSequence' | 'markOwnerEffect' | 'latestOwnerEffect' | 'stale'>;
 export declare class CompanionAttention {
     private readonly store;
     private readonly homeScope;

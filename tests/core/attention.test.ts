@@ -15,6 +15,8 @@ test('attention issues once on accepted companion input and keeps only recent tu
   const scope: NativeScope = {workspaceId: 'workspace', path: directory, storageId: 'fixture', guest: false};
   let binding = {...scope, bootId: 'boot', generation: 1};
   const native = new CoreNative({store, config: {ownerActorId: 'owner'}, files: {homeScope: () => binding}} as unknown as CoreRuntime);
+  assert.deepEqual(Object.keys(native.attention).sort(),
+    ['current','issueSequence','latestOwnerEffect','markOwnerEffect','observe','stale','token']);
   native.resolveNativeScope = id => ({...scope, guest: id === 'guest'});
   const input = createUserMessage({source: {kind: 'user'}, content: [{type: 'text', text: '你好'}]});
 

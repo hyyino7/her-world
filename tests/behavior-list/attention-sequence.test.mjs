@@ -147,8 +147,8 @@ test('两个当面轮倒序完成时保留后准入的心情',async t=>{
   assert.equal((await f.service('petEmotion').read(world)).state.mood,'安心');
 });
 
-async function interruptedPlan(t) {
-  const f = await fixture(t,{policy:true,room:true,console:true,economy:false});
+async function interruptedPlan(t,economy=false) {
+  const f = await fixture(t,{policy:true,room:true,console:true,economy});
   f.workspace.status = async () => 'ok';
   await f.enable();
   await ownerPlan(f,[{id:'rest',kind:'hold',activity:'等候'}],face);
@@ -171,7 +171,7 @@ async function interruptedPlan(t) {
 }
 
 test('房间改动后旧计划判断被拒，原身体回执保留',async t=>{
-  const {f,life,operationId,resume} = await interruptedPlan(t);
+  const {f,life,operationId,resume} = await interruptedPlan(t,true);
   const before = JSON.parse(readFileSync(bodyFile(f),'utf8'));
   assert.equal(before.plannedExecutions[operationId].status,'interrupted');
   assert.ok(before.plannedExecutions[operationId].parkedAt,'身体已保存原活动暂停点');
@@ -181,7 +181,19 @@ test('房间改动后旧计划判断被拒，原身体回执保留',async t=>{
   assert.equal((await f.life.readPlan(world)).plan.status,'paused');
   const after = JSON.parse(readFileSync(bodyFile(f),'utf8'));
   assert.deepEqual(after.plannedExecutions,before.plannedExecutions);
-  assert.equal(after.interactionReturn,before.interactionReturn);
+
+  const refreshed = await planRead(f,life);
+  const resumed = await f.tool(life,'life_activity_control',{...resume,expectedRevision:refreshed.revision});
+  assert.equal(resumed.plan.operationId,operationId);
+  await f.ownerAction({kind:'gift',itemId:meal},'give-meal');
+  assert.equal((await f.ownerAction({kind:'feed',itemId:meal},'feed-once')).execution.status,'completed');
+  const beforeFeedRefusal = JSON.parse(readFileSync(bodyFile(f),'utf8'));
+  assert.ok(beforeFeedRefusal.interactionReturn);
+  assert.equal(beforeFeedRefusal.interactionReturn,operationId);
+  await assert.rejects(f.tool(life,'life_plan_update',{expectedRevision:resumed.revision,
+    plan:{goal:'新计划',reason:'旧判断',steps:[],nextConsiderAt:null}}),refusal);
+  const afterFeedRefusal = JSON.parse(readFileSync(bodyFile(f),'utf8'));
+  assert.equal(afterFeedRefusal.interactionReturn,beforeFeedRefusal.interactionReturn);
   await f.end(life);
 });
 
