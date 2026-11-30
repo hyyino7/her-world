@@ -309,3 +309,7 @@
 
 - `pnpm run build` 和 `git diff --check` 均通过。
 - `node --test tests/behavior-list/policy-life.test.mjs tests/desktop/pet-platform.test.mjs` 在临时 DSH 目录下运行，31 项通过，0 项失败或跳过。
+
+### 复查（Claude）
+
+三条逐一核对已修好：M2A-22 改为 `followup` 投递，等 Life 监听器把输入挪到 `nextStep`，并在接管后断言 `bash` 被拒（`tests/behavior-list/policy-life.test.mjs:399-403`）；两处 Console 文案与定稿一致；重新构建后工作区干净，桌宠设置产物与生成器输出一致。`node --test tests/behavior-list/policy-life.test.mjs` 20 项全部通过。复查通过，可以合并。
