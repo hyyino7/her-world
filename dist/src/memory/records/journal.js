@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import { createDiaryReader } from '#dsh-world/life/diary';
 import { readCompanionWriting, companionWritingFile } from './companion-writing.js';
-import { checked } from './record-paths.js';
-import { bytesDigest } from './storage.js';
+import { checked } from '../../core/record-paths.js';
+import { bytesDigest } from '../../core/storage.js';
 export async function readSelf(host, scope) {
     const file = companionWritingFile(host, scope, 'self.md');
     const content = await readCompanionWriting(host, scope, 'self.md');
@@ -19,4 +19,4 @@ export function checkJournalDay(diaryDir, day) {
     checked(diaryDir, true);
     checked(join(diaryDir, day + '.md'));
 }
-//# sourceMappingURL=companion-journal.js.map
+//# sourceMappingURL=journal.js.map

@@ -4,9 +4,9 @@ import { join, relative, resolve, sep } from 'node:path';
 import { collectPaths } from '#dsh-world/life/activity';
 import { readStable } from '#dsh-world/memoryFiles';
 import { renderSelf } from '#dsh-world/self';
-import type { PetCoreHost } from './index.js';
-import { check } from './storage.js';
-import { companionRecordPaths } from './record-paths.js';
+import type { PetCoreHost } from '../../core/index.js';
+import { check } from '../../core/storage.js';
+import { companionRecordPaths } from '../../core/record-paths.js';
 
 export interface CompanionWritingScope {
   id: string; directory: string; timeZone: string; sessionIds: readonly string[];

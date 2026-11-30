@@ -4,8 +4,8 @@ import { createPhotoStore } from '#dsh-world/life/photos';
 import { durableWrite } from '#dsh-world/life/lifeStore';
 import { sameHomeBinding } from './home-binding.js';
 import { COMPANION_ALBUM_FILES, checked, companionRecordPaths, prepareRecordDirectory } from './record-paths.js';
-import { checkJournalDay, diaryDates, readSelf } from './companion-journal.js';
-import { readCompanionWriting, companionWritingFile } from './companion-writing.js';
+import { checkJournalDay, diaryDates, readSelf } from '../memory/records/journal.js';
+import { readCompanionWriting, companionWritingFile } from '../memory/records/companion-writing.js';
 import { bytesDigest, check } from './storage.js';
 /** The original diary reader and album store, owned by Core rather than a scheduler. */
 export class CompanionRecordLibrary {

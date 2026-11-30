@@ -1,9 +1,9 @@
 import { join } from 'node:path';
 import { createDiaryReader } from '#dsh-world/life/diary';
 import { readCompanionWriting, companionWritingFile, type CompanionWritingScope } from './companion-writing.js';
-import { checked } from './record-paths.js';
-import { bytesDigest } from './storage.js';
-import type { PetCoreHost } from './index.js';
+import { checked } from '../../core/record-paths.js';
+import { bytesDigest } from '../../core/storage.js';
+import type { PetCoreHost } from '../../core/index.js';
 
 export async function readSelf(host: Pick<PetCoreHost, 'workspace'>, scope: CompanionWritingScope) {
   const file = companionWritingFile(host, scope, 'self.md');

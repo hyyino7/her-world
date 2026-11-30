@@ -72,7 +72,7 @@
 2. **与 DSH 原生聊天的接缝**：现在的 `core/native/`。
 3. **记忆**：Mnemosyne 引擎整体复用，创建、关闭、绑定校验都归本层。
 4. **情绪**：状态文件和近期互动账本。
-5. **记录库**：自述、历史、日记、相册。
+5. **记录库**：自述、历史、日记、相册。日记和自述的读取与守卫代码归 Memory，保存自述、路径表和数据到「真源切换」前仍归 Core。
 6. **登记口**（本层提供，上层登记）：
 
 | 表 | 作用 | 现状（M2 后） |
@@ -269,9 +269,9 @@ Room 直接使用 DSH 的工具与 `webServer`，窗口默认使用 DSH 自带�
 | 身体检查点 | 第二层·身体区 | Body | 已有 `data/life/home.json` 的绑定继续使用该目录，其余绑定使用 `data/behavior/`。钱包首次采用使用同一检查点目录中的菜园文件（`src/living/body/plugin.ts:180–196`、`src/living/economy/adoption.ts`） |
 | 未采用 Economy 的菜园 `garden.json` | 第二层·生活世界 | Body | 首次采用时由 Economy 在建库事务里接收当前菜园。已采用的存档从钱包读写 |
 | 钱包背包 `data/economy/*` | 第二层·钱包区 | Economy | 不变；只用 `mode=rw` 打开已存在的库，库存在就必须有同绑定的库内标记，空壳库拒绝。`console_wallet_requests` 保存 Console 原请求号和规范指纹，待办保留重试所需输入，结清后清除输入。余额、配置和库存仍由原交易、库存回执和 Body 检查点证明。查证读原号，显式重试续做，存在待办时拒绝新的 Console 钱包写入 |
-| `data/life/control.json`、`life.json`（计划部分）、`data/life/life/wakes.jsonl`、`activity/*`、`compactions.jsonl` | 第二层·计划区 | Life | 计划区独占 `life.json` 的 home ID 镜像和待迎接 `greeting`（上游运行时要读，经 `living/plan/home-store.ts:12-57,63-76` 包装的 store 访问，以 Core 记录为准）。Core 置了 `arrivalPending` 时，计划区先把迎接写盘，再请 Core 清除这个标记；交接以镜像落盘为准，计划区不在时标记留着，下次装载时补交接（`living/plan/plugin.ts:193-213`）。记录库的日期、日记和搜索按当前存储绑定读取第二层登记的只读活动接口（`core/records.ts:103-132`、`living/plan/activity-reader.ts:17-43`）。任一区对 Core 可见时可读历史活动，三区都缺席时日期和正文由日记提供。活动目录已登记但为空时查询返回空结果；登记目录缺失时拒绝读旧绑定。`control.json` 的可选字段 `pauses`（暂停区间 `{from, to|null}` 的有序列表，缺省等于没有区间记录、沿用旧开关）只由 Life 改开关时维护，按 Economy 已提交的菜园时钟清理已经扣过的区间；Body、Economy 推进菜园时只读它，Life 服务不在时用 `living/plan/control-file.ts:25-51` 的 `readLifeControl` 读 |
+| `data/life/control.json`、`life.json`（计划部分）、`data/life/life/wakes.jsonl`、`activity/*`、`compactions.jsonl` | 第二层·计划区 | Life | 计划区独占 `life.json` 的 home ID 镜像和待迎接 `greeting`（上游运行时要读，经 `living/plan/home-store.ts:12-57,63-76` 包装的 store 访问，以 Core 记录为准）。Core 置了 `arrivalPending` 时，计划区先把迎接写盘，再请 Core 清除这个标记；交接以镜像落盘为准，计划区不在时标记留着，下次装载时补交接（`living/plan/plugin.ts:193-213`）。记录库的日期、日记和搜索按当前存储绑定读取第二层登记的只读活动接口（`core/records.ts:103-132`、`memory/records/journal.ts:15-23`、`living/plan/activity-reader.ts:17-43`）。任一区对 Core 可见时可读历史活动，三区都缺席时日期和正文由日记提供。活动目录已登记但为空时查询返回空结果；登记目录缺失时拒绝读旧绑定。`control.json` 的可选字段 `pauses`（暂停区间 `{from, to|null}` 的有序列表，缺省等于没有区间记录、沿用旧开关）只由 Life 改开关时维护，按 Economy 已提交的菜园时钟清理已经扣过的区间；Body、Economy 推进菜园时只读它，Life 服务不在时用 `living/plan/control-file.ts:25-51` 的 `readLifeControl` 读 |
 | 日记、自述、历史 | 第一层·记录库 | 主人设置、DSH 原生 `write/edit` 工具、Life 回顾复制 | **唯一写入协议待定**：原生工具仍可直接写文件，需要决定经记录库守卫还是保留现状；路径为 `.chatpet/{self.md, self.history/, diary/}` |
-| 相册 `data/core/photos/album.sqlite` | 第一层·记录库 | Core 和 Life 通过记录库写入 | Core 的带前缀相册工具与 Life 的原生相册使用同一个受限句柄，提供 `keep`、`list`、`forget`（`core/records.ts:24-35`）。会话门控见 5.8.3。 |
+| 相册 `data/core/photos/album.sqlite` | 第一层·记录库 | Core 和 Life 通过记录库写入 | Core 的带前缀相册工具与 Life 的原生相册使用同一个受限句柄，提供 `keep`、`list`、`forget`（`core/records.ts:19-30`）。会话门控见 5.8.3。 |
 | 原生会话副本 `data/core/native-sessions/*` | 第一层 | NativeTranscripts | 不变 |
 | Desktop 待办 `data/desktop/*` | 第三层·Desktop | Desktop | 沿用原写入协议 |
 | 图片 `data/desktop/images/*`、`data/room/images/*` | 第三层·Desktop、Room 各拥有自己的目录 | `desktop/images.ts`、`room/images.ts` | 复用原生附件准入和原子副本流程（5.4），各拥有人按当前绑定读写 |
@@ -548,7 +548,7 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 
 | 会话身份 | 会话策略（现状） | 组装方案（现状） | 测试 |
 | --- | --- | --- | --- |
-| 主人 home | 首次建立后复用已记录且可用的 home，不主动轮换，归档或失效时交给上游恢复（`core/companion-foundation.ts:73-108,111-148`）；在这里跑完的回顾按 5.8.2 的回顾条件请求提前整理；完成的非回顾 Life 轮次之后，把较早的生活状态在历史里投影成短版本，原始事件保留（`core/native/agent.ts:125-139,173-180,306-309`） | 前缀段：`chatpet.profile` 身份加主人档案（`core/native/agent.ts:163-170`）、`chatpet.foundation`（`core/companion-foundation.ts:190`）、`chatpet.records`（`core/companion-foundation.ts:191-195`）、`chatpet.expression-guide`（`emotion/plugin.ts:228-233`）、`chatpet.life`（仅 Life 运行时，`living/plan/plugin.ts:85-89`）、`chatpet.self`（`core/companion-foundation.ts:196-205`）。尾部动态段：`chatpet.environment` 与 `chatpet.interactions`（见 5.9.1）、`chatpet.expression-state`（`emotion/plugin.ts:222-238`）、`chatpet.economy`（`living/economy/plugin.ts:347-352`）。再加召回 | `tests/core/companion-foundation.test.ts:88`（复用一个会话）；`tests/core/history-maintenance.test.ts:65`（生活状态投影）；`tests/life/life-core-integration.test.ts:96,137`（两个主人会话组装出相同的身份、自述、计划和事实；尾部变化不动前缀）；`tests/world/world-recall.test.ts:6`；`tests/core/dynamic-context.test.ts:12`；`tests/memory/memory-batch.test.ts:11`。「回顾后提前压缩」见行为清单 M2A-16、M2A-17、M2A-22、M2A-25 |
+| 主人 home | 首次建立后复用已记录且可用的 home，不主动轮换，归档或失效时交给上游恢复（`core/companion-foundation.ts:73-108,111-148`）；在这里跑完的回顾按 5.8.2 的回顾条件请求提前整理；完成的非回顾 Life 轮次之后，把较早的生活状态在历史里投影成短版本，原始事件保留（`core/native/agent.ts:125-139,173-180,306-309`） | 前缀段：`chatpet.profile` 身份加主人档案（`core/native/agent.ts:163-170`）、`chatpet.foundation`（`core/companion-foundation.ts:235`）、`chatpet.records`（`core/companion-foundation.ts:236-240`）、`chatpet.expression-guide`（`emotion/plugin.ts:228-233`）、`chatpet.life`（仅 Life 运行时，`living/plan/plugin.ts:85-89`）、`chatpet.self`（`core/companion-foundation.ts:241-250`）。尾部动态段：`chatpet.environment` 与 `chatpet.interactions`（见 5.9.1）、`chatpet.expression-state`（`emotion/plugin.ts:222-238`）、`chatpet.economy`（`living/economy/plugin.ts:347-352`）。再加召回 | `tests/core/companion-foundation.test.ts:88`（复用一个会话）；`tests/core/history-maintenance.test.ts:65`（生活状态投影）；`tests/life/life-core-integration.test.ts:96,137`（两个主人会话组装出相同的身份、自述、计划和事实；尾部变化不动前缀）；`tests/world/world-recall.test.ts:6`；`tests/core/dynamic-context.test.ts:12`；`tests/memory/memory-batch.test.ts:11`。「回顾后提前压缩」见行为清单 M2A-16、M2A-17、M2A-22、M2A-25 |
 | 主人在「当面」的会话 | 由主人在 DSH 里新建、切换、归档，Her World 不轮换；只有共用改写 | 同主人 home，但没有 `chatpet.life`（只对 home 输出，`living/plan/plugin.ts:85-89`） | 同上一行的组装和共用改写测试 |
 | Desktop 聊天会话 | 每个存储绑定记一个会话；主人点「新建」才归档旧的、开新的（`desktop/conversation.ts:140-161`）；只有共用改写 | 同主人在「当面」的会话 | `tests/desktop/desktop.test.ts:26`（重开与归档）；组装见行为清单 M2A-09 |
 | Room 会话 | 每个存储绑定一个，取编号最大的未归档会话，没有就新建（`room/chat.ts:71-77,131-137`）；Her World 不轮换；界面只回放最近 80 条（`room/chat.ts:51`）；私聊和电视共用这一条历史 | 同主人在「当面」的会话；电视轮次的输入是固定提示加一帧图片（`room/chat.ts:19,158-160,168`） | 见行为清单 M2A-01、M2A-02、M2A-05 |
@@ -603,11 +603,11 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 | 段名 | 顺序号 | 登记处 | 内容来源 | 出现条件 | 测试 |
 | --- | --- | --- | --- | --- | --- |
 | `chatpet.profile` | 前缀 `10` | `core/native/agent.ts:163` | Core 身份和 `profile/current` 主人档案，按 Agent 和轮次缓存（`core/native/conversation.ts:416-424`、`core/native/agent.ts:164-169`） | 有 `NativeScope`。主人含档案，guest 只含身份（`core/native/agent.ts:45-52,163-170,292`） | 行为清单 M2A-19、EMOTION-IDENTITY-01 |
-| `chatpet.foundation` | 前缀 `12` | `core/companion-foundation.ts:190` | 工作区 `COMPANION.md`，按 Memory、Emotion、Behavior 是否可用展开，并引用 `self.md` 位置（`core/workspace.ts:571-583`、`core/companion-foundation.ts:151-158`） | 会话就绪且能取得记录作用域，渲染结果非空。无 Life 也可出现。guest 作用域排除（`core/companion-foundation.ts:151-158`、`core/native/agent.ts:292`） | `tests/core/companion-foundation.test.ts:49-67` |
-| `chatpet.records` | 前缀 `13` | `core/companion-foundation.ts:191` | `self.md` 和 `diary/` 的实际路径及读写说明（`core/companion-foundation.ts:191-195`、`core/record-paths.ts:7-18`） | 会话就绪且有记录作用域。路径可在文件内容为空时提示。guest 作用域排除（`core/companion-foundation.ts:191-195`、`core/native/agent.ts:292`） | 无测试（该段的正向内容） |
+| `chatpet.foundation` | 前缀 `12` | `core/companion-foundation.ts:235` | 工作区 `COMPANION.md`，按 Memory、Emotion、Behavior 是否可用展开，并引用 `self.md` 位置（`core/workspace.ts:571-583`、`core/companion-foundation.ts:151-158`） | 会话就绪且能取得记录作用域，渲染结果非空。无 Life 也可出现。guest 作用域排除（`core/companion-foundation.ts:151-158`、`core/native/agent.ts:292`） | `tests/core/companion-foundation.test.ts:49-67` |
+| `chatpet.records` | 前缀 `13` | `core/companion-foundation.ts:236` | `self.md` 和 `diary/` 的实际路径及读写说明（`core/companion-foundation.ts:236-240`、`core/record-paths.ts:5-16`） | 会话就绪且有记录作用域。路径可在文件内容为空时提示。guest 作用域排除（`core/companion-foundation.ts:236-240`、`core/native/agent.ts:292`） | 无测试（该段的正向内容） |
 | `chatpet.expression-guide` | 前缀 `32` | `emotion/plugin.ts:220-221` | 表达和 footer 规则、Emotion 当前登记的动作与贴图目录（`emotion/plugin.ts:27-34,192-200`） | Emotion 已加载且能解析绑定。展示组件缺席时仍可给规则（`emotion/plugin.ts:171-175,192-200,229-233,300-305`） | 行为清单 EMOTION-IDENTITY-01 |
 | `chatpet.life` | 前缀 `34` | `living/plan/plugin.ts:85` | Life 固定的自主规划、经济、阅读及睡眠操作说明（`living/plan/plugin.ts:85-89`） | Life 正在运行、会话就绪且是运行时 home。运行中的 home 即使收到主人输入也带本段。显式暂停、卸载、普通非 home 主人会话均无本段（`living/plan/plugin.ts:85-89,132-145,631-655,700-712`） | `tests/core/context-contracts.test.ts:173-191`（2A1A-07，运行、暂停及卸载时的正文）。段名和其余出现条件无测试 |
-| `chatpet.self` | 前缀 `35` | `core/companion-foundation.ts:196` | 异步稳定读取记录目录的 `self.md`，按 World 规则处理引文与长度（`core/companion-writing.ts:35-54`） | 会话就绪、属于记录作用域且有非空自述，准备结果仍属于当前工作区。无 Life 或 Memory 也能出现。guest 作用域排除（`core/companion-foundation.ts:196-205`、`core/native/agent.ts:292`） | `tests/life/life-core-integration.test.ts:96-107` |
+| `chatpet.self` | 前缀 `35` | `core/companion-foundation.ts:241` | 异步稳定读取记录目录的 `self.md`，按 World 规则处理引文与长度（`memory/records/companion-writing.ts:35-54`） | 会话就绪、属于记录作用域且有非空自述，准备结果仍属于当前工作区。无 Life 或 Memory 也能出现。guest 作用域排除（`core/companion-foundation.ts:241-250`、`core/native/agent.ts:292`） | `tests/life/life-core-integration.test.ts:96-107` |
 | `chatpet.environment` | 动态尾部 `14` | `living/prompt-context.ts:43` | Body 的 `snapshot/promptLine`、Plan 的 `currentPlanSummary`，另准备 Body/Economy 待确认事实 | 主人当前绑定、会话就绪且未归档。准备与读取须在同一绑定、同一套三区租约和准备结果上。至少一区对 Core 可见时提供，缺 Body 时沿用能力提示，缺 Plan 时省略计划。已加载但暂停的 Plan 仍可提供持久计划（`core/companion-foundation.ts:164-170`、`living/index.ts:117-147,161-163`、`living/prompt-context.ts:31-85`） | `tests/core/context-contracts.test.ts:36-70,96-135`（2A1A-02、2A1A-03、2A1A-05）及行为清单 2A1A-17、2A1A-19 |
 | `chatpet.interactions` | 动态尾部 `15` | `living/prompt-context.ts:86`，段名常量在 `core/interaction-presentation.ts:4` | 复用环境段准备的事实，每个领域最多 16 条，按 `presentFacts` 投影成 JSON | 与环境段使用同一份准备结果，至少有一条待确认事实。完成轮次的原样有效快照落盘后，逐源复核绑定、租约和准备结果再确认（`living/prompt-context.ts:70-76,86-110`、`core/interaction-context.ts:12-22`） | `tests/core/context-contracts.test.ts:36-94`（2A1A-02、2A1A-03、2A1A-04）、`tests/core/interaction-context.test.ts:21-36`（2A1A-08、2A1A-09）、`tests/life/life-core-integration.test.ts:119-127`（2A1A-10）、`tests/living/living-lifecycle.test.mjs:612-680`及行为清单 2A1A-17、2A1A-19 |
 | `chatpet.expression-state` | 动态尾部 `33` | `emotion/plugin.ts:222` | `emotion.read` 读持久情绪，`emotion.experience` 读近期播放与情绪记录，投影最近 24 条动作、8 条心情（`emotion/plugin.ts:53-63,74-89,112-114,222-238`） | Emotion 已加载，绑定可用且异步准备后仍是同一工作区。本段是必需动态段（`emotion/plugin.ts:234-248,302-305`、`core/native/prompt.ts:119-126`） | 行为清单 EMOTION-IDENTITY-01 |
@@ -840,8 +840,8 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 1. 「当面」「生活」使用中文伙伴身份。升级期间尚有在途事务的旧 home 暂用原预设，交接条件见[伙伴资格](#individual-presets)。
 2. **摘要的来源和口吻。** 0.10.0 的伙伴预设使用宿主英文编程模板。0.10.1 起伙伴引擎请求中文第一人称，并要求逐句区分主人、伙伴和其他说话人。旧摘要的读取规则和后台整理的事务边界见[伙伴压缩](#companion-compaction)。
 3. **原始对话的规则合并。** 规则合并按原规则截取观察（`vendor/mnemosyne/service/src/cognitive_memory/cognition/consolidate.py:70-101`）。她自己通过 [10.5](#individual-memory) 的工具写情节、事实、人物卡和约定。Body、Economy 继续登记实质已发生的互动。
-4. **日记和自述在记忆体系之外。** 它们归 Core 记录库管（`src/core/companion-writing.ts:32`、`arch/storage.json:45-46`），由原生文件工具写入。回顾用 `pet_memory_browse` 读原话，记录搜索同时搜对话和日记（`src/core/records.ts:133-143`）。
-5. **自述被当成长期记忆在用。** records 段让她「按需阅读和更新」（`src/core/companion-foundation.ts:191-195`）；回顾提示词第 6 行在有长期变化时改自述（`locale/life/review-alarm.md:6`）。注入时截到 5000 字（`vendor/dsh-world/lib/self.js:3-24`），Console 保存上限是 64 KiB（`src/core/records.ts:79-90`）。
+4. **日记和自述在记忆体系之外。** 文件仍归 Core 记录库（`arch/storage.json:53`），Memory 提供稳定读取和原生文件工具的路径守卫（`src/memory/records/companion-writing.ts:32-44,59-68`）。回顾用 `pet_memory_browse` 读原话，记录搜索同时搜对话和日记（`src/core/records.ts:122-132`）。
+5. **自述被当成长期记忆在用。** records 段让她「按需阅读和更新」（`src/core/companion-foundation.ts:236-240`）；回顾提示词第 6 行在有长期变化时改自述（`locale/life/review-alarm.md:6`）。注入时截到 5000 字（`vendor/dsh-world/lib/self.js:3-24`），Console 保存上限是 64 KiB（`src/core/records.ts:68-79`）。
 6. **短期记忆靠检索。** 每轮第一步按输入去召回，默认最多 8 条，插在新输入前面（`src/core/native/agent.ts:264-289`）；旧的召回在请求里被替换成空（`src/core/native/recall.ts:26-45`）。
 7. **注意力待实现。** 当前按第 5.8 节进行输入准入，阶段 5 再依据输入选择是否回应。
 8. **回顾原话的归属。** 翻看工具逐行标出「主人」和「我」，带可回查的引用号。历史请求证据见[人称复现与试用状态](product.md#persona-review-evidence)。
@@ -1002,7 +1002,7 @@ Life 自有写工具在队列里、第一个副作用前复核过期。Body 返�
 
 | 数据 | 物理容器 | 拥有者 | 唯一写入方式 | 停写条件 |
 | --- | --- | --- | --- | --- |
-| 日记、自述的条目和版本 | Bank | Memory | Memory 的记录写入接口，回顾、Console、迁移器都走它；Console 保留并发版本检查（`src/core/records.ts:73-112`） | 换绑；迁移进行中 |
+| 日记、自述的条目和版本 | Bank | Memory | Memory 的记录写入接口，回顾、Console、迁移器都走它；Console 保留并发版本检查（`src/core/records.ts:68-102`） | 换绑；迁移进行中 |
 | 正式路径的导出文件 `.chatpet/{diary/*.md, self.md, self.history/*.md}` | 工作区 | 「真源切换」之前归 Core，之后归 Memory | Bank 已配置：由导出器写，是只读副本；Bank 没配置：由 Memory 的文件回退写入器直接写，等配置好 Bank 再导入 | 同上 |
 | 旧 Life 路径 `.chatpet/data/life/{self.md, diary/**}` | 工作区 | 只留档，不动 | 无 | — |
 | 换包安全点标记（带 Bank 版本号） | Memory 的元数据 | Memory | 主人在 Console 执行「准备换包」，导出器补完导出后写入；`dafeiyu-setup` 换包前核对标记和 Bank 版本，对不上就拒绝换包 | — |

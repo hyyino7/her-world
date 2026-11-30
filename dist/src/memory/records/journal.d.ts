@@ -1,5 +1,5 @@
 import { type CompanionWritingScope } from './companion-writing.js';
-import type { PetCoreHost } from './index.js';
+import type { PetCoreHost } from '../../core/index.js';
 export declare function readSelf(host: Pick<PetCoreHost, 'workspace'>, scope: CompanionWritingScope): Promise<{
     text: string;
     revision: string;

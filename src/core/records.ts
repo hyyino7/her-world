@@ -7,8 +7,8 @@ import type { CoreWorkspace } from './workspace.js';
 import type { CoreNative } from './native/conversation.js';
 import type { ActivityReader, CompanionBinding } from './tables/companion-ports.js';
 import { COMPANION_ALBUM_FILES, checked, companionRecordPaths, prepareRecordDirectory } from './record-paths.js';
-import { checkJournalDay, diaryDates, readSelf } from './companion-journal.js';
-import { readCompanionWriting, companionWritingFile, type CompanionWritingScope } from './companion-writing.js';
+import { checkJournalDay, diaryDates, readSelf } from '../memory/records/journal.js';
+import { readCompanionWriting, companionWritingFile, type CompanionWritingScope } from '../memory/records/companion-writing.js';
 import { bytesDigest, check } from './storage.js';
 
 /** The original diary reader and album store, owned by Core rather than a scheduler. */

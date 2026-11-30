@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {keepSelfCopy} from '#dsh-world/self';
 import {createLifeStore} from '#dsh-world/life/lifeStore';
 import {formatLocalTime} from '#dsh-world/timeContext';
-import {readCompanionWriting} from '../../dist/src/core/companion-writing.js';
+import {readCompanionWriting} from '../../dist/src/memory/records/companion-writing.js';
 import {call, say} from '../checks/lib/native-conversation-scenarios.mjs';
 
 export async function checkLifeReview({ctx, host, workspace, root, life, until, setProgram}) {
