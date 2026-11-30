@@ -221,3 +221,7 @@
 - `host.native.attention` 直接暴露了 `CompanionAttention` 实例（`conversation.ts:104`），`admit`、`beginTurn`、`dropSession`、`clear`、`bindingCurrent` 都可被其他层调用。建议对外只给方案列的 `token`、`current`、`observe`、`markOwnerEffect`、`latestOwnerEffect`、`stale`（加上第 1 条新增的只发号方法）。
 - SEQ-5 的 `interactionReturn` 相等比较可能是两个 `null` 相比（沙发指令本身会清返回点，`room.ts:1083`）。修第 2 条时先断言返回点存在再比较；电视不领号、领号后取消也补直接断言。
 - 领号失败只有一条统一警告。可以保留定稿文案，附一个有限的原因码（计数损坏 / 写入失败），便于诊断。
+
+### 复查
+
+Claude 复查返工 `b17d881`…`00dbfa0`（2026-11-30）：4 条必须修和 2 条指定的建议修逐条核对已修好，对应测试是 SEQ-1、SEQ-3、SEQ-5、SEQ-10 到 SEQ-18；没有放宽断言，单个提交都在阈值内。复跑快测 285 项、`check:arch`（新增 0、消失 0）、行为清单 219 条全部通过。复查通过，可以合并。
