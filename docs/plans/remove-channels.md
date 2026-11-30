@@ -183,12 +183,14 @@
 
 ## 执行结果
 
-- 状态：开工核对后暂停。第 1 至 6 步均未开始，无实现提交。本次仅记录执行结果。
-- 第 2 步的范围阻塞：`tests/behavior-list/companion-compaction.test.mjs:13,448,480,568,597,862,1038` 从将被删除的 `scripts/measure/lib/qq.mjs` 导入并使用通用轮询函数 `until`。该测试承载 C3、C12 的压缩与撤回行为，未列入允许修改范围。按原方案删除脚本后，整个文件会在导入时失败。需将该测试加入允许修改范围，随轮询函数一起迁移导入。
-- 第 4、5 步的构建冲突：第 4 步要删除的 `readRunningLifeHome`、`hasPendingReviewCompaction`、`channels` 出口位、`ownerReceiptsBusy` 端口、`attachGuest` 和 `channelTotals`，仍由第 5 步才删除的 `src/channels/plugin.ts:14,82,84,92,180`、`sessions.ts:191`、`guest.ts:21-22`、`messaging.ts:15,193` 直接引用。`tsconfig.build.json` 仍编译这些文件。建议让这些仍被引用的接口与渠道模块在第 5 步同一提交删除。
-- 已执行：`git status --short --branch` 核对当前分支及干净起点，`rg -n` 核对脚本和源码的引用。按验收命令执行 `grep -rn`，原始树共 471 行匹配，其中架构词表基线 351 行，其余 120 行。删除未开始，尚未核对最终残留。
-- 行为清单条目删除：无。搬家保留的断言：尚未搬家，均留在原处。
-- 未执行：依赖安装、构建、各步快测、架构与发行包检查、合并前行为清单和原生检查。停在开工核对。C4 和主人手动验收按方案留到阶段 2 合成候选。
+- 上轮两处阻塞已按 `8bd568d` 调整。
+- 状态：发现新的范围外阻塞，停在第 1 步开工核对。第 1 至 6 步均无实现提交。
+- 第 5 步的打包阻塞：`package.json:55` 将整个 `vendor/dsh-world/` 打包。`scripts/checks/check-runtime-package.mjs:34-43,66,84,91` 扫描包内所有 JS，并要求静态外部导入和字面动态导入出现在根依赖声明中。删掉两个根可选依赖后，随包保留的 `vendor/dsh-world/lib/adapters/qq-sdk.js:114,116` 会命中 `Undeclared runtime import`（`@snowluma/sdk`、`ws`）。Edge TTS 间接带入的 `ws` 不在此检查的声明集合中。包检查脚本未列入允许修改范围，vendor 按方案保留。
+- 第 2 步的保留依赖：L1 条目 `C2-PRESET-2`（`tests/behavior-list/index.json:2271-2277`）通过 `tests/behavior-list/companion-request.native.mjs:2-5` → `scripts/measure/companion-requests.mjs:2,11-19,83` 调用 `run-sequence.mjs` 的 `experiment`，传入 `presetChecks: true`。其原生请求断言仍需执行。可保留这条预设抓取路径，在现有启动器里拆掉 OneBot 和渠道挂载。`scripts/measure/lib/byte-compare.mjs:30-39` 的独立入口仍调用旧序列，退役时需允许处理该入口，保留被测试复用的 `comparePosts`。
+- 已执行：`git status --short --branch`、`git diff --exit-code` 核对干净起点，`rg -n` 和 `git grep -n` 核对引用，`node --input-type=module` 用 TypeScript 语法树静态模拟移除两项依赖，确认上述两个导入会命中打包检查规则。未实际改依赖或运行打包检查。
+- 残留核对：按验收命令运行 `grep -rn`，删除前匹配 471 行，其中架构基线 351 行，其余 120 行。最终残留尚未核对。
+- 行为清单条目删除：无。断言搬家：无。
+- 未执行：依赖安装、构建、各步快测、架构检查、发行与打包检查、合并前行为清单和原生检查。本次停在范围核对。C4 和主人手动验收留到阶段 2 合成候选。
 - 临时文案：无。
 
 ## 审查结论
