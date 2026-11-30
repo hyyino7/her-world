@@ -79,7 +79,7 @@ export async function open(input, state, cleanup) {
   const sessionIds = () => [...ctx.workspaceRegistry.get(workspace.id).sessionIds];
   const presetRows = rows.filter(r => r.name === '@deepseek-ai/dsh-agent-preset');
   const presets = presetRows.map(r => r.config.id);
-  assert.equal(presets.includes('chatpet-channel-preset'), installed && input.legacyChannels, 'CHANNEL_PRESET_ROSTER');
+  assert.equal(presets.includes('chatpet-channel-guest'), installed && input.legacyChannels, 'CHANNEL_PRESET_ROSTER');
   for (const id of presets) assert.ok(!(await ctx.agentPresets.resolve(id)).broken, id);
   async function unload() {
     for (const id of ids.toReversed()) {

@@ -15,8 +15,6 @@ const json = (file,value) => writeFileSync(file,JSON.stringify(value,null,2)+'\n
 const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex');
 export const cache = join(repo,'.cache/measure');
 const sequence = JSON.parse(readFileSync(new URL('./sequence.json',import.meta.url)));
-const actionEntries = {enable:'life',wake:'life',water:'life',review:'review',compact:'maintenance'};
-const entries = new Map(sequence.steps.map(s=>[s.id,s.action ? actionEntries[s.action] : 'qq-owner']));
 function pack(root, work, reference, tag) {
   const source = reference ? join(work,'reference') : repo;
   const env = {PATH:dirname(process.execPath)+':/usr/bin:/bin',HOME:work,TMPDIR:work,
@@ -31,35 +29,6 @@ function pack(root, work, reference, tag) {
   const tgz = join(root,reference ? 'reference.tgz' : 'candidate.tgz');
   execFileSync(pnpm,['pack','--out',tgz],{cwd:source,env,stdio:'pipe'});
   return {tgz,sha256:digest(tgz)};
-}
-
-// Each adapter stream owns its own HTTP counter. The synthetic home is serial;
-// match ledger rows by session, purpose and completion order within that step.
-export function reconcile(result, posts) {
-  const errors = [], joined = [], pending = new Map(), usedRows = new Set();
-  for (const p of posts) {
-    const key = JSON.stringify([p.run,p.step,p.attempt,p.session,p.request]);
-    if (!pending.has(key)) pending.set(key,[]);
-    pending.get(key).push(p);
-  }
-  for (const s of result.streams) {
-    const key = JSON.stringify([s.run,s.step,s.attempt,s.session,s.request]);
-    const http = pending.get(key) ?? [], row = result.ledger.find(r => r.rowid === s.ledgerRow);
-    const entry = s.purpose==='compaction' ? 'maintenance' : entries.get(s.step);
-    if (!entry || row?.entry!==entry) errors.push('entry-mismatch '+key);
-    if (!s.ended || s.overlap || !row || usedRows.has(row.rowid) || row.session_id !== s.session || row.purpose !== s.purpose ||
-        !http.length || s.httpAttempt !== http.length || http.some((p,n)=>p.httpAttempt !== n+1)) errors.push('unaligned '+key);
-    const last = http.at(-1);
-    if (last?.complete && row && (last.usage.input_tokens !== row.input_miss || last.usage.output_tokens !== row.output ||
-        (last.usage.cache_read_input_tokens ?? null) !== row.cache_read || (last.usage.cache_creation_input_tokens ?? null) !== row.cache_write))
-      errors.push('usage-mismatch '+key);
-    if (row) usedRows.add(row.rowid);
-    joined.push({key,ledgerRow:row?.rowid,attempts:http.length,purpose:s.purpose});
-    pending.delete(key);
-  }
-  if (pending.size || result.ledger.length !== result.streams.length || !joined.length) errors.push('unmatched-count');
-  if (result.blocked.length) errors.push('unexpected-endpoint');
-  return {errors,joined};
 }
 
 function execute(env, root, confine, ports) {

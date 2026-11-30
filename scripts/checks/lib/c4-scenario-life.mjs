@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {readFileSync, writeFileSync} from 'node:fs';
-import {until} from '../../measure/lib/qq.mjs';
+import {until} from '../../measure/lib/confinement.mjs';
 import {FixtureUnavailable} from './c4-fixture.mjs';
 import {matchingInputs} from './c4-sessions.mjs';
 

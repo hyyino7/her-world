@@ -1,14 +1,14 @@
+import {setTimeout as delay} from 'node:timers/promises';
 import {connect,createServer} from 'node:net';
 import {once} from 'node:events';
 import {dirname,join} from 'node:path';
 import {realpathSync} from 'node:fs';
 
 // 受限假跑使用系统沙箱限制文件访问，只放行本遍指定的回环端口。
-export function workerPolicy(repo, dir, app, {capture,memory,oneBot}) {
+export function workerPolicy(repo, dir, app, {capture,memory}) {
   const ports = [capture,memory];
-  if (oneBot !== undefined) ports.push(oneBot);
   if (new Set(ports).size!==ports.length || ports.some(port=>!Number.isSafeInteger(port) || port<1 || port>65535))
-    throw Error('本遍的回环端口必须已确定且互异');
+    throw Error('本遍的两个回环端口必须已确定且互异');
   const runtime = dirname(dirname(realpathSync(join(repo,'.venv/bin/python'))));
   const reads = [app, runtime, ...['scripts','dist','vendor','node_modules','.venv'].map(p=>join(repo,p)),
     '/System/Library','/System/Volumes/Preboot/Cryptexes/OS/usr','/usr','/bin','/sbin',
@@ -39,4 +39,14 @@ export function probePort(port) {
     socket.once('error',error=>finish(error.code));
     socket.setTimeout(3000,()=>finish('timeout'));
   });
+}
+
+export async function until(predicate, label, timeout = 30000) {
+  const start = performance.now();
+  do {
+    const result = await predicate();
+    if (result) return result;
+    await delay(30);
+  } while (performance.now() - start < timeout);
+  throw Error('timeout: ' + label);
 }

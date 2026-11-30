@@ -9,12 +9,12 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {workerPolicy,probePort,listenLoopback} from '../../scripts/measure/lib/confinement.mjs';
 
-test('网络规则只允许三个已知端口，缺失、重复或任意端口必须拒绝',()=>{
+test('网络规则只允许两个已知端口，缺失、重复或任意端口必须拒绝',()=>{
   const repo=fileURLToPath(new URL('../../',import.meta.url));
   const policy=ports=>workerPolicy(repo,'/tmp/test-profile','/Applications/Test.app',ports);
-  const ports={capture:12341,memory:12342,oneBot:12343};
+  const ports={capture:12341,memory:12342};
   const rules=policy(ports);
-  assert.deepEqual([...rules.matchAll(/localhost:([^"]+)/g)].map(m=>m[1]),['12341','12342','12343']);
+  assert.deepEqual([...rules.matchAll(/localhost:([^"]+)/g)].map(m=>m[1]),['12341','12342']);
   for (const value of [0,12341,'*',undefined,65536]) assert.throws(()=>policy({...ports,memory:value}),/端口/);
 });
 test('端口探针区分连通、未监听和系统拒绝',async()=>{

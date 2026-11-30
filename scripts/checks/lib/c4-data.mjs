@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {statSync} from 'node:fs';
 import {backupPlan} from '../../lib/offline-backup.mjs';
-import {until} from '../../measure/lib/qq.mjs';
+import {until} from '../../measure/lib/confinement.mjs';
 import {read} from './c4-packages.mjs';
 import {samples, seedWriting, verifyFiles} from './c4-fixture.mjs';
 import {talk} from './c4-sessions.mjs';
