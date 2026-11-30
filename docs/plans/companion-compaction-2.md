@@ -369,4 +369,20 @@
 
 ## 执行结果
 
+- `01-memory-provider.patch` 扩展逐项校验和材料 ID 幂等，补 provider 的兼容、冲突和撤回测试。
+- `02-checkpoint-sources.patch` 按原生事务保存实际来源，整理时过滤正文，发请求前用空系统消息撤下失效检查点。
+- `03-material-recovery.patch` 冻结最近四轮以前的区间，后台入库，首步复核后落下，按持久日志结清回执和轮数。
+- `04-checkpoint-contracts.patch` 覆盖实际请求的工具配对、检查点撤回、计量与冷读。
+- `05-material-contracts.patch` 覆盖并行、慢推理、首步拒绝、区间变化、撤回时机及基础引擎路径。
+- `06-downgrade-scenarios.patch` 补旧版召回造数和材料、撤回的换包续聊路径。
+- `07-execution-record.patch` 更新架构、产品、决定、外置 provider 兼容说明和本执行记录。
+- 通过 `pnpm run build`、`pnpm run check:types`、`pnpm run check:arch`、`pnpm run check:arch -- --report`，架构无新增违规。方案所列六文件 `node --test` 快测最终 59/59 通过，含本机 rc.5 的 C3、C12 假模型请求与重启契约。C4 三份脚本语法检查及 `git diff --check` 通过。
+- `pnpm run test:memory` 环境失败。Python 27/27 通过，Node 3/4 通过，进程生命周期用例被沙箱拒绝 `/bin/ps`（`EPERM`）。`node scripts/measure/companion-requests.mjs --confined` 环境失败，嵌套 `sandbox-exec` 被拒（退出 71），标准预设逐字节对比待复跑。
+- 合成测量 `env -i … node /private/tmp/c12-validate-bench.BuYdhf/measure.mjs` 通过。3 份检查点各 50 条来源，一次 Core 校验含回环 HTTP 和 SQLite，首次 28.50 ms，随后 10 次中位数 29.24 ms。
+- 既有证据（拍板点 12）由主人确认，rc.5 冷读「summary＋replace，无 end」接受该前缀，替换仍可见，宿主追加 `session/end-seed`。本批用材料恢复契约检查，只认同一事务和相邻精确替换，刷盘后扣轮一次。
+- 实现细节：压力契约发现宿主区间可多含末尾空投影。来源凭证记录快照中连续的空节点，由实际 `shadowedSeqs` 确认覆盖范围，修复有效检查点被过早撤下的问题。换模型夹具按宿主收敛条件调整合成窗口和输入长度。
+- 范围按拍板点 11、13、14 执行。会话中已有的召回、精读和跨会话复述沿用原边界，检查点撤下沿用空系统消息和原计量行为，整理请求保留工具配对和省略说明。发布说明留到发版前。
+- 留给合并或发布前：`pnpm run verify`、全量 `test:behavior-list`、C4 实际换包，以及主人的隔离机验收和备份恢复演练。
+- 独立索引从 `7f5323b` 依序 `git apply --cached` 通过，补丁结果与工作区文件一致。7 份补丁均符合文件和行数阈值，主索引和 HEAD 保持原状。
+
 ## 审查结论
