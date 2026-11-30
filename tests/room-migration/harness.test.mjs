@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { emptyHomeState } from '#feiyu-home';
 import { runRoomMigration } from './harness.mjs';
@@ -29,4 +29,37 @@ test('步骤未写成目标状态时不写完成凭证，也不执行后续步�
     'plan-references': { reached: () => assert.fail('执行了后续步骤') },
   }), /body-references/);
   assert.equal(existsSync(fixture.completionFile), false);
+});
+
+test('身体字段不符合现行读取要求时保留原件并拒绝放行', t => {
+  const fixture = files(t);
+  for (const invalid of [{ gardenClockEnabled: 'false' }, { offlineBodyWindow: {} }]) {
+    const original = JSON.stringify({ ...emptyHomeState(), ...invalid });
+    writeFileSync(fixture.homeFile, original);
+    assert.throws(() => runRoomMigration(fixture), /迁移未放行/);
+    assert.equal(readFileSync(fixture.homeFile, 'utf8'), original);
+    assert.equal(existsSync(fixture.completionFile), false);
+  }
+});
+
+test('身体文件或所属目录是链接时拒绝放行，缺档时不初始化', t => {
+  const fixture = files(t);
+  const root = dirname(fixture.homeFile);
+  const original = readFileSync(fixture.homeFile);
+  const linkedDirectory = join(root, 'linked-directory');
+  symlinkSync(root, linkedDirectory, 'dir');
+  assert.throws(() => runRoomMigration({ ...fixture, homeFile: join(linkedDirectory, 'home.json') }), /迁移未放行/);
+
+  const target = join(root, 'original.json');
+  rmSync(fixture.homeFile);
+  writeFileSync(target, original);
+  for (const link of [symlinkSync, linkSync]) {
+    link(target, fixture.homeFile);
+    assert.throws(() => runRoomMigration(fixture), /迁移未放行/);
+    rmSync(fixture.homeFile);
+  }
+  assert.throws(() => runRoomMigration(fixture), /迁移未放行/);
+  assert.equal(existsSync(fixture.homeFile), false);
+  assert.equal(existsSync(fixture.completionFile), false);
+  assert.deepEqual(readFileSync(target), original);
 });
