@@ -73,7 +73,7 @@ pnpm --dir prototypes/room-navigation/recast install --frozen-lockfile --ignore-
 pnpm run check:room-nav
 ```
 
-命令用已安装 DSH 的 Electron，在临时 HOME 和 DSH profile 中初始化宿主，再由 Cordis Context 加载两套原型。输出每个场景的结果、代码行数、安装依赖体积及许可，以及堵门编辑的重建和校验耗时。若 Electron 退出 `SIGABRT` 或创建临时目录报 `EPERM`，在沙箱外重跑同一命令。布局口径和阶段 0 实测见[导航对比结果](../prototypes/room-navigation/README.md)。
+命令用已安装 DSH 的 Electron，在临时 HOME 和 DSH profile 中初始化宿主，再由 Cordis Context 加载两套原型。输出每个场景的结果、代码行数、安装依赖体积及许可，以及堵门编辑的重建和校验耗时。若 Electron 退出 `SIGABRT` 或创建临时目录报 `EPERM`，在沙箱外重跑同一命令。布局口径和阶段 0 实测见源码检出里的 `prototypes/room-navigation/README.md`（不随包发布）。
 
 <a id="migration-inventory"></a>
 
