@@ -2,7 +2,7 @@ import {createRequire} from 'node:module';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import type {ToolDefinition} from '@deepseek-ai/dsh-tools';
 import {companionPresets} from '../../core/companion-presets.js';
-import {closedDiaryRefusal} from '#dsh-world/life/diary';
+import {closedDiaryRefusal} from '../../world/reflection.js';
 import {formatLocalTime} from '#dsh-world/timeContext';
 import {homeSpend} from '../../core/usage/totals.js';
 import { fail, object, requiredText, type ConsoleOperation } from '../../core/tables/console.js';
@@ -13,8 +13,9 @@ import type {SessionId} from '@deepseek-ai/dsh-session';
 import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {createHash} from 'node:crypto';
-import { createLifeRuntime, type LifeDeps } from '#dsh-world/life/runtime';
-import { createLifeStore, durableWrite } from '#dsh-world/life/lifeStore';
+import { createLifeRuntime, createLifeStore } from '../../world/life.js';
+import { durableWrite } from '../../world/life/lifeStore.js';
+import type { LifeDeps } from '../../world/life/runtime.js';
 import { registerWorldPrompt } from '../../core/native/prompt.js';
 import type { PetCoreHost } from '../../core/index.js';
 import { ensureCompanionHomeSession, isCompanionHome, resolveCompanionHome, resolveHomeAgent } from '../../core/companion-foundation.js';
@@ -43,7 +44,7 @@ import {lookupLifeOutlet} from '../outlets.js';
 
 type Runtime = ReturnType<typeof createLifeRuntime>;
 type AlarmHost = Pick<Runtime, 'planNext'|'cancelAlarm'|'checkAlarm'>;
-const {lifeTools} = createRequire(import.meta.url)('#dsh-world/life/tools') as {
+const {lifeTools} = createRequire(import.meta.url)('../../world/life/tools.js') as {
   lifeTools(host: AlarmHost & {notifier:{outlets:[]}}): ToolDefinition[];
 };
 interface Workspace { id: string; path: string; sessionIds: readonly string[]; attachSession(id: string): Promise<void> }

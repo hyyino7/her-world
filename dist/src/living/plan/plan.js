@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { withLivingCaller } from '../index.js';
-import { createLifeStore, LIFE_STATE_MAX_BYTES } from '#dsh-world/life/lifeStore';
+import { createLifeStore } from '../../world/life.js';
+import { LIFE_STATE_MAX_BYTES } from '../../world/life/lifeStore.js';
 import { PLAN_KINDS, isPlanKind, isPlanBodyAction, isPlanEconomyOperation, isPlanGardenOperation, isBodyMetric, PlannedAdmissionWaitError } from '../../contracts/behavior.js';
 import { requirePresentationSlot } from '../body/animation-slots.js';
 import { gardenReceiptText } from '../body/garden-receipt.js';

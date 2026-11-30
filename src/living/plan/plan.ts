@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {withLivingCaller, type RecordCommandEffect} from '../index.js';
-import { createLifeStore, LIFE_STATE_MAX_BYTES, type LifeStore } from '#dsh-world/life/lifeStore';
+import { createLifeStore } from '../../world/life.js';
+import { LIFE_STATE_MAX_BYTES, type LifeStore } from '../../world/life/lifeStore.js';
 import type { CompanionBehavior } from '../body/plugin.js';
 import { PLAN_KINDS, isPlanKind, isPlanBodyAction, isPlanEconomyOperation, isPlanGardenOperation, isBodyMetric,
   PlannedAdmissionWaitError, type BodyMetric, type PlanKind, type PlannedActivity, type PlannedAdmissionWait } from '../../contracts/behavior.js';

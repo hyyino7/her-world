@@ -1,7 +1,7 @@
 import {closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import type {DatabaseSync} from 'node:sqlite';
-import {durableWrite} from '#dsh-world/life/lifeStore';
+import {durableWrite} from '../../world/life/lifeStore.js';
 import {check, reject, unavailable} from '../../core/storage.js';
 import {decodeMigrationJournal, parseMigrationJournal} from '../../core/storage-migration.js';
 

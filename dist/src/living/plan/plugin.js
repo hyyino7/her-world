@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { companionPresets } from '../../core/companion-presets.js';
-import { closedDiaryRefusal } from '#dsh-world/life/diary';
+import { closedDiaryRefusal } from '../../world/reflection.js';
 import { formatLocalTime } from '#dsh-world/timeContext';
 import { homeSpend } from '../../core/usage/totals.js';
 import { fail, object, requiredText } from '../../core/tables/console.js';
@@ -9,8 +9,8 @@ import { reviewDiaryStatus } from './review-completion.js';
 import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { createLifeRuntime } from '#dsh-world/life/runtime';
-import { createLifeStore, durableWrite } from '#dsh-world/life/lifeStore';
+import { createLifeRuntime, createLifeStore } from '../../world/life.js';
+import { durableWrite } from '../../world/life/lifeStore.js';
 import { registerWorldPrompt } from '../../core/native/prompt.js';
 import { ensureCompanionHomeSession, isCompanionHome, resolveCompanionHome, resolveHomeAgent } from '../../core/companion-foundation.js';
 import { createHomeStore } from './home-store.js';
@@ -30,7 +30,7 @@ import { recordGardenPause } from '../economy/garden-clock.js';
 import { lifeDirectories, readLifeControl, readLifeSettings, safeLifeFile } from './control-file.js';
 import { InFlight, LivingView, mountLivingArea, sameHomeBinding, settleCleanup, withLivingCaller } from '../index.js';
 import { lookupLifeOutlet } from '../outlets.js';
-const { lifeTools } = createRequire(import.meta.url)('#dsh-world/life/tools');
+const { lifeTools } = createRequire(import.meta.url)('../../world/life/tools.js');
 /** The upstream fact layer is the only state writer. World owns scheduling,
  * journal and native home recovery; Core owns every model step and Memory. */
 export class CompanionLife {
