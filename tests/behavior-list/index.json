@@ -2489,6 +2489,15 @@
       "name": "EX-12 旧字符串调用和桌宠播放证据兼容",
       "l1Stage": "阶段 2",
       "families": []
+    },
+    {
+      "id": "EX-13",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/extract-distill.test.mjs",
+      "name": "EX-13 主人纠正推断时保留原话和同句人物卡，纠正后的事实只由主人改",
+      "l1Stage": "阶段 2",
+      "families": []
     }
   ]
 }

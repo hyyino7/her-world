@@ -246,9 +246,9 @@ class MemoryPort:
         return [json.loads(row["metadata_json"]) for row in rows]
 
     def source_decision(self, source_id: str, revision: str | None = None, seen: frozenset = frozenset(),
-                        memo: dict | None = None, container: bool = False, allow_corrected_spans: bool = False) -> str:
+                        memo: dict | None = None, container: bool = False) -> str:
         memo = {} if memo is None else memo
-        key = (source_id, revision, container, allow_corrected_spans)
+        key = (source_id, revision, container)
         if key in memo:
             return memo[key]
         if key in seen or len(seen) >= 2048:
@@ -276,8 +276,8 @@ class MemoryPort:
             if decision != "eligible":
                 return decision
         derived = source["metadata"].get("pet_derived")
-        parents = [self.source_decision(dep["id"], dep["revision"], seen | {key}, memo,
-                                        allow_corrected_spans=bool(derived)) if dep.get("revision") else "unknown"
+        parents = [self.source_decision(dep["id"], dep["revision"], seen | {key}, memo)
+                   if dep.get("revision") else "unknown"
                    for dep in source["metadata"].get("pet_roots", [])]
         if "ineligible" in parents:
             return "ineligible"
@@ -301,8 +301,6 @@ class MemoryPort:
                 return "ineligible"
             if "unknown" in children:
                 return "unknown"
-            if not allow_corrected_spans and self.corrected_quotes(source_id):
-                return "ineligible"
         memo[key] = "eligible"
         return memo[key]
 
@@ -358,32 +356,7 @@ class MemoryPort:
             if start < span["end"] and span["start"] < end and self.source_decision(
                     ref["source_id"], ref["revision"], seen, memo, container=True) != "eligible":
                 return False
-        if corrected := self.corrected_quotes(source_id):
-            raw = self.source(source_id)
-            for text in corrected:
-                position = raw["content"].find(text)
-                if position >= 0 and start < position + len(text) and position < end:
-                    return False
         return True
-
-    def corrected_quotes(self, source_id: str) -> list[str]:
-        # Owner correction marks an existing derived observation superseded.
-        # Its old span carries the same exclusion as a superseded legacy excerpt.
-        with self.service.db.exclusive() as conn:
-            rows = conn.execute("""
-                SELECT quote.value AS quote, json_extract(obs.metadata_json, '$.pet_superseded_by') AS replacements
-                FROM observations AS obs, json_each(obs.metadata_json, '$.pet_quotes') AS quote
-                WHERE json_extract(obs.metadata_json, '$.pet_superseded_by') IS NOT NULL
-                  AND json_extract(quote.value, '$.source.id') = ?
-            """, (source_id,)).fetchall()
-        corrected = []
-        for row in rows:
-            quote = json.loads(row["quote"])
-            if not any((new := self.source(dep["id"])) and any(
-                    kept["source"] == quote["source"] and kept["text"] == quote["text"]
-                    for kept in new["metadata"].get("pet_quotes", [])) for dep in json.loads(row["replacements"])):
-                corrected.append(quote["text"])
-        return corrected
 
     def evidence_excerpts(self, scope: dict, sources: list[dict], quotes: list[str] | None) -> list[dict]:
         """Model chooses meaning/quotes; deterministic code only checks attribution.
@@ -759,6 +732,8 @@ class MemoryPort:
                 quotes = self.authored_quotes(conn, sources, evidence_quotes, kind=FACT, subject="主人", mode=DIRECT)
                 sources = [self.capture_derived(scope, ["correct", memory_id, old["version"]], quotes)[0]]
                 old_meta = dict(old_meta, pet_version=expected_version + 1)
+                if old_meta.get("pet_kind") == FACT:
+                    old_meta.update(pet_subject="主人", pet_mode=DIRECT)
             else:
                 sources = self.evidence_excerpts(scope, sources, evidence_quotes)
             if not sources or self.validate(scope, sources=sources)["decision"] != "eligible":

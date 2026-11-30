@@ -173,6 +173,31 @@ test('EX-6 撤回独立条目时人物卡和原话继续有效', async t => {
   await f.end(turn);
 });
 
+test('EX-13 主人纠正推断时保留原话和同句人物卡，纠正后的事实只由主人改', async t => {
+  const f = await setup(t);
+  const original = '主人提到了同事小周。', replacement = '小周是我的邻居。';
+  const first = await begin(f,original);
+  const fact = await write(f,first,{kind:'事实',subject:'小周',mode:'我推断',
+    content:'我推断小周和主人一起工作。',evidence_quotes:[original]});
+  const card = await write(f,first,{kind:'人物',subject:'小周',
+    content:'我和主人聊到的小周',evidence_quotes:[original]});
+  await f.end(first);
+  const second = await begin(f,replacement);
+  const corrected = await f.tool(second,'pet_memory_correct',{memory_id:fact.memoryId,expected_version:fact.revision,
+    content:'我记得主人说小周是邻居。',evidence_quotes:[replacement]});
+  assert.equal(corrected.revision,2);
+  assert.ok(quoteFor(await browse(f,second),original).ref);
+  assert.equal((await detail(f,card.memoryId)).evidence_quotes[0].text,original);
+  const {memory,evidence_quotes} = await detail(f,corrected.memoryId);
+  assert.equal(evidence_quotes[0].text,replacement);
+  assert.deepEqual([memory.metadata.pet_subject,memory.metadata.pet_mode],['主人','本人说']);
+  assert.equal(await write(f,second,{kind:'事实',subject:'小周',mode:'我推断',
+    memory_id:corrected.memoryId,expected_version:corrected.revision,
+    content:'我还是推断小周和主人一起工作。',evidence_quotes:[replacement]}),
+    '这条不是我写的人物卡、约定、情节或我自己的推断，我不能改；主人说过的事只有主人能改。');
+  await f.end(second);
+});
+
 test('EX-7 约定改期和取消各有证据，旧版本被拒且重放幂等', async t => {
   const f = await setup(t);
   const first = await begin(f,'我们约周五见。');
