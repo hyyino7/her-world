@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { PetCoreHost } from './index.js';
 import type { PetWorld } from '../world/service.js';
-import { type CompanionWritingScope } from './companion-writing.js';
+import { type CompanionWritingScope } from '../memory/records/companion-writing.js';
 import type { HomeBinding } from './workspace.js';
 /** Core selects one canonical record location independently of Life. */
 export declare function companionWritingScope(ctx: Context, host: PetCoreHost): CompanionWritingScope | undefined;

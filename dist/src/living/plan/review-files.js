@@ -1,7 +1,7 @@
 import { lstatSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { formatLocalTime } from '#dsh-world/timeContext';
-import { companionWritingFile } from '../../core/companion-writing.js';
+import { companionWritingFile } from '../../memory/records/companion-writing.js';
 import { companionRecordPaths } from '../../core/record-paths.js';
 const validDay = (day) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)
     && Number.isFinite(Date.parse(day + 'T00:00:00Z')) && new Date(day + 'T00:00:00Z').toISOString().slice(0, 10) === day;

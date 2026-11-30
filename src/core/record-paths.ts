@@ -39,3 +39,9 @@ export function initializeCompanionRecords(root: string) {
 }
 
 export const COMPANION_ALBUM_FILES = ['album.sqlite', 'album.sqlite-wal', 'album.sqlite-shm', 'album.sqlite-journal', 'index.json'] as const;
+
+export function checked(path: string, directory = false) {
+  const stat = lstatSync(path, {throwIfNoEntry:false});
+  if (stat && (stat.isSymbolicLink() || (directory ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1)))
+    throw Error('Companion archive path is invalid');
+}

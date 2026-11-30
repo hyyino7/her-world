@@ -1,17 +1,12 @@
-import { constants, closeSync, fstatSync, lstatSync, openSync, readFileSync } from 'node:fs';
+import { constants, closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createDiaryReader } from '#dsh-world/life/diary';
 import { createPhotoStore } from '#dsh-world/life/photos';
 import { durableWrite } from '#dsh-world/life/lifeStore';
 import { sameHomeBinding } from './home-binding.js';
-import { COMPANION_ALBUM_FILES, companionRecordPaths, prepareRecordDirectory } from './record-paths.js';
-import { readCompanionWriting, companionWritingFile } from './companion-writing.js';
+import { COMPANION_ALBUM_FILES, checked, companionRecordPaths, prepareRecordDirectory } from './record-paths.js';
+import { checkJournalDay, diaryDates, readSelf } from '../memory/records/journal.js';
+import { readCompanionWriting, companionWritingFile } from '../memory/records/companion-writing.js';
 import { bytesDigest, check } from './storage.js';
-function checked(path, directory = false) {
-    const stat = lstatSync(path, { throwIfNoEntry: false });
-    if (stat && (stat.isSymbolicLink() || (directory ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1)))
-        throw Error('Companion archive path is invalid');
-}
 /** The original diary reader and album store, owned by Core rather than a scheduler. */
 export class CompanionRecordLibrary {
     root;
@@ -39,14 +34,10 @@ export class CompanionRecordLibrary {
         forget: (...args) => this.album().forget(...args),
     });
     dates(activityDays = () => []) {
-        checked(this.paths.diaryDir, true);
-        return [...new Set([...createDiaryReader(this.paths.diaryDir).dates(), ...activityDays()])].sort().reverse();
+        return [...new Set([...diaryDates(this.paths.diaryDir), ...activityDays()])].sort().reverse();
     }
     journal(day, readActivity = () => []) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(day))
-            throw Error('日期无效');
-        checked(this.paths.diaryDir, true);
-        checked(join(this.paths.diaryDir, day + '.md'));
+        checkJournalDay(this.paths.diaryDir, day);
         return { day, activity: readActivity(day) };
     }
     close() { this.photos?.close(); this.photos = undefined; }
@@ -79,10 +70,7 @@ export class CoreRecords {
             sessionIds: current?.sessionIds ?? [], isHome: () => false };
     }
     async readSelf(workspaceId) {
-        const scope = this.scope(workspaceId), file = companionWritingFile({ workspace: this.workspace }, scope, 'self.md');
-        const content = await readCompanionWriting({ workspace: this.workspace }, scope, 'self.md');
-        companionWritingFile({ workspace: this.workspace }, scope, 'self.md');
-        return { text: content ?? '', revision: bytesDigest(Buffer.from(content ?? '')), path: file };
+        return readSelf({ workspace: this.workspace }, this.scope(workspaceId));
     }
     async saveSelf(workspaceId, expectedRevision, value, validate) {
         const home = this.workspace.homeScope();

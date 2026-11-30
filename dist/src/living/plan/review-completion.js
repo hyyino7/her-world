@@ -1,6 +1,6 @@
 import { readFileSync, lstatSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { companionWritingFile } from '../../core/companion-writing.js';
+import { companionWritingFile } from '../../memory/records/companion-writing.js';
 /** Verify the original native receipt and the canonical file, never reply text.
  * An already existing dated record closes a stale retry without rewriting it. */
 export function reviewDiaryStatus(host, scope, day, session, messageId) {

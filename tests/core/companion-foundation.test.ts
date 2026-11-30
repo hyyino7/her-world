@@ -9,7 +9,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import type { Result } from '../../src/contracts/common.js';
 import { createCore } from '../../src/core/index.js';
 import { companionWritingScope, isCompanionHome, renderCompanionFoundation, resolveCompanionHome } from '../../src/core/companion-foundation.js';
-import { readSelfPrompt, trackCompanionWriting } from '../../src/core/companion-writing.js';
+import { readSelfPrompt, trackCompanionWriting } from '../../src/memory/records/companion-writing.js';
 import { createWorldService } from '../../src/world/service.js';
 
 const ok = <T>(r:Result<T>) => {if (!r.ok) throw Error(r.error.message); return r.value;};

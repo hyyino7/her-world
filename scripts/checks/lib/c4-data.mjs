@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
-import {statSync} from 'node:fs';
+import {existsSync, statSync} from 'node:fs';
 import {backupPlan} from '../../lib/offline-backup.mjs';
 import {until} from '../../measure/lib/confinement.mjs';
 import {read} from './c4-packages.mjs';
@@ -41,7 +41,10 @@ export async function dataChecks(p, state, check) {
   await check('exports', async () => {
     const directory = join(p.root, '.chatpet');
     verifyFiles(directory);
-    const {readCompanionWriting} = await p.fromPackage('core/companion-writing.js');
+    const recordsPath = 'memory/records/companion-writing.js';
+    const dist = join(p.profile, 'node_modules/her-world/dist/src');
+    const {readCompanionWriting} = await p.fromPackage(
+      existsSync(join(dist, recordsPath)) ? recordsPath : 'core/companion-writing.js');
     const scope = {id:p.workspace.id, directory, timeZone:'UTC', sessionIds:p.sessionIds(), isHome:id => id === state.old.home};
     for (const [name, expected] of Object.entries(samples)) assert.equal(await readCompanionWriting(p.host, scope, name), expected);
   });

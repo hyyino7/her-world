@@ -17,3 +17,4 @@ export declare function initializeCompanionRecords(root: string): {
     photoDirectory: string;
 };
 export declare const COMPANION_ALBUM_FILES: readonly ["album.sqlite", "album.sqlite-wal", "album.sqlite-shm", "album.sqlite-journal", "index.json"];
+export declare function checked(path: string, directory?: boolean): void;

@@ -1,7 +1,7 @@
 import {lstatSync} from 'node:fs';
 import {join,relative,resolve,sep} from 'node:path';
 import {formatLocalTime} from '#dsh-world/timeContext';
-import {companionWritingFile,type CompanionWritingScope} from '../../core/companion-writing.js';
+import {companionWritingFile,type CompanionWritingScope} from '../../memory/records/companion-writing.js';
 import {companionRecordPaths} from '../../core/record-paths.js';
 import type {PetCoreHost} from '../../core/index.js';
 

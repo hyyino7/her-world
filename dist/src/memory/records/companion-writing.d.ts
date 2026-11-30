@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis';
-import type { PetCoreHost } from './index.js';
+import type { PetCoreHost } from '../../core/index.js';
 export interface CompanionWritingScope {
     id: string;
     directory: string;

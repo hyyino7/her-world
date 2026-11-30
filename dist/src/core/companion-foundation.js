@@ -5,7 +5,7 @@ import { Faults } from '#dsh-world/faults';
 import { renderTemplate } from '#dsh-world/worldPrompt';
 import { check } from './storage.js';
 import { registerWorldPrompt } from './native/prompt.js';
-import { readSelfPrompt, trackCompanionWriting } from './companion-writing.js';
+import { readSelfPrompt, trackCompanionWriting } from '../memory/records/companion-writing.js';
 import { companionRecordPaths } from './record-paths.js';
 function workspace(ctx, host) {
     const native = ctx, current = host.workspace.status();

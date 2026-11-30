@@ -3,8 +3,8 @@ import { join, relative, resolve, sep } from 'node:path';
 import { collectPaths } from '#dsh-world/life/activity';
 import { readStable } from '#dsh-world/memoryFiles';
 import { renderSelf } from '#dsh-world/self';
-import { check } from './storage.js';
-import { companionRecordPaths } from './record-paths.js';
+import { check } from '../../core/storage.js';
+import { companionRecordPaths } from '../../core/record-paths.js';
 const owned = (path) => path === 'self.md' || /^(?:diary|self\.history)\/\d{4}-\d{2}-\d{2}\.md$/.test(path);
 export function companionWritingFile(host, scope, name) {
     const current = host.workspace.status();

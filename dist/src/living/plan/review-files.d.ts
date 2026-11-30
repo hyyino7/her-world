@@ -1,4 +1,4 @@
-import { type CompanionWritingScope } from '../../core/companion-writing.js';
+import { type CompanionWritingScope } from '../../memory/records/companion-writing.js';
 import type { PetCoreHost } from '../../core/index.js';
 export interface LifeReviewFileAccess {
     workspaceId: string;
