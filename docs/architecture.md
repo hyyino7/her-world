@@ -991,10 +991,9 @@ Memory 经 `companionPorts` 登记 `readyCompactionMaterial` 和 `reportCompacti
 | 换包安全点标记（带 Bank 版本号） | Memory 的元数据 | Memory | 主人在 Console 执行「准备换包」，导出器补完导出后写入；`dafeiyu-setup` 换包前核对标记和 Bank 版本，对不上就拒绝换包 | — |
 | 撤回日志（Bank 之外的副本） | Core 新 kind，加进离线恢复器的保留名单 | Memory | 撤回时同步写入；恢复旧备份后，把备份之后的撤回重新应用一次 | — |
 | 原话的标注 | Bank 观察的 metadata | Memory | 标注接口（条件更新） | 换绑 |
-| 派生观察、情节、人物、事实、约定 | Bank | Memory | 写入流水线（提炼 → 核验 → 对账）；她自己做的纠正只更新派生条目 | 换绑；后台模型停用时不写 |
+| 派生观察、情节、人物、事实、约定 | Bank | Memory | 她在回顾和对话里经记忆工具写入，程序核验后落库；她自己做的更新另建新版本 | 换绑 |
 | 来源可见性（「只给主人」等） | Bank 条目的 metadata | Memory | 写入流水线，以及主人的操作 | — |
 | 体验块 | Memory 的记录 | Memory | 条件写入：带注意力顺序号和预期版本 | 换绑 |
-| 提炼游标和重试 | Memory 的记录 | Memory | 写入流水线 | — |
 | 回顾凭证（日期、状态、导出和压缩进度） | Living 的记录 | Life | 回顾驱动器 | Life 暂停或卸载 |
 | 约定唤醒 | Living 的记录（复用计划的唤醒） | Life | 重算接口 | — |
 | 迁移进度 | Memory 的元数据 | Memory | 迁移器 | — |
