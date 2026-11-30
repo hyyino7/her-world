@@ -1,3 +1,5 @@
+import vm from 'node:vm';
+import ts from 'typescript';
 import assert from 'node:assert/strict';
 import {mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -8,11 +10,10 @@ import {Context} from '@deepseek-ai/cordis';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import Tools from '@deepseek-ai/dsh-tools';
 import {
-  corePlugin, memoryPlugin, lifePlugin, desktopPlugin, roomPlugin, channelsPlugin, voicePlugin, emotionPlugin,
+  corePlugin, memoryPlugin, lifePlugin, desktopPlugin, roomPlugin, voicePlugin, emotionPlugin,
 } from '../../dist/tests/behavior-list/entries.js';
 import * as consolePlugin from '../../dist/src/console/plugin.js';
 import {createCore} from '../../dist/src/core/index.js';
-import {qqTransport} from '../behavior-list/qq-transport.mjs';
 import {value} from '../behavior-list/fixture.mjs';
 
 const nativeUnavailable = ['unavailable', 'Native component is not available'];
@@ -28,15 +29,10 @@ const disabledMemory = ['disabled', 'Memory is off for the next turn in every co
 const closedDesktop = ['disabled', 'Desktop window is closed'];
 const unboundDesktop = ['unavailable', 'Bind a workspace to open the desktop'];
 const unavailableExpression = ['unavailable', 'Requires a bound workspace and expression assets'];
-const qqStates = {
-  off: ['disabled', 'QQ is off'],
-  unavailable: ['unavailable', 'QQ is disconnected'],
-  online: ['ready', null, ['receive', 'reply']],
-};
 const rowOrder = [
   ['core.conversation', 'core'], ['memory.lifecycle', 'memory'], ['life.pursuits', 'life'],
   ['desktop.presentation', 'desktop'], ['desktop.body', 'desktop'], ['desktop.room', 'desktop'],
-  ['channel.qq', 'qq'], ['voice.speech', 'voice'], ['console.operations', 'console'], ['emotion.expression', 'emotion'],
+  ['voice.speech', 'voice'], ['console.operations', 'console'], ['emotion.expression', 'emotion'],
 ];
 function rows(order, statuses) {
   return order.flatMap(([id, owner]) => {
@@ -47,7 +43,7 @@ function rows(order, statuses) {
 }
 
 // 以 ceb3529 的公开输出为基准。模块卸载造成的变化集中在缺席期望里。
-function expected({bound, desktopOpen, qq, hear, missing}) {
+function expected({bound, desktopOpen, hear, missing}) {
   const desktop = desktopOpen ? ready : bound ? closedDesktop : unboundDesktop;
   const all = {
     'core.conversation': bound
@@ -58,7 +54,6 @@ function expected({bound, desktopOpen, qq, hear, missing}) {
     'desktop.presentation': [...desktop, operations.presentation],
     'desktop.body': [...desktop, operations.body],
     'desktop.room': bound ? ['ready', null, ['view', 'garden', 'history']] : ['unavailable', 'Bind a workspace to open the room'],
-    'channel.qq': qqStates[bound ? qq : 'off'],
     'voice.speech': !bound ? ['unavailable', 'Bind a workspace to use speech']
       : hear ? ['ready', null, ['speak', 'hear']] : ['degraded', 'Speech recognition provider is unavailable', ['speak']],
     'emotion.expression': bound ? ['ready', null, ['express', 'recordPlayback']] : unavailableExpression,
@@ -68,7 +63,6 @@ function expected({bound, desktopOpen, qq, hear, missing}) {
     petLife: {'life.pursuits': null},
     petDesktop: {'desktop.presentation': null, 'desktop.body': null},
     petRoom: {'desktop.room': null},
-    petChannels: {'channel.qq': null},
     voice: {'voice.speech': null},
     console: {'console.operations': null},
     petEmotion: {'emotion.expression': null},
@@ -113,10 +107,7 @@ async function pluginFixture(t) {
     return fiber;
   };
 
-  let desktopOpen = false, hear = false, qq = 'off';
-  const transport = qqTransport(t);
-  const fakeTransport = globalThis.__behaviorQQTransport;
-  globalThis.__behaviorQQTransport = options => ({...fakeTransport(options), getState: () => qq});
+  let desktopOpen = false, hear = false;
   const workspace = {id: 'world', path: temp.repo, title: 'Fixture', sessionIds: [], status: () => 'ok'};
   const routes = new Map();
   const peer = {principal: {kind: 'owner'}, signal: new AbortController().signal};
@@ -143,7 +134,7 @@ async function pluginFixture(t) {
   const host = root.get('petCore');
   const plugins = {
     console: consolePlugin, petMemory: memoryPlugin, petLife: lifePlugin, petDesktop: desktopPlugin, petRoom: roomPlugin,
-    petChannels: channelsPlugin, voice: voicePlugin, petEmotion: emotionPlugin,
+    voice: voicePlugin, petEmotion: emotionPlugin,
   };
   const loaded = new Map();
   const component = service => service === 'voice' ? host.native.voiceTable.lookup(root) : root.get(service);
@@ -173,22 +164,9 @@ async function pluginFixture(t) {
         workspace: {id: workspace.id, path: workspace.path, title: workspace.title}}));
       assert.equal(value(await host.services.workspace.initialize(request(), {expectedPreferencesRevision: saved.revision})).state, 'ready');
     },
-    async setQQ(bound, state) {
-      qq = state;
-      const channels = root.get('petChannels');
-      if (!bound || !channels) return;
-      const {messaging} = await channels.request(workspace.id, 'channelStatus', {});
-      if (messaging.config.qq.enabled !== (state !== 'off')) {
-        await channels.request(workspace.id, 'messagingSettings', {
-          expected: messaging.config, next: {qq: {enabled: state !== 'off', accountId: '100'}},
-        });
-      }
-      if (state !== 'off') assert.ok(transport.gateway, 'QQ 已连接合成传输层');
-    },
     setPresentation(open, recognition) {desktopOpen = open; hear = recognition;},
     async list() {return value(await host.services.core.listCapabilities(request(), {}));},
     async sourcePolicies() {
-      await root.get('petChannels').refresh();
       return host.native.sourceTable.policyRows();
     },
     async snapshot() {
@@ -202,11 +180,11 @@ async function pluginFixture(t) {
   };
 }
 
-test('全部模块加载后登记九行会话策略，且每个授权面引用有效的行为清单条目', async t => {
+test('全部模块加载后登记现有会话策略，且每个授权面引用有效的行为清单条目', async t => {
   const f = await pluginFixture(t);
   await f.bind();
   const policies = await f.sourcePolicies();
-  assert.deepEqual(policies.map(policy => policy.row), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(policies.map(policy => policy.row), [1, 2, 3, 4, 7, 8, 9]);
   const index = JSON.parse(readFileSync(new URL('../behavior-list/index.json', import.meta.url), 'utf8'));
   const behaviorIds = new Set(index.entries.map(entry => entry.id));
   for (const policy of policies) {
@@ -224,13 +202,10 @@ test('能力输出逐行匹配旧版，覆盖单模块卸载和恢复', async t 
   for (const bound of [false, true]) {
     if (bound) await f.bind();
     async function compare(missing, phase) {
-      for (const qq of Object.keys(qqStates)) {
-        await f.setQQ(bound, qq);
-        for (const desktopOpen of [false, true]) for (const hear of [false, true]) {
-          f.setPresentation(desktopOpen, hear);
-          const scenario = {bound, desktopOpen, qq, hear, missing};
-          assert.deepEqual(await f.list(), expected(scenario), JSON.stringify({phase, ...scenario}));
-        }
+      for (const desktopOpen of [false, true]) for (const hear of [false, true]) {
+        f.setPresentation(desktopOpen, hear);
+        const scenario = {bound, desktopOpen, hear, missing};
+        assert.deepEqual(await f.list(), expected(scenario), JSON.stringify({phase, ...scenario}));
       }
     }
     await compare(undefined, '全部加载');
@@ -282,10 +257,12 @@ test('设置页缺席状态、哔哩哔哩和 Memory 使用各自的显示规则
   const f = await pluginFixture(t);
   await f.bind();
   const snapshot = await f.snapshot();
-  const capabilities = snapshot.capabilities.filter(({owner}) => !['emotion', 'desktop', 'life', 'qq', 'voice'].includes(owner));
+  const capabilities = snapshot.capabilities.filter(({owner}) => !['emotion', 'desktop', 'life', 'voice'].includes(owner));
   for (const path of ['../../src/console/client.js', '../../src/desktop/platform/client.js']) {
     const {render, effects} = renderStatus(path, {...snapshot, capabilities});
     const initial = render();
+    assert.ok(!initial.some(node => node?.props?.role === 'tab' && node.children[0] === '连接'));
+    assert.ok(!initial.some(node => node?.type === 'button' && node.children.includes('连接聊天渠道')));
     // 通过实际的页面挂载、快照请求和工作区标签打开运行状态。
     const cleanup = effects.map(effect => effect()).filter(Boolean);
     t.after(() => cleanup.forEach(dispose => dispose()));
@@ -295,7 +272,44 @@ test('设置页缺席状态、哔哩哔哩和 Memory 使用各自的显示规则
     const terms = descendants(detail).filter(node => ['dt', 'dd'].includes(node?.type)).map(node => node.children[0]);
     assert.deepEqual(terms, [
       '核心服务', '可用', '记忆', '未运行，按需启动', '情绪', '不可用', '桌宠', '不可用', '生活', '不可用',
-      'QQ', '不可用', '哔哩哔哩', '未报告', '语音', '不可用', 'World 基础组件', '已加载 ' + snapshot.worldModules.length + ' 项',
+      '哔哩哔哩', '未报告', '语音', '不可用', 'World 基础组件', '已加载 ' + snapshot.worldModules.length + ' 项',
     ], path);
   }
+});
+
+const source=readFileSync(new URL('../../src/console/client.js',import.meta.url),'utf8');
+const parsed=ts.createSourceFile('client.js',source,ts.ScriptTarget.Latest,true);
+let roleBlock,settingsPage;function visit(node){if(ts.isFunctionDeclaration(node)&&node.name?.text==='SettingsPage')settingsPage=node;if(ts.isIfStatement(node)&&node.expression.getText(parsed)==="active === 'role'")roleBlock=node.getText(parsed);ts.forEachChild(node,visit);}visit(parsed);assert.ok(roleBlock);assert.ok(settingsPage);
+const saveMethod=settingsPage.body.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='save').getText(parsed);
+const clone=value=>JSON.parse(JSON.stringify(value));
+for(const bound of [true,false])test(`R6-01: actual role/profile view forwards its captured ${bound?'bound':'explicitly unbound'} editor scope`,async()=>{
+  const actions=[],calls=[],expectedScope={preferencesRevision:7,workspaceId:bound?'A':null,storageId:bound?'bank-A':null};
+  const context=vm.createContext({
+    active:'role',prefix:'test',ready:bound,boundId:bound?'A':null,workspaceId:bound?'A':null,identityDirty:true,profileDirty:true,
+    snapshot:{editorScope:expectedScope,identity:{revision:3,displayName:'A'},profile:{revision:4}},draft:{identity:{displayName:'New A',character:'New role'},profile:'New user'},
+    h:(type,props,...children)=>({type,props,children}),Card:'Card',React:{Fragment:'Fragment'},world:new Set(),document:{},
+    fields:(...values)=>values,field:()=>null,editIdentity:()=>()=>{},editDocument:()=>()=>{},setDraft:()=>{},sourceAbsent:()=>null,
+    FoundationEditor:'FoundationEditor',CompanionArchive:'CompanionArchive',request:()=>{throw Error('Unexpected child request');},
+    saveButton:(operation,enabled,action)=>{actions.push({operation,enabled,action});return null;},
+    save:async(operation,input)=>{calls.push({operation,input});},
+  });
+  vm.runInContext('(function(){'+roleBlock+'})()',context);
+  await actions.find(item=>item.operation==='identity').action();
+  assert.deepEqual(calls[0].input.expectedScope,expectedScope);assert.equal(calls[0].input.displayName,'New A');
+  if(bound){await actions.find(item=>item.operation==='profile').action();assert.deepEqual(calls[1].input.expectedScope,expectedScope);assert.equal(calls[1].input.text,'New user');}
+  else assert.equal(actions.find(item=>item.operation==='profile').enabled,false);
+});
+for(const switched of [false,true])test(`R6-01: conversation-settings acknowledgement ${switched?'cannot retag another workspace':'advances its own editor scope while retaining role drafts'}`,async()=>{
+  const workspace={id:switched?'B':'A',path:switched?'/fixture/B':'/fixture/A'},editorScope={preferencesRevision:7,workspaceId:workspace.id,storageId:'bank-'+workspace.id};
+  let snapshot={editorScope,preferences:{revision:7,workspace},identity:{revision:3,displayName:'Original',character:'Original'}},draft={identity:{displayName:'unsaved-role',character:'unsaved-role'},profile:'unsaved-profile'};
+  const before=clone(snapshot),originalDraft=clone(draft),context=vm.createContext({
+    busy:null,lifetime:{current:new AbortController()},stopDesktopWait(){throw Error('Unexpected desktop path');},
+    request:async()=>({revision:8,workspace:{id:'A',path:'/fixture/A'},conversation:{maxSteps:3}}),
+    setBusy(){},setError(){},setNotice(){},setSnapshot:update=>{snapshot=update(snapshot);},setDraft:update=>{draft=update(draft);},
+  });
+  vm.runInContext(saveMethod,context);
+  await context.save('preferences',{expectedRevision:7,workspaceId:'A'},'conversation');
+  if(switched)assert.deepEqual(snapshot,before);
+  else{assert.equal(snapshot.preferences.revision,8);assert.equal(snapshot.editorScope.preferencesRevision,8);assert.equal(snapshot.editorScope.storageId,'bank-A');}
+  assert.deepEqual(draft,originalDraft);
 });

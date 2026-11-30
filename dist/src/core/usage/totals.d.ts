@@ -52,42 +52,4 @@ export declare function homeSpend(scope: Pick<HomeBinding, 'path'>, sessionId: s
     yuan: number;
     partial: boolean;
 };
-export declare function channelTotals(scope: Pick<HomeBinding, 'path'>, today: string): {
-    qq: {
-        from: string;
-        to: string;
-        status: Status;
-        issue: string | null;
-        calls: number;
-        missingUsage: number;
-        input: number;
-        output: number;
-        read: number;
-        write: number;
-        missingRead: number;
-        missingWrite: number;
-        priced: number;
-        unpriced: number;
-        yuan: number;
-        partial: boolean;
-    };
-    wechat: {
-        from: string;
-        to: string;
-        status: Status;
-        issue: string | null;
-        calls: number;
-        missingUsage: number;
-        input: number;
-        output: number;
-        read: number;
-        write: number;
-        missingRead: number;
-        missingWrite: number;
-        priced: number;
-        unpriced: number;
-        yuan: number;
-        partial: boolean;
-    };
-};
 export {};

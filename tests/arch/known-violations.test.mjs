@@ -14,7 +14,7 @@ test('R1 覆盖四种扩展名、动态 import、createRequire 别名与 package
 });
 test('R2 覆盖 bind、解构、对象别名、scope、计算名、inject 和未知目标',t=>{
   const rows=workspace(t,{},'known-violations').scan().rules.filter(r=>r.rule==='R2'&&r.file.endsWith('/services.ts'));
-  for(const [line,targets] of [[4,['petLife']],[6,['petBehavior']],[8,['petRoom']],[9,['petDesktop']],[10,['petChannels']],[12,['petBehavior','petEconomy']],[13,['?']],[14,['?']],[16,['petLife']],[17,['petEconomy']]]) {
+  for(const [line,targets] of [[4,['petLife']],[6,['petBehavior']],[8,['petRoom']],[9,['petDesktop']],[10,['petPlatform']],[12,['petBehavior','petEconomy']],[13,['?']],[14,['?']],[16,['petLife']],[17,['petEconomy']]]) {
     assert.deepEqual(rows.filter(r=>r.line===line).map(r=>r.target).sort(),targets.sort(),`services.ts:${line}`);
   }
 });
@@ -59,13 +59,13 @@ test('R5 常量 kind 定位读写调用，区分拥有者和 Core 物理容器',
   work.write(path,JSON.stringify(storage));
   const result=work.scan();
   const rows=result.writers;
-  assert.deepEqual(rows.filter(r=>r.file.includes('channels/')).map(r=>[r.line,r.target,r.access,r.owner,r.containerOwner,r.violation]),[
-    [4,'channel-received','读','channels','core',false],[5,'channel-received','写','channels','core',false],[6,'channel-usage','写','channels','core',true],
+  assert.deepEqual(rows.filter(r=>r.file.endsWith('/legacy-receipts.ts')).map(r=>[r.line,r.target,r.access,r.owner,r.containerOwner,r.violation]),[
+    [4,'channel-received','读','core','core',true],[5,'channel-received','写','core','core',true],[6,'channel-usage','写','core','core',true],
   ]);
   assert.deepEqual(rows.filter(r=>r.file.includes('desktop/')).map(r=>[r.line,r.access,r.owner,r.violation]),[[3,'读','desktop',false],[4,'写','desktop',false]]);
   assert.ok(rows.some(r=>r.target==='economy.initialized:*'&&r.line===3&&r.owner==='living'&&r.containerOwner==='core'&&r.violation));
   const output=[];report(result,s=>output.push(s));
-  assert.ok(output.some(s=>s.includes('写入模块=channels 操作=写')&&s.includes('业务拥有者=channels')));
+  assert.ok(output.some(s=>s.includes('写入模块=room 操作=写')&&s.includes('业务拥有者=core')));
 });
 test('R8 联合、数组、switch、schema const/enum、子集和公开裸 string',t=>{
   const result=workspace(t,{},'known-violations').scan();
@@ -110,7 +110,7 @@ test('R5 不含 data/ 的通配声明只匹配自身路径，不能使其他文�
     ['.chatpet/data/emotion/state.json','emotion-state','emotion','emotion',true],
     ['.chatpet/diary/entry.md','records','core','core',true],
     ['.chatpet/self.history/entry.md','records','core','core',true],
-    ['profile:chatpet-channels/account.json','channels','channels','channels',true],
+    ['profile:chatpet-channels/account.json','channels','core','core',true],
     ['profile:chatpet-voice/cache/clip.wav','voice','voice','voice',true],
     ['data/economy/economy.sqlite','economy','living','living',true],
     ['.chatpet/data/memory/data/memory.db','memory','memory','memory',true],

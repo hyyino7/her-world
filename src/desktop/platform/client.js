@@ -16910,7 +16910,7 @@ registerCompanion({
     const { useState, useRef, useId } = React;
     const sections = [
       ['overview', '概览'], ['role', '角色'], ['emotion', '情绪'], ['archive', '记忆与档案'],
-      ['desktop', '桌宠'], ['life', '生活'], ['connections', '连接'], ['usage', '用量'], ['workspace', '工作区'],
+      ['desktop', '桌宠'], ['life', '生活'], ['usage', '用量'], ['workspace', '工作区'],
     ];
     const worldGroups = [
       { id: 'persona', title: '人设与提示', modules: { persona: '人设提示', scope: '工作区范围' },
@@ -16919,9 +16919,8 @@ registerCompanion({
         connection: '记忆与档案页显示 DSH 工作区关联的会话数，并提供搜索和精读。续聊沿用 DSH 历史。' },
       { id: 'expression', title: '心情与表达', modules: { mood: '心情状态' },
         connection: '情绪页读取当前心情和可用动作、贴图。' },
-      { id: 'life', title: '生活与接入', modules: { life: '自主生活', reflection: '日记与反思', photos: '长期相册',
-        bridge: '主动消息', channels: '渠道路由', qq: 'QQ', wechat: '微信' },
-        connection: '生活页提供作息、活动、日记和相册；连接页管理聊天渠道。' },
+      { id: 'life', title: '生活', modules: { life: '自主生活', reflection: '日记与反思', photos: '长期相册' },
+        connection: '生活页提供作息、活动、日记和相册。' },
       { id: 'activity', title: '运行与用量', modules: { health: '健康与故障', usage: '活动与用量' },
         connection: '当前服务状态见上方，活动日志在生活页，模型调用和估算花费见「用量」页。' },
     ];
@@ -17122,172 +17121,6 @@ registerCompanion({
       return h(Card,{title:'房间与菜园',note:'在独立窗口里陪它聊天、照顾生活或看看菜园。'},
         h('button',{type:'button',className:'cp-save',disabled:busy||!workspaceId,onClick:open},busy?'正在打开…':'打开房间'),
         error&&h('p',{role:'alert'},error));
-    }
-    function QQGroup({workspaceId, groupId, request}) {
-      const [view,setView] = useState(null), [edit,setEdit] = useState(null), [word,setWord] = useState(''), [meaning,setMeaning] = useState('');
-      const [research,setResearch] = useState(null), [fault,setFault] = useState(''), [busy,setBusy] = useState(false);
-      const lifetime = useRef(null);
-      React.useEffect(() => { const controller = new AbortController(); lifetime.current = controller; return () => controller.abort(); }, []);
-      async function change(op,input = {}) {
-        const signal = lifetime.current.signal;
-        try {
-          setBusy(true); setFault('');
-          const call = (operation,data) => request(operation,{workspaceId,groupId,...data},signal);
-          const result = await call(op,input);
-          if (signal.aborted) return;
-          if (op === 'groupResearch') { setResearch(result); return; }
-          const next = op === 'groupState' ? result : await call('groupState',{});
-          if (!signal.aborted) { setView(next); setEdit(next.settings); }
-        } catch (error) { if (!signal.aborted) setFault(error.message); }
-        finally { if (!signal.aborted) setBusy(false); }
-      }
-      const button = (label, click, disabled = false) => h('button',{type:'button',disabled:busy || disabled,onClick:click},label);
-      const choose = item => { setWord(item.content); setMeaning(item.meaning || ''); setResearch(null); };
-      return details('群 ' + groupId, button('读取群资料',()=>change('groupState')), fault && h('p',{role:'alert'},fault),
-        edit && h('div',null,
-          ...Object.entries({affinity:'成员好感',slang:'群用语',stickers:'群贴图',forwards:'合并转发'}).map(([k,label]) =>
-            h('label',{key:k,className:'cp-switch'},h('input',{type:'checkbox',checked:edit[k],onChange:e=>setEdit({...edit,[k]:e.target.checked})}),label)),
-          h('label',{className:'cp-field'},'本群公开角色卡',h('textarea',{value:edit.roleCard,onChange:e=>setEdit({...edit,roleCard:e.target.value})})),
-          h('label',{className:'cp-field'},'群聊模式',h('select',{value:edit.roleMode,onChange:e=>setEdit({...edit,roleMode:e.target.value})},
-            h('option',{value:'v1'},'V1'),h('option',{value:'v2'},'V2'))),
-          edit.roleMode === 'v2' && edit.wake && h('div',{className:'cp-fields'},
-            ...Object.entries({anyMessage:'任意消息可唤醒',atMention:'群友提及时唤醒',nameMention:'叫名字时唤醒',question:'听到提问可唤醒',
-              keywords:'唤醒关键词（每行一个）',speakerIds:'唤醒发言人 ID（每行一个）',probability:'唤醒概率',maxPerMinute:'每分钟最多唤醒次数',maxPerHour:'每小时最多唤醒次数'})
-              .map(([key,label])=>{
-                const value=edit.wake[key], set=value=>setEdit({...edit,wake:{...edit.wake,[key]:value}});
-                if (typeof value === 'boolean') return h('label',{key,className:'cp-switch'},h('input',{type:'checkbox',checked:value,onChange:e=>set(e.target.checked)}),label);
-                if (Array.isArray(value)) return h('label',{key,className:'cp-field'},label,h('textarea',{value:value.join('\n'),onChange:e=>set(e.target.value.split('\n'))}));
-                return h('label',{key,className:'cp-field'},label,h('input',{type:'number',min:0,step:'any',value:value??'',onChange:e=>set(Number(e.target.value))}));
-              })),
-          view.social && edit.roleMode === 'v2' && h('p',null,'未读 ' + view.social.unread + ' · ' + (view.social.lastWakeReason || '尚未唤醒') + ' · ' + (view.social.lastFeedback || '')),
-          view.social?.reports?.length > 0 && details('本群观察报告',
-            ...view.social.reports.slice(-10).reverse().map((report,index) => h('p',{key:index},
-              new Date(report.at).toLocaleString() + ' · ' + ({info:'记录',warning:'提醒',error:'异常'}[report.level] || '记录') + ' · ' + report.message))),
-          button('保存本群设置',()=>change('groupSettings',{expected:view.settings,next:edit})),
-          h('h4',null,'成员好感'), ...(view.affinity || []).map((a,i)=>h('p',{key:i},(a.name || a.userId) + ' · ' + a.score)),
-          ...(view.impressions || []).map(member=>h('p',{key:member.speakerId},(member.name || member.speakerId) + ' · ' +
-            (Array.isArray(member.traits) ? member.traits.join('、') : member.traits))),
-          h('h4',null,'群贴图'), ...(view.stickers || []).map((s,i)=>h('p',{key:i},s.label || s.name || s.id)),
-          h('h4',null,'群用语'), ...(view.slang || []).map(item=>h('button',{key:item.content,type:'button',onClick:()=>choose(item)},item.content)),
-          h('label',{className:'cp-field'},'词语',h('input',{value:word,onChange:e=>{setWord(e.target.value); setResearch(null);}})),
-          h('label',{className:'cp-field'},'在本群的含义',h('input',{value:meaning,onChange:e=>setMeaning(e.target.value)})),
-          ...[['candidate','记为候选'],['confirmed','确认含义'],['rejected','不采用']].map(([status,label]) =>
-            h(React.Fragment,{key:status},button(label,()=>change('groupSlang',{content:word,meaning,usage:'',status}),!word.trim()))),
-          button('查询公开用法',()=>change('groupResearch',{content:word}),!view.slang?.some(i=>i.content===word && i.status==='candidate')),
-          research && h('section',null,h('p',null,research.message || '公开查询结果'),
-            ...(research.sources || []).map(item=>h('p',{key:item.url},item.title + ' · ' + item.snippet)))));
-    }
-    function Qzone({workspaceId,request}) {
-      const [view,setView] = useState(null), [edit,setEdit] = useState(null),[draft,setDraft] = useState('');
-      const [busy,setBusy] = useState(false), [error,setError] = useState(''), lifetime = useRef(null);
-      React.useEffect(()=>{const c=new AbortController(); lifetime.current=c; return ()=>c.abort();},[]);
-      const update = async (name,input={}) => {
-        const signal=lifetime.current.signal; setBusy(true); setError('');
-        try {
-          const call=(op,data)=>request(op,{workspaceId,...data},signal);
-          const result=await call(name,input);
-          const current=name==='qzoneState'?result:await call('qzoneState',{});
-          if (!signal.aborted) { setView(current); setEdit(current.settings); if (name==='qzoneDraft') setDraft(''); }
-        } catch(e) {if (!signal.aborted) setError(e.message);}
-        finally {if (!signal.aborted) setBusy(false);}
-      };
-      const button=(label,fn,disabled=false)=>h('button',{type:'button',disabled:disabled||busy,onClick:fn},label);
-      return details('QQ 空间',button('查看空间发布计划',()=>update('qzoneState')),error && h('p',{role:'alert'},error),
-        edit && h('div',null,
-          h('label',{className:'cp-switch'},h('input',{type:'checkbox',checked:edit.enabled,onChange:e=>setEdit({...edit,enabled:e.target.checked})}),'定时公开发布已排队的草稿'),
-          h('label',{className:'cp-field'},'北京时间（每行一个，24 小时制）',h('textarea',{value:edit.times.join('\n'),onChange:e=>setEdit({...edit,times:e.target.value.split('\n')})})),
-          h('label',{className:'cp-field'},'每日最多发布条数',h('input',{type:'number',min:1,value:edit.dailyMax,onChange:e=>setEdit({...edit,dailyMax:Number(e.target.value)})})),
-          button('保存发布计划',()=>update('qzoneSettings',{expected:view.settings,next:{...edit,times:edit.times.map(a=>a.trim()).filter(Boolean)}})),
-          h('label',{className:'cp-field'},'允许定时公开发布的正文',h('textarea',{value:draft,onChange:e=>setDraft(e.target.value)})),
-          button('加入公开发布队列',()=>update('qzoneDraft',{text:draft.trim()}),!draft.trim()),
-          ...(view.drafts||[]).map(item=>h('div',{key:item.id},h('p',null,item.text + ' · ' + item.status),
-            ['pending','queued'].includes(item.status) && button('移除草稿',()=>update('qzoneRemove',{id:item.id})))),
-          ...(view.posts||[]).map((post,i)=>h('p',{key:post.id || i},new Date(post.at).toLocaleString() + ' · ' + post.status))));
-    }
-    function ChannelsPage({workspaceId, request}) {
-      const [saved, setSaved] = useState(null), [draft, setDraft] = useState(null), [busy,setBusy] = useState(false);
-      const [fault,setFault] = useState(''), lifetime = useRef(null);
-      React.useEffect(() => { const c = new AbortController(); lifetime.current = c; return () => c.abort(); }, [workspaceId,request]);
-      async function change(operation, input) {
-        setBusy(true); setFault('');
-        const signal = lifetime.current.signal,submitted=draft;
-        try { const result = await request(operation, {workspaceId,...input}, signal);
-          if (!signal.aborted) {
-            setSaved(result);
-            setDraft(old=>{
-              const received={bridge:result.bridge.preferences,...result.messaging.config};
-              if(!old)return received;
-              const next={...old},groups=operation==='channelStatus'?Object.keys(received):operation==='bridgeSettings'?['bridge']:Object.keys(input.next??{});
-              // Acknowledge only submitted sections that have not been edited
-              // again while the save awaited its native owner.
-              for(const group of groups)if(equal(old[group],submitted?.[group]))next[group]=received[group];
-              return next;
-            });
-          }
-        } catch (e) { if (!signal.aborted) setFault(e.message); }
-        finally { if (!signal.aborted) setBusy(false); }
-      }
-      const button = (label, action) => h('button', {type:'button', disabled:busy, onClick:action}, label);
-      const set = (group,key,value) => setDraft(old => ({...old,[group]:{...old[group],[key]:value}}));
-      function control(group,{key,label,kind,options}) {
-        const value = draft[group][key];
-        if (kind === 'boolean') return h('label', {className:'cp-switch',key}, h('input', {type:'checkbox', checked:value,
-          onChange:e => set(group,key,e.target.checked)}), label);
-        if (kind === 'lines') return h('label', {className:'cp-field',key}, label, h('textarea', {value:value.join('\n'),
-          onChange:e => set(group,key,e.target.value.split('\n'))}));
-        if (kind === 'select') return h('label',{className:'cp-field',key},label,h('select',{value,onChange:e=>set(group,key,e.target.value)},
-          ...Object.entries(options).map(([value,label])=>h('option',{key:value,value},label))));
-        return h('label', {className:'cp-field',key}, label, h('input', {value:value ?? '', type:kind,
-          onChange:e => set(group,key,kind === 'number' ? Number(e.target.value) : e.target.value)}));
-      }
-      function channelUsageText(row, name) {
-        if (row.issue) return '账本暂不可读';
-        const coverage = row.status === 'recovered' ? ' · 已重建，合计只覆盖新账本' : '';
-        if (!row.calls) return '近 30 天经 ' + name + ' 没有调用' + coverage;
-        const reported = row.calls - row.missingUsage;
-        const counter = (count, missing = 0) => !reported ? '—' : missing === reported ? '未报'
-          : String(count) + (missing ? '（另有 ' + missing + ' 次未报）' : '');
-        const parts = ['本伙伴经 ' + name + ' 近 30 天（含今天）：调用 ' + row.calls + ' 次',
-          '未命中输入 ' + counter(row.input), '缓存读 ' + counter(row.read,row.missingRead),
-          '缓存写 ' + counter(row.write,row.missingWrite), '输出 ' + counter(row.output)];
-        parts.push(row.priced ? '估算 ¥' + row.yuan.toFixed(6) + (row.partial ? '（部分估算）' : '') : '估算 —');
-        if (row.unpriced) parts.push('另有 ' + row.unpriced + ' 次无价格，未计入');
-        if (row.missingUsage) parts.push('缺用量 ' + row.missingUsage + ' 次');
-        return parts.join(' · ') + coverage;
-      }
-      function platform(group, name) {
-        const config = draft[group], status = saved.messaging[group];
-        if (!config) return null;
-        const fields = saved.messaging.fields[group];
-        return details(name, h('div',null,
-          status && h('p',null, [status.state || status.account || (config.enabled ? '等待连接' : '已关闭'),
-            status.error, Number.isFinite(status.pending ?? status.outbox) ? '待发 ' + (status.pending ?? status.outbox) : '',
-            Number.isFinite(status.sent) ? '已发 ' + status.sent : '', Number.isFinite(status.failed) ? '失败 ' + status.failed : '',
-            Number.isFinite(status.uncertain) ? '待核对 ' + status.uncertain : ''].filter(Boolean).join(' · ')),
-          status?.usage && h('p',null,channelUsageText(status.usage,name)),
-          Number.isFinite(status?.voiceReceived) && h('p',null,'收到语音 ' + status.voiceReceived + ' · 送达已核对 ' +
-            status.voiceVerified + ' · 待核对 ' + status.voiceUncertain),
-          status?.path && h('p',null,'本机微信适配器连接文件：' + status.path),
-          h('div',{className:'cp-fields'},...fields.map(field=>control(group,field))),
-          button('保存' + name + '设置', ()=>change('messagingSettings',{expected:saved.messaging.config,next:{[group]:Object.fromEntries(
-            fields.map(({key,kind})=>[key,kind === 'lines' ? config[key].map(x=>x.trim()).filter(Boolean) : config[key]]))}}))));
-      }
-      const updateOutlet = (i,key,value) => set('bridge','outlets',draft.bridge.outlets.map((o,j)=>i===j ? {...o,[key]:value} : o));
-      return h(Card, {title:'外部联络'}, fault && h('p',{role:'alert'},fault),
-        button(saved ? '重新读取渠道状态（放弃未保存修改）' : '管理渠道', ()=>change('channelStatus',{})),
-        draft && h(React.Fragment,null,platform('qq','QQ'),platform('wechat','微信'),
-          saved.messaging.config.qq.accountId && h(Qzone,{key:saved.messaging.config.qq.accountId,workspaceId,request}),
-          ...saved.messaging.config.qq.allowGroups.map(groupId=>h(QQGroup,{key:groupId,groupId,workspaceId,request})),
-          details('本地程序和推送', h('div',null, control('bridge',{key:'enabled',kind:'boolean',label:'允许本机受信程序给生活会话发消息'}),
-            saved.bridge.discovery && h('p',null,'本机连接资料保存在 ' + saved.bridge.discovery),
-            ...draft.bridge.outlets.map((o,i)=>h('div',{key:i,className:'cp-fields'},
-              h('label',{className:'cp-field'},'接收端名称',h('input',{value:o.name,onChange:e=>updateOutlet(i,'name',e.target.value)})),
-              h('label',{className:'cp-field'},'推送地址',h('input',{type:'url',value:o.url,onChange:e=>updateOutlet(i,'url',e.target.value)})),
-              ...[['reach','主动消息'],['reply','桥接回复'],['busy','忙碌提醒']].map(([k,l])=>h('label',{key:k,className:'cp-switch'},
-                h('input',{type:'checkbox',checked:o.kinds.includes(k),onChange:e=>updateOutlet(i,'kinds',e.target.checked ? [...o.kinds,k] : o.kinds.filter(x=>x!==k))}),l)),
-              button('移除接收端',()=>set('bridge','outlets',draft.bridge.outlets.filter((_,j)=>i!==j))))),
-            button('添加接收端',()=>set('bridge','outlets',[...draft.bridge.outlets,{name:'',url:'',kinds:['reach','reply','busy']}])),
-            button('保存桥接设置',()=>change('bridgeSettings',{expected:saved.bridge.preferences,next:draft.bridge}))))));
     }
     function CompanionArchive({workspaceId, request, companionName}) {
       const [dates, setDates] = useState(null), [entry, setEntry] = useState(null);
@@ -18055,13 +17888,13 @@ registerCompanion({
               h(Card,{title:'对话与记忆',status:snapshot.nativeConversationReady?'已就绪':'待就绪'},
                 h('p',null,'在伙伴工作区新建对话请选「当面」。标准预设下的新对话仅保存在 DSH。'),
                 snapshot.capabilities.some(item=>item.id==='core.conversation' && item.reason==='legacy-home-awaiting-handover') &&
-                  h('p',{role:'status'},'当前仍使用旧生活会话。已投递的生活事务和 QQ 收件会在原会话结清，下次打开家时会再检查。'),
+                  h('p',{role:'status'},'当前仍使用旧生活会话。已投递的生活事务会在原会话结清，下次打开家时会再检查。'),
                 facts([['工作区',repo?.title||'尚未选择'],['长期记忆',snapshot.memory?.provider?snapshot.memory.error?'暂时不可用，聊天照常':snapshot.memory.enabled?'已启用':'已关闭':'未连接']]),
                 h('div',{className:'cp-inline-actions'},jump('查找档案','archive','archive'),repo?jump('管理工作区','workspace','binding'):bindLink()))),
             h('div',{style:{height:14}}),
             h(RoomView,{key:workspaceId||'unbound',workspaceId,request}),
             h(Card,{title:'日常',note:'角色、记忆和心情持续保留。自主生活决定是否安排活动和主动联络。'},
-              h('div',{className:'cp-inline-actions'},jump('看看心情','emotion'),jump('管理生活','life'),jump('连接聊天渠道','connections'))));
+              h('div',{className:'cp-inline-actions'},jump('看看心情','emotion'),jump('管理生活','life'))));
         }
         if (active === 'life') return h(React.Fragment,null,
           snapshot.companion&&h(Card,{title:'离线身体变化',note:'初始最多计入4小时新增消耗；关闭或隐藏房间不会暂停后台生活。上限不治疗离线前已有的不适，作物另按真实时间生长。'},
@@ -18070,7 +17903,6 @@ registerCompanion({
             saveCompanion(['offlineBodyHours','offlineNeedCeilingPercent','offlineEnergyFloorPercent'],'保存离线身体设置')),
           h(LifePage, {key: workspaceId || 'unbound', workspaceId, request}));
         if (active === 'usage') return workspaceId ? h(UsagePage, {key:workspaceId, workspaceId, request}) : needsWorkspace('查看用量');
-        if (active === 'connections') return workspaceId?h(ChannelsPage,{key:workspaceId,workspaceId,request}):needsWorkspace('连接聊天渠道');
         if (active === 'emotion') return h(React.Fragment,null,
           h(EmotionEditor,{key:'emotion-'+(workspaceId||'unbound'),workspaceId,request,value:document.emotion,onChange:editDocument('emotion')}),
           snapshot.companion&&h(Card,{title:'心情记录',note:'数量与时长共同决定近期心情的保留范围。'},fields(numberField('recentMoodCount','最近心情变化（次）',100),numberField('recentMoodHours','心情保留时长（小时）',720)),saveCompanion(['recentMoodCount','recentMoodHours'],'保存心情记录设置')),
@@ -18095,7 +17927,7 @@ registerCompanion({
                 ' 块，每块最多 ' + snapshot.companion.memoryRecallBlockChars + ' 字符。'),
               !world.has('history') && !world.has('memory') && !world.has('compaction') && sourceAbsent(),
               snapshot.companion && h('p',{className:'cp-muted'},'记忆召回与整理参数见下方。')),
-            snapshot.companion?h(Card,{id:`${prefix}-recall`,title:'召回与整理',note:'每轮按当前话题刷新记忆，完整聊天记录继续保留。登记的外部聊天共用同一记忆库，内容区分说话人和群。'},fields(
+            snapshot.companion?h(Card,{id:`${prefix}-recall`,title:'召回与整理',note:'每轮按当前话题刷新记忆，完整聊天记录继续保留。'},fields(
               numberField('memorySummaryTurns','积累对话轮数',200,1),numberField('memorySummaryIdleMinutes','空闲多久整理（分钟）',1440,1),numberField('memorySummaryMinimumMinutes','最短整理间隔（分钟）',1440),numberField('memoryRecallCount','每次召回块数',50,1),numberField('memoryRecallBlockChars','每块最多字符',4000,128)),saveCompanion(memoryKeys,'保存记忆设置')):needsWorkspace('记忆设置'));
         }
         if (active === 'role') {
@@ -18179,7 +18011,7 @@ registerCompanion({
             saveButton('preferences', conversationDirty, () => savePreferences('conversation'), '保存执行限制')),
           details('运行状态', h('dl', { className: 'cp-status-list' },
             ...[['core', '核心服务'], ['memory', '记忆'], ['emotion', '情绪'], ['desktop', '桌宠'], ['life', '生活'],
-              ['qq', 'QQ'], ['bilibili', '哔哩哔哩'], ['voice', '语音']].map(([owner, label]) =>
+              ['bilibili', '哔哩哔哩'], ['voice', '语音']].map(([owner, label]) =>
               h(React.Fragment, { key: owner }, h('dt', null, label), h('dd', null, capabilityState(owner)))),
             h('dt', null, 'World 基础组件'), h('dd', null, world.size ? '已加载 ' + world.size + ' 项' : '未加载'))),
           details('World 功能的接入情况',

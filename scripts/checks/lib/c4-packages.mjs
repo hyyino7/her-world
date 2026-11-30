@@ -41,14 +41,18 @@ export function pack(input, label, tag, output, env) {
   }
   const info = fingerprint(tarball, env);
   if (tag && /^v\d+\.\d+\.\d+$/.test(input)) assert.equal(info.version, input.slice(1));
-  return {input, commit, tarball, sha256:sha(tarball), ...info};
+  const manifest = JSON.parse(run('/usr/bin/tar', ['-xOf', tarball, 'package/package.json'], repo, env));
+  return {input, commit, tarball, sha256:sha(tarball), ...info,
+    optionalDependencies:manifest.optionalDependencies ?? {}, hasChannelExport:Object.hasOwn(manifest.exports ?? {}, './60-Channels')};
 }
 
-// npm consumes local tarballs even with an empty cache. Only the two optional
-// dependencies used by Channels are needed here. DSH supplies its own peers.
-export function prepareDependencies(dir, env) {
+// Only offline runtime dependencies needed by these scenarios are staged.
+const optionalForRoundtrip = pkg => Object.entries(pkg.optionalDependencies)
+  .filter(([name]) => name === '@snowluma/sdk' || name === 'ws');
+export function prepareDependencies(dir, env, ...packages) {
   const deps = {};
-  for (const name of ['@snowluma/sdk', 'ws']) {
+  const declared = new Set(packages.flatMap(pkg => optionalForRoundtrip(pkg).map(([name]) => name)));
+  for (const name of declared) {
     const source = realpathSync(join(repo, 'node_modules', name));
     const manifest = read(join(source, 'package.json'));
     assert.equal(manifest.name, name);
@@ -67,7 +71,8 @@ export function install(dir, selected, deps, env) {
   if (selected) {
     assert.equal(sha(selected.tarball), selected.sha256);
     bundles.push('her-world');
-    Object.assign(dependencies, deps, {'her-world':'file:' + selected.tarball});
+    dependencies['her-world'] = 'file:' + selected.tarball;
+    for (const [name] of optionalForRoundtrip(selected)) dependencies[name] = deps[name];
   }
   // The profile may switch between distinct archives with the same npm version.
   rmSync(modules, {recursive:true, force:true});
@@ -79,9 +84,9 @@ export function install(dir, selected, deps, env) {
     const pkg = join(modules, 'her-world');
     assert.equal(realpathSync(pkg), pkg);
     assert.equal(fingerprint(selected.tarball, env, pkg).contentSha256, selected.contentSha256);
-    for (const name of Object.keys(deps)) {
+    for (const [name, version] of optionalForRoundtrip(selected)) {
       assert.equal(read(join(modules, name, 'package.json')).version,
-        read(join(modules, 'her-world/package.json')).optionalDependencies[name]);
+        version);
     }
   } else assert.ok(!existsSync(join(modules, 'her-world')));
   return profile;

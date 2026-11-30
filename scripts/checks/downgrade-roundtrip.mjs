@@ -28,7 +28,6 @@ async function main() {
   Object.assign(report, {mode:prepare ? 'prepare' : 'roundtrip', requestedHost:resolve(values.host), baselines:tags});
   const candidate = pack(values.candidate, 'candidate', false, output, env);
   report.packages.push(candidate);
-  const deps = prepareDependencies(output, env);
   const {roundtrip} = await import('./lib/c4-run.mjs');
   for (const [i,tag] of tags.entries()) {
     const run = {id:'baseline-' + i, tag, checks:[]};
@@ -44,6 +43,8 @@ async function main() {
             reason:match ? 'CONTENT_FINGERPRINT_MATCH' : 'OFFICIAL_PACKAGE_MISMATCH',original});
         } else run.checks.push({item:'official-v060',status:'未适用',reason:'OFFICIAL_PACKAGE_UNPROVEN',detail:'未证明'});
       }
+      if (tag === 'v0.11.0') assert.ok(baseline.hasChannelExport, 'BASELINE_CHANNEL_EXPORT_ABSENT');
+      const deps = prepareDependencies(output, env, baseline, candidate);
       await roundtrip({output, app:join(report.requestedHost,'Contents'), baseline, candidate, deps, env, prepare, result:run});
     } catch (error) {
       run.checks.push({item:'baseline',status:'失败',reason:'BASELINE_FAILED',detail:error.message});

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {until} from '../../measure/lib/qq.mjs';
+import {until} from '../../measure/lib/confinement.mjs';
 import {rawLog, talk} from './c4-sessions.mjs';
 
 const entries = ['home', 'room'];

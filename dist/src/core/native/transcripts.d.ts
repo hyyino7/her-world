@@ -11,7 +11,6 @@ export declare class NativeTranscripts {
     private closed;
     private timer?;
     private restored?;
-    private channels;
     private last?;
     constructor(ctx: Context, host: PetCoreHost);
     private native;
@@ -20,10 +19,6 @@ export declare class NativeTranscripts {
     private read;
     private write;
     private enqueue;
-    private channelScope;
-    /** Called only by the authenticated channel adapter after native workspace
-     * creation. No arbitrary cwd, model tool or additional channel permission. */
-    registerChannelWorkspace(workspaceId: string, directory: string, prefix: string): Promise<void>;
     capture(session: {
         id: string;
         header: {

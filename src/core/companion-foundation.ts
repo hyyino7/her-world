@@ -96,19 +96,15 @@ export async function resolveHomeAgent(ctx: Context, host: PetCoreHost, scope: H
   return agent;
 }
 
-async function legacyBusyCheck(host: PetCoreHost, scope: HomeBinding, agent?: Agent) {
+function legacyBusyCheck(host: PetCoreHost, scope: HomeBinding, agent?: Agent) {
   const ports = host.native.companionPorts;
-  const life = ports.get('lifeTransactionsBusy'), channels = ports.get('ownerReceiptsBusy');
-  try {
-    const receiptsBusy = await channels?.(scope);
-    return () => {
-      try {
-        return !life || !channels || ports.get('lifeTransactionsBusy') !== life || ports.get('ownerReceiptsBusy') !== channels
-          || life(scope) !== false || receiptsBusy?.() !== false
-          || !!agent && (agent.status !== 'idle' || agent.inbox.nextStep.length > 0 || agent.inbox.nextTurn.length > 0);
-      } catch { return true; }
-    };
-  } catch { return () => true; }
+  const life = ports.get('lifeTransactionsBusy');
+  return () => {
+    try {
+      return !life || ports.get('lifeTransactionsBusy') !== life || life(scope) !== false
+        || !!agent && (agent.status !== 'idle' || agent.inbox.nextStep.length > 0 || agent.inbox.nextTurn.length > 0);
+    } catch { return true; }
+  };
 }
 
 function offerArrival(host: PetCoreHost, scope: HomeBinding, sessionId: string) {
@@ -124,7 +120,7 @@ export function ensureCompanionHomeSession(ctx: Context, host: PetCoreHost, scop
     const old = host.workspace.readCompanionHome(scope);
     const legacy = old && !host.workspace.readCompanionHome(scope,false);
     const previous = old && await resolveHomeAgent(ctx,host,scope,old.sessionId);
-    const busy = legacy && await legacyBusyCheck(host,scope,previous);
+    const busy = legacy && legacyBusyCheck(host,scope,previous);
     const retain = () => {
       if (busy && busy()) {
         check(previous, '旧生活会话仍有未结事务，请恢复原会话后重试');

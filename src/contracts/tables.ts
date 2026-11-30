@@ -37,7 +37,7 @@ export type CompanionToolSource = Extract<keyof CompanionToolSourceMap, string>;
 // Native logs also store these model-facing projections as user/message events.
 export const NATIVE_HISTORY_CONTEXT_SOURCES = Object.freeze(['runtime-context', 'chatpet-recall', 'compact-checkpoint'] as const);
 type BuiltinNativeSourceKind = typeof NATIVE_HISTORY_CONTEXT_SOURCES[number]
-  | 'user' | 'dsh-world-life' | 'dsh-world-reply-nudge' | 'chatpet-room-tv';
+  | 'user' | 'dsh-world-life' | 'chatpet-room-tv';
 /** Extension kinds come from the producer's DSH MessageSourceMap declaration. */
 export type NativeSourceKind = BuiltinNativeSourceKind | UserMessage['source']['kind'];
 

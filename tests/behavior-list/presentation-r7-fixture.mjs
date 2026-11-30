@@ -3,10 +3,10 @@ import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {digest} from '../../dist/src/core/storage.js';
-import {channelsPlugin,consolePlugin,desktopPlugin,platformPlugin,roomPlugin,voicePlugin} from '../../dist/tests/behavior-list/entries.js';
+import {consolePlugin,desktopPlugin,platformPlugin,roomPlugin,voicePlugin} from '../../dist/tests/behavior-list/entries.js';
 import {cordisFixture} from './entries-lifecycle.test.mjs';
 
-const plugins={desktop:desktopPlugin,platform:platformPlugin,room:roomPlugin,channels:channelsPlugin,voice:voicePlugin,console:consolePlugin};
+const plugins={desktop:desktopPlugin,platform:platformPlugin,room:roomPlugin,voice:voicePlugin,console:consolePlugin};
 export const peripherals=Object.keys(plugins);
 
 export async function selectHome(f,target) {

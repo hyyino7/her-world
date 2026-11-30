@@ -19,8 +19,6 @@ const owners = {
     room: ['roomOpen', ...ROOM_ENDPOINTS],
     desktop: ['desktopOpen', 'desktopClose'],
     platform: ['presentationTiming', 'petPlatformAccess', 'petControlAccess', 'petStandaloneAccess'],
-    channels: ['qzoneState', 'qzoneSettings', 'qzoneDraft', 'qzoneRemove', 'groupState', 'groupSettings', 'groupSlang',
-        'groupResearch', 'channelStatus', 'bridgeSettings', 'messagingSettings'],
     life: ['lifeView', 'lifeControl', 'lifeAction', 'lifePreferences'],
 };
 const endpointOwners = new Map(Object.entries(owners).flatMap(([owner, endpoints]) => endpoints.map(endpoint => [endpoint, owner])));
@@ -283,7 +281,7 @@ export function settingsHandler(getHost, getWorkspaces, getWorldModules, getEcon
             const life = value;
             const projected = life.home ? { ...life, home: withHomePlayback(life.home, animationSlotAllowed, classifyActivity) } : life;
             return { ok: true, value: endpoint !== 'lifeView' ? projected : { ...projected,
-                    roomAvailable: Boolean(table.get('room', scope)), channelsAvailable: Boolean(table.get('channels', scope)),
+                    roomAvailable: Boolean(table.get('room', scope)),
                     careActions: CARE_ACTIONS.map(action => ({ action, label: BODY_ACTIONS[action].care.label })),
                 } };
         }

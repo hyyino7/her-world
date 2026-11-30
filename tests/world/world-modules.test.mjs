@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { bridge, channels, health, life, mood, photos, qq, reflection, usage, wechat } from '../../dist/src/world/index.js';
+import { health, life, mood, photos, reflection, usage } from '../../dist/src/world/index.js';
 
 function temporaryWorld(t) {
   const dir = mkdtempSync(join(tmpdir(), 'chatpet-world-modules-'));
@@ -55,54 +55,6 @@ test('Life places daily review in the companion timezone and fires an alarm only
   scheduled.callback();
   assert.equal(wakes, 1);
   timer.stop();
-});
-
-test('an opt-in proactive outlet delivers the selected reply through its injected transport', async () => {
-  const payload = { kind: 'reach', name: 'Fish', text: 'Good evening.' };
-  const sent = [];
-  const outlet = bridge.createOutlet({ name: 'desktop', kinds: ['reach'], url: '{origin}/bubble' },
-    () => 'http://local.invalid', async (url, options) => {
-      sent.push({ url, body: JSON.parse(options.body) });
-      return Response.json({ ok: true });
-    });
-  await outlet.send(payload);
-  assert.deepEqual(outlet.kinds, ['reach']);
-  assert.deepEqual(sent, [{ url: 'http://local.invalid/bubble', body: payload }]);
-});
-
-test('channel routing uses adapter identity and distinguishes a group from a private conversation', () => {
-  const sender = { channel: 'qq', accountId: 'pet', conversationId: '42', speakerId: 'qq:9' };
-  const group = channels.speakerIdentity({ ...sender, conversationType: 'group', platformMessageId: 'm1' });
-  assert.equal(group.platformMessageId, 'm1');
-  assert.equal(group.speakerId, 'qq:9');
-  assert.notEqual(channels.conversationKey(group), channels.conversationKey(channels.speakerIdentity(sender)));
-  assert.throws(() => channels.speakerIdentity({ ...sender, speakerId: 'wechat:9' }));
-});
-
-test('QQ outbox reports immediate delivery separately from messages queued on disconnect', async () => {
-  const sent = [];
-  const outbox = qq.createOutbox({
-    async send(item) { if (item === 'second') throw Error('offline'); sent.push(item); },
-    dropped: () => assert.fail('An unsent message should remain queued'),
-  });
-  assert.equal(await outbox.send('first'), true);
-  assert.equal(await outbox.send('second'), false);
-  assert.deepEqual(sent, ['first']);
-  assert.equal(outbox.size, 1);
-  outbox.stop();
-  assert.equal(outbox.size, 0);
-});
-
-test('WeChat reports activity only for a configured group and expires stale presence', () => {
-  const presence = wechat.createWechatPresence();
-  const now = new Date('2026-11-11T10:00:00Z');
-  const report = { observedAt: now.toISOString(), groups: [
-    { chatId: 'team@chatroom', count: 2, lastSpeaker: 'Lin', lastAt: now.toISOString(), lastSelf: false },
-  ] };
-  assert.throws(() => presence.accept({ presence: report, chats: [] }));
-  presence.accept({ presence: report, chats: [{ id: 'team@chatroom', name: 'Team' }] });
-  assert.match(presence.summary(now), /Team.*Lin/);
-  assert.equal(presence.summary(new Date(now.getTime() + 10 * 60_000)), undefined);
 });
 
 test('album persists an attachment once and serves image bytes on demand', t => {

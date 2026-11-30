@@ -324,3 +324,22 @@ test('all nine feelings preserve actual activity and Room displays text without 
  const response=await roomAsset(new Request('http://localhost/chatpet-room/app.js'));
  assert.equal(response.status,200);assert.ok((await response.text()).includes('const emotionWords'));
 });
+
+test('Room 仍显示在家和睡着了，私聊入口只标注房间私聊',async()=>{
+ const html=await roomAsset(new Request('http://localhost/chatpet-room/index.html'));
+ const text=await html.text();
+ assert.equal(html.status,200);
+ assert.match(text,/title="和房间里的__CHATPET_NAME__聊天（房间私聊）"/);
+ assert.match(text,/房间私聊 · 同一角色与心情/);
+ assert.doesNotMatch(text,/不经过 QQ/);
+ const app=await roomAsset(new Request('http://localhost/chatpet-room/app.js'));
+ assert.equal(app.status,200);
+ const source=await app.text();
+ assert.doesNotMatch(source,/QQ 有人找/);
+ const status=source.split('\n').find(line=>line.includes("$('qqText').textContent = her.asleep"));
+ const render=new Function('her','$',status), chip={};
+ render({asleep:false},()=>chip);
+ assert.equal(chip.textContent,'在家');
+ render({asleep:true},()=>chip);
+ assert.equal(chip.textContent,'睡着了');
+});

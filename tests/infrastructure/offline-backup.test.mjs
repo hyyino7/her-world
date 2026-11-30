@@ -125,23 +125,19 @@ test('an edited inventory cannot omit selected logs or change another workspace 
   assert.equal(read(join(f.managed,'SOUL.md')),'original role');
 });
 
-for(const outcome of ['sent','uncertain'])test(`restoring a pending Qzone snapshot retains current ${outcome} outcome and does not publish again`,async t=>{
-  const f=fixture(t),{createQzoneLedger}=await import('../../dist/src/channels/group-qzone.js');
-  const text='这是已经由主人确认发布的测试草稿。';let now=Date.UTC(2026,10,12,4);
-  let ledger=createQzoneLedger(f.plan.channelsDirectory,'12345',()=>now);
-  const initial=ledger.manage('qzoneState');
-  ledger.manage('qzoneSettings',{expected:initial.settings,next:{enabled:true,times:['00:00','00:01'],dailyMax:10}});
-  ledger.manage('qzoneDraft',{text});
+for(const outcome of ['sent','uncertain'])test(`恢复旧空间快照时保留当前 ${outcome} 回执`,t=>{
+  const f=fixture(t),journal='qzone-12345/published.json';
+  const path=join(f.plan.channelsDirectory,journal), id='synthetic-draft';
+  const text='这是已经由主人确认发布的测试草稿。';
+  const settings={enabled:true,times:['00:00','00:01'],dailyMax:10};
+  write(path,JSON.stringify({settings,drafts:[{id,text,status:'pending'}],posts:[]}));
   const backup=join(f.root,'backup');createOfflineBackup(f.plan,backup,noWriter);
-  await ledger.publish(text,[],async()=>{if(outcome==='uncertain')throw Error('ambiguous fixture response');return {tid:'fixture-confirmed'};}).catch(error=>{assert.equal(outcome,'uncertain');assert.match(error.message,/ambiguous/);});
-  const current=read(join(f.plan.channelsDirectory,'qzone-12345','published.json'));
-  now+=3600000;const result=restoreOfflineBackup(f.plan,backup,join(f.root,'before'),noWriter);
-  assert.ok(result.preservedJournals.includes('channels/qzone-12345/published.json'));
-  assert.equal(read(join(f.plan.channelsDirectory,'qzone-12345','published.json')),current);
-  ledger=createQzoneLedger(f.plan.channelsDirectory,'12345',()=>now);let replayed=0;
-  await ledger.tick([],async()=>{replayed++;return {tid:'must-not-publish'};});
-  assert.equal(replayed,0);const state=ledger.manage('qzoneState');
-  assert.equal(state.drafts[0].status,outcome);assert.equal(state.posts[0].status,outcome);assert.equal(state.quota.todayCount,1);
+  const at=Date.UTC(2026,10,12,4);
+  const current=JSON.stringify({settings,drafts:[{id,text,at,status:outcome}],posts:[{id,at,status:outcome}]});
+  write(path,current);
+  const result=restoreOfflineBackup(f.plan,backup,join(f.root,'before'),noWriter);
+  assert.ok(result.preservedJournals.includes('channels/'+journal));
+  assert.equal(read(path),current);
 });
 
 test('current Core delivery/deduplication/usage records and Life spend survive while ordinary data rolls back',t=>{

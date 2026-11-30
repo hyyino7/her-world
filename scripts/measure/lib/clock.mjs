@@ -18,10 +18,7 @@ export function fixtureClock(dir, initial) {
   function bytes() {
     const sites = new Error().stack.split('\n').slice(2,10)
       .map(line => line.trim().replace(/:\d+:\d+/g,'').replace(/(?:file:\/\/)?(?:\/[^ ()]+)+\/([^/ ()]+)(?=\)?$)/g,'$1'));
-    // The QQ producer awaits the queue before minting its ID. Frames above
-    // qq-home belong to whichever timer/event resumed it and are not identity.
-    const producer = sites.findIndex(site => site.includes('qq-home.js'));
-    const key = JSON.stringify([now,producer < 0 ? sites : ['qq-home']]);
+    const key = JSON.stringify([now,sites]);
     const n = (counters.get(key) ?? 0) + 1;
     counters.set(key,n);
     return crypto.createHash('sha256').update(key + n).digest();

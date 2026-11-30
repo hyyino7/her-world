@@ -29,10 +29,10 @@ test('共用叶子只接受显式登记的 Desktop、Room、Console 实际入边
   assert.deepEqual(result.edges.filter(row=>row.rule==='R1'&&row.to===leaf).map(row=>row.from).sort(),[...consumers].sort());
   work.layers.modules.console.dependencies.pop();
   work.save();
-  for(const module of ['channels','voice','living','core'])work.write(`src/${module}/projection.ts`,importLeaf);
+  for(const module of ['voice','living','core'])work.write(`src/${module}/projection.ts`,importLeaf);
   work.write(source,"export {x} from '../desktop/projection.js'; import '../living/projection.js';");
   assert.deepEqual(work.scan().rules.filter(row=>row.rule==='R1').map(row=>[row.from,row.to]),[
-    ['channels',leaf],['console',leaf],['core',leaf],['living',leaf],[leaf,'desktop'],[leaf,'living'],['voice',leaf],
+    ['console',leaf],['core',leaf],['living',leaf],[leaf,'desktop'],[leaf,'living'],['voice',leaf],
   ]);
   work.layers.modules.voice.dependencies.push(leaf);
   work.save();

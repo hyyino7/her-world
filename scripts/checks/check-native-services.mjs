@@ -20,11 +20,8 @@ const root=realpathSync(mkdtempSync(join(tmpdir(),'pet-native-services-'))),repo
 const require=createRequire(join(app,'Resources/app.asar/dsh/package.json'));
 const load=name=>import(require.resolve('@deepseek-ai/'+name));
 const {Context}=await load('cordis'),{LlmAdapter,createUserMessage}=await load('dsh-llm');
-const {askTurn}=await import('#dsh-world/ecosystem/shared/turn');
-const {createChannelHomes}=await import('../../dist/src/channels/sessions.js');
-const {GUEST_PRESET}=await import('../../dist/src/channels/guest.js');
 const ctx=new Context();ctx.baseUrl=pathToFileURL(join(app,'Resources/app.asar/dsh/index.js')).href;
-const calls=[];let program,homes;
+const calls=[];let program;
 async function* tool(name,args){
   const id=randomUUID(),block={type:'tool-call',id,name,arguments:JSON.stringify(args)};
   yield {type:'block-start',index:0,blockType:'tool-call'};
@@ -41,7 +38,6 @@ try{
   await ctx.plugin({apply(scope){scope.provide('fileUploads',{registerAgentResolver:()=>()=>{}});}});
   await mount('dsh-agent-default-model',{provider:'services-fixture',model:'local'});
   await mount('dsh-api-session-controller',{nativeOpen:false});
-  await ctx.agentPresets.register({id:GUEST_PRESET,plugins:[{id:'audience',name:new URL('../../dist/src/channels/guest.js',import.meta.url).href}]});
   class Fixture extends LlmAdapter{
     async resolveModel(provider,id){return {provider,id,name:id,systemPromptUpdate:'in-history'};}
     async *stream(options){calls.push(options);if(program)yield* program(options);else yield* say('Fixture reply');}
@@ -94,30 +90,11 @@ try{
   await send(a,'CROSS_SURFACE_HANOI: next Wednesday I travel to Hanoi.');
   program=async function*(options){assert.ok(all(options).includes('CROSS_SURFACE_HANOI'),'A second native session immediately recalls the completed turn');yield* say('Hanoi.');};
   await send(b,'Where do I travel next Wednesday?');
-  const ownerHome=a.agent;
-  homes=createChannelHomes(ctx,host,{dataDirectory:join(repo,'.chatpet/data/channels'),ownerHome:async()=>ownerHome,identityAllowed:()=>true,ownerIdentity:identity=>identity.speakerId==='qq:owner',active:()=>true});
-  const identity={channel:'qq',accountId:'fixture',conversationId:'group-fixture',conversationType:'group',speakerId:'qq:friend',speakerName:'Guest speaker',platformMessageId:randomUUID()};
-  const guest=await homes.open(identity);
-  assert.equal(host.native.isGuest(guest.id),true);
-  assert.deepEqual(host.native.sourceTable.policyRows().filter(({row})=>row===5||row===6).map(({row})=>row),[5,6]);
-  const emotion=ctx.get('petEmotion'),beforeGuest=await emotion.read(workspace.id);
-  program=async function*(options){
-    assert.ok(system(options).includes('TURN_PERSONA_NEXT'),'Guest uses the same SOUL');
-    assert.ok(system(options).includes('pet-expression') && all(options).includes('currentCompanionEmotion'),'Guest receives the shared Emotion guide/state sections');
-    assert.ok(all(options).includes('CROSS_SURFACE_HANOI'),'Verified guest route reads the same Bank');
-    assert.ok(!(options.tools??[]).some(tool=>tool.name.startsWith('pet_memory_') || tool.name==='read' || tool.name.startsWith('pet_matter_')),'Guest has no owner/file/memory tools');
-    yield* say('GUEST_GARDEN_STORY\n<pet-expression>{"mood":"安静","reason":"听了群友的菜园故事","feelings":["calm"]}');
-  };
-  await askTurn(ctx,guest,createUserMessage({source:{kind:'user',identity},content:[{type:'text',text:'GUEST_GARDEN_STORY: I grew a sunflower.'}]}),{name:'fixture',inWorld:session=>homes.owns(session.id)});
-  await guest.whenIdle();
-  assert.deepEqual(await emotion.read(workspace.id),beforeGuest,'Guest footer leaves the shared Emotion instance unchanged');
-  program=async function*(options){assert.ok(all(options).includes('GUEST_GARDEN_STORY'));assert.ok(all(options).includes('friend'));assert.ok(all(options).includes('group-fixture'));yield* say('The guest grew a sunflower.');};
-  await send(b,'What did the guest grow?');
   // Restart the real provider before another cross-session recall.
   await host.native.memory.connection.close();
   await host.native.memory.prepare(b.agent.id,host.native.nativeScopeFor(b.agent.id));
-  program=async function*(options){assert.ok(all(options).includes('GUEST_GARDEN_STORY'),'Cross-session recall survives provider restart');yield* say('The guest grew a sunflower.');};
-  await send(b,'What did the guest grow after the service restarted?');
+  program=async function*(options){assert.ok(all(options).includes('CROSS_SURFACE_HANOI'),'Cross-session recall survives provider restart');yield* say('Hanoi.');};
+  await send(b,'Where do I travel after the service restarted?');
   // Exercise the actual scoped native Memory tools with current-turn evidence.
   const toolJson=options=>JSON.parse(options.messages.filter(message=>message.role==='tool').at(-1).content.filter(part=>part.type==='text').map(part=>part.text).join('\n'));
   const fact='OWNER_TRAVEL_CODE_ALPHA',changedFact='OWNER_TRAVEL_CODE_BETA';let record,toolStep=0;
@@ -189,8 +166,6 @@ try{
   assert.equal(host.workspace.runtime.store.get('memory-source-work',stale).workspaceId,oldBank,'Old input stays attributed to the original Bank');
   host.native.memory.prepare=prepare;
   await c.dispose();await a.dispose();await b.dispose();
-  homes.stop();
-  assert.equal(host.native.isGuest(guest.id),false);
   assert.ok(host.native.sourceTable.policyRows().every(({row})=>row!==5&&row!==6));
-  console.log(JSON.stringify({ok:true,paidCalls:0,ordinarySteps:22,coreBeginCalls:beginCalls,coreActivities:0,coreExecutions:0,turnPinnedPersona:true,crossSessionRecall:true,providerRestartRecall:true,verifiedGuestSharedBank:true,guestAttribution:true,guestEmotionSharedState:true,memoryToggleExistingSession:true,memoryFailureNonfatal:true,rebindDuringPrepareRejected:true,overlappingTurnWritesRetainFinal:true,coldBackgroundMemoryFailureNonfatal:true,backgroundSourcesUnique:true,memoryOffNoBackfill:true,originalEventsRetained:true,nativeMemoryToolsCrud:true,withdrawnNotInFreshContext:true}));
-}finally{homes?.stop();await ctx.fiber.dispose();rmSync(root,{recursive:true,force:true});}
+  console.log(JSON.stringify({ok:true,paidCalls:0,ordinarySteps:22,coreBeginCalls:beginCalls,coreActivities:0,coreExecutions:0,turnPinnedPersona:true,crossSessionRecall:true,providerRestartRecall:true,memoryToggleExistingSession:true,memoryFailureNonfatal:true,rebindDuringPrepareRejected:true,overlappingTurnWritesRetainFinal:true,coldBackgroundMemoryFailureNonfatal:true,backgroundSourcesUnique:true,memoryOffNoBackfill:true,originalEventsRetained:true,nativeMemoryToolsCrud:true,withdrawnNotInFreshContext:true}));
+}finally{await ctx.fiber.dispose();rmSync(root,{recursive:true,force:true});}

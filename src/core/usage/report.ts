@@ -8,7 +8,8 @@ import {readLedger, usageDay, type UsageRow} from './ledger.js';
 import {total, add, measure, ledgerIssue, daysBefore, recoveryMarker} from './totals.js';
 
 function newGroup({entry, preset, purpose}: UsageRow) {
-  return {...total(), entry, preset, purpose, label: usageLabels[entry]};
+  const label = /^(qq|wechat)-/.test(entry) ? '已删除的渠道入口' : usageLabels[entry];
+  return {...total(), entry, preset, purpose, label};
 }
 export function usageReport(host: PetCoreHost, scope: HomeBinding, requested: unknown) {
   const today = usageDay(Date.now());

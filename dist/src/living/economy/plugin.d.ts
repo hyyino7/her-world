@@ -15,7 +15,7 @@ export declare const economyStateToolDeclaration: {
     sources: readonly ("life" | "owner" | "review")[];
     historyOverview(_args: unknown, value: unknown): (Omit<EconomySnapshot & {
         ledger: import("./types.js").LedgerEntry[];
-    }, "migration" | "ledger" | "configuration" | "inventory"> & {
+    }, "migration" | "configuration" | "ledger" | "inventory"> & {
         view: string;
         configurationRevision: number;
         inventory: import("./types.js").InventoryItem[];

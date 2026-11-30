@@ -38,7 +38,7 @@ export function installCompanionPreset(ctx: Context, id: CompanionPresetId) {
         const target = native.get('workspaceRegistry')?.get(bound.workspaceId);
         if (target?.path === bound.path && target.sessionIds.includes(agent.id)
           && workspace.readCompanionHome(bound)?.sessionId !== agent.id) {
-          throw Error('「生活」只有一个，由她的家、Life、QQ 和微信共用，不能手动新开。日常聊天请新开「当面」，或者去 Room、桌宠找我。');
+          throw Error('「生活」只有一个，由她的家和 Life 共用，不能手动新开。日常聊天请新开「当面」，或者去 Room、桌宠找我。');
         }
       }
     }

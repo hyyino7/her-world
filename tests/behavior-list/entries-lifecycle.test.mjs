@@ -14,12 +14,11 @@ import {renderContextSections, renderPrompt} from '@deepseek-ai/dsh-system-promp
 import {emptyHomeState} from '#feiyu-home';
 import {createGarden} from '#feiyu-garden';
 import {createLifeStore} from '#dsh-world/life/lifeStore';
-import {behaviorPlugin, channelsPlugin, corePlugin, desktopPlugin, economyPlugin, lifePlugin, resolveCompanionHome} from '../../dist/tests/behavior-list/entries.js';
+import {behaviorPlugin, corePlugin, desktopPlugin, economyPlugin, lifePlugin, resolveCompanionHome} from '../../dist/tests/behavior-list/entries.js';
 import {policyHost} from './policy-host.mjs';
-import {qqTransport} from './qq-transport.mjs';
 
 const livingEntries = {economy:economyPlugin, body:behaviorPlugin, life:lifePlugin};
-const entries = {...livingEntries, desktop:desktopPlugin, channels:channelsPlugin};
+const entries = {...livingEntries, desktop:desktopPlugin};
 const services = ['petBehavior', 'petLife', 'petEconomy'];
 export const meal = 'food:improved-meal';
 export const signal = () => new AbortController().signal;
@@ -236,7 +235,7 @@ export async function cordisFixture(t, {crop = false, now = new Date(2026,10,15,
   }
   async function stop() {
     if (!ctx) return;
-    for (const key of ['life','body','economy','desktop','channels']) if (components.has(key)) await unload(key);
+    for (const key of ['life','body','economy','desktop']) if (components.has(key)) await unload(key);
     await Promise.all([...agents.values()].map(agent=>agent.whenIdle()));
     for (const dispose of effects.splice(0).reverse()) await dispose();
     await ctx.fiber.dispose();
@@ -342,13 +341,7 @@ async function reviewFixture(t, runReview) {
 }
 
 async function lifeReachFixture(t) {
-  const transport = qqTransport(t);
-  const f = await cordisFixture(t,{order:['desktop','channels','life']});
-  const channels = f.ctx.petChannels;
-  const {messaging} = await channels.request(f.id,'channelStatus',{});
-  await channels.request(f.id,'messagingSettings',{expected:messaging.config,
-    next:{qq:{enabled:true,ownerReach:true,accountId:'100',ownerSpeakerId:'200',allowPrivate:['200']}}});
-  assert.ok(transport.gateway,'合成 QQ 网关接入真实 Channels');
+  const f = await cordisFixture(t,{order:['desktop','life']});
   await f.enable();
   const home = await f.agent(f.life.homeSessionId());
   await home.whenIdle();
@@ -366,7 +359,7 @@ async function lifeReachFixture(t) {
     if (failure) throw failure;
     return result;
   };
-  return {f,transport,reach};
+  return {f,reach};
 }
 
 // The behavior runner identifies a test by its source file and name.
@@ -487,66 +480,35 @@ if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1]))
     assert.equal(firstRestore.mock.callCount(),retiredRestores,'旧出口不接收后续恢复');
   });
 
-  test('3D 桌宠探测抛错时保留告警并继续送达 QQ',async t=>{
-    const {f,transport,reach} = await lifeReachFixture(t);
-    const fault = Error('Synthetic presentation probe failed');
-    const desktop = f.ctx.petDesktop;
-    let probing = false;
-    const stop = desktop.onPresentation(()=>{},()=>{
-      if (probing) throw fault;
-      return true;
-    });
-    t.after(stop);
-    const text = 'Fixture reach after probe error';
-    assert.match(await reach(text,()=>{probing=true;return ()=>{probing=false;};}),/已送到/);
-    assert.deepEqual(transport.sent,[{id:'200',text}]);
-    const warnings = f.ctx.logger.buffer.filter(row=>row.type==='warn' && row.args[0]==='Life presentation delivery failed');
-    assert.deepEqual(warnings.map(row=>row.args[1]),[fault]);
-  });
-
-  test('3D 主动消息先呈现再走渠道且无送达时报错',async t=>{
-    const {f,transport,reach} = await lifeReachFixture(t);
-    const channels = f.ctx.petChannels, desktop = f.ctx.petDesktop, frames = [];
+  test('3D 主动消息在桌宠呈现并在无法送达时报错',async t=>{
+    const {f,reach} = await lifeReachFixture(t);
+    const desktop = f.ctx.petDesktop, frames = [];
     let available = true;
     const stop = desktop.onPresentation((type,value)=>{
-      if (type==='say' && value.life) frames.push({text:value.text,sticker:value.sticker,alreadySent:transport.sent.length});
+      if (type==='say' && value.life) frames.push({text:value.text,sticker:value.sticker});
     },()=>available);
     t.after(stop);
-    const lost = 'Fixture surface disappears during presentation';
-    const both = 'Fixture presentation and QQ delivery';
+    const undelivered = /Fixture没送到：桌宠没有打开或无法显示，主动消息没有送达。/;
     const present = desktop.presentLife.bind(desktop);
     const disappearing = t.mock.method(desktop,'presentLife',(text,sticker)=>{
       available = false;
       present(text,sticker);
     });
-    assert.match(await reach(lost),/已送到/);
+    await assert.rejects(reach('Fixture surface disappears during presentation'),undelivered);
     disappearing.mock.restore();
-    available = true;
     assert.deepEqual(frames,[]);
-    assert.deepEqual(transport.sent,[{id:'200',text:lost}]);
     assert.ok(f.ctx.logger.buffer.some(row=>row.type==='warn' && row.args[0]==='Life presentation delivery failed' &&
       row.args[1].message==='当前桌宠不可用，主动消息未发送'));
-    assert.match(await reach(both),/已送到/);
-    assert.deepEqual(frames,[{text:both,sticker:'praise',alreadySent:1}]);
-    const sent = [{id:'200',text:lost},{id:'200',text:both}];
-    assert.deepEqual(transport.sent,sent);
 
+    available = true;
+    const text = 'Fixture desktop presentation';
+    assert.match(await reach(text),/已送到/);
+    assert.deepEqual(frames,[{text,sticker:'praise'}]);
     available = false;
-    const {messaging} = await channels.request(f.id,'channelStatus',{});
-    await channels.request(f.id,'messagingSettings',{expected:messaging.config,
-      next:{qq:{mutedUntil:new Date(Date.now()+hour).toISOString()}}});
-    const undelivered = /当前没有送达主动消息的渠道/;
-    await assert.rejects(reach('Fixture unavailable Desktop and muted QQ'),undelivered);
+    await assert.rejects(reach('Fixture unavailable Desktop'),undelivered);
     await f.unload('desktop');
-    await f.unload('channels');
-    await assert.rejects(reach('Fixture with both outlets absent'),undelivered);
-    assert.deepEqual(transport.sent,sent);
-
-    const legacy = await f.ctx.plugin(scope=>{
-      scope.provide('petChannels',{reach:async()=>[{status:'fulfilled',value:'unregistered'}]});
-    });
-    try { await assert.rejects(reach('Fixture without a registered channel outlet'),undelivered); }
-    finally { await legacy.dispose(); }
+    await assert.rejects(reach('Fixture without a registered Desktop outlet'),undelivered);
+    assert.deepEqual(frames,[{text,sticker:'praise'}]);
   });
   test('卸载 Life 取消原生轮次并以原编号恢复在途身体计划',async t=>{
     const f = await cordisFixture(t);

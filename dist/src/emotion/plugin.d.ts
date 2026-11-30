@@ -28,8 +28,6 @@ export declare class CompanionEmotion {
     private readonly changes;
     private queue;
     private closed;
-    /** Preset-local hook attachment; shares this service and its turn state. */
-    attachGuest?: (scope: Context) => void;
     constructor(host: PetCoreHost);
     get catalog(): EmotionCatalog;
     registerCatalog(owner: string, catalog: EmotionCatalog): () => void;

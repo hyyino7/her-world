@@ -345,7 +345,6 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
   };
   // Basic compaction uses a normal listener and may already be mounted by the preset.
   ctx.on('agent/pre-step',onStep,{prepend:true});
-  host.native.attachGuest=scope=>{disposePrompt.attach(scope);scope.on('agent/pre-step',onStep,{prepend:true});scope.on('agent/request',onRequest);};
   ctx.on('session/event',(session,event)=>{
     if(String(event.type)==='compaction/end' && !(event.data as {error?:unknown}).error)recall.compacted(session);
     if(event.type!=='turn/end')return;
@@ -385,7 +384,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     await Promise.allSettled([...pending]);await archiveTail;
     disposePrompt();disposeFoundation();
     stopSourceInbox();stopReviewFiles();for(const agent of [...lifePolicies.keys()])releaseLifePolicy(agent);
-    if(host.native.resolveNativeScope===nativeScopeFor){host.native.resolveNativeScope=undefined;host.native.attachGuest=undefined;}
+    if(host.native.resolveNativeScope===nativeScopeFor)host.native.resolveNativeScope=undefined;
     agents.clear();turns.clear();inputs.clear();for(const id of continuations.keys())clearContinuation(id);
   })();
   ctx.effect(()=>stop);return stop;

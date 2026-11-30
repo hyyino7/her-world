@@ -1,3 +1,5 @@
+import {compileFunction} from 'node:vm';
+import {traceSeries} from '../../scripts/measure/lib/trace.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
@@ -24,4 +26,17 @@ test('回环捕获只接收指定路径和令牌，保留 POST 原字节及 SSE 
   assert.equal(Buffer.from(record.raw,'base64').toString(),body);
   assert.equal(record.usage.output_tokens,7);
   assert.ok(record.firstTextAt >= record.startedAt && record.endedAt >= record.firstTextAt);
+});
+
+test('系列标记归给最近的登记者，agent 调用 prompt 时两者可分开',async()=>{
+  const listeners=[];
+  class Events {on(_name,listener){listeners.push(listener);}}
+  const events=new Events(), state={}, prefix='/SYNTHETIC_package';
+  traceSeries(Events,prefix,state);
+  const register=owner=>compileFunction('work()', ['work'],{filename:prefix+'/dist/src/core/native/'+owner+'.js'});
+  const agent=register('agent'), prompt=register('prompt');
+  const mark=()=>events.on('agent/pre-step',async(_payload,next)=>({...await next(),startsRequestSeries:true}));
+  agent(()=>{mark();prompt(mark);});
+  for (const listener of listeners) await listener({},async()=>({kind:'enter'}));
+  assert.deepEqual(state.series,{agent:{entered:1,added:1},prompt:{entered:1,added:1}});
 });

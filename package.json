@@ -19,9 +19,7 @@
     "./70-Voice": "./dist/src/voice/plugin.js",
     "./10-Memory": "./dist/src/memory/plugin.js",
     "./40-Life": "./dist/src/living/plan/plugin.js",
-    "./50-Room": "./dist/src/room/plugin.js",
-    "./60-Channels": "./dist/src/channels/plugin.js",
-    "./channel-guest": "./dist/src/channels/guest.js"
+    "./50-Room": "./dist/src/room/plugin.js"
   },
   "types": "./dist/src/console/plugin.d.ts",
   "bin": {
@@ -99,7 +97,6 @@
     "test:native-life": "pnpm run build && node scripts/checks/check-native-life.mjs",
     "test:native-room": "pnpm run build && node scripts/checks/check-native-room.mjs --photo",
     "check:room-nav": "node prototypes/room-navigation/check.mjs",
-    "test:native-channel-homes": "pnpm run build && node scripts/checks/check-native-channel-homes.mjs",
     "test:pet-platform-window": "pnpm run build && node scripts/checks/check-pet-platform-window.mjs",
     "test:native-services": "pnpm run build && node scripts/checks/check-native-services.mjs",
     "test:native-context": "pnpm run build && node scripts/checks/check-native-context.mjs",
@@ -112,7 +109,6 @@
     "check:downgrade": "node --disable-warning=ExperimentalWarning scripts/checks/downgrade-roundtrip.mjs",
     "check:release": "node scripts/checks/check-release.mjs",
     "check:arch": "node scripts/arch/check.mjs",
-    "measure:diff": "node scripts/measure/request-diff.mjs",
     "metrics": "node scripts/arch/metrics.mjs",
     "test:behavior-list": "node --test tests/behavior-list/index.test.mjs && node scripts/checks/run-behavior-list.mjs",
     "verify": "node scripts/checks/verify.mjs",

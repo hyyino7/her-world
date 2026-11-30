@@ -26,7 +26,7 @@ export async function checkCompanionRequests(confine=false) {
         assert.equal(last.role,'user');
         const tail=typeof last.content==='string' ? last.content : last.content.at(-1)?.text;
         assert.equal(typeof tail,'string');
-        // The landed checkpoint has three separate text blocks (request-diff.mjs continuationFields).
+        // The landed checkpoint has three separate text blocks.
         const continued=posts(continuation).filter(post=>post.session===calls[0].session);
         assert.equal(continued.length,1);
         assert.ok(body(continued[0]).messages.some(message=>message.role==='user' && Array.isArray(message.content)

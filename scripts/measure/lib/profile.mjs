@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {readFileSync, realpathSync, writeFileSync, symlinkSync, mkdirSync} from 'node:fs';
+import {readFileSync, realpathSync, writeFileSync} from 'node:fs';
 import {createRequire, registerHooks} from 'node:module';
 import {dirname, join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -24,15 +24,6 @@ export async function openProfile({dir, root, baseURL, off, reference, state, re
   const installed = createRequire(join(profile,'package.json'));
   assert.equal(realpathSync(installed.resolve('her-world/package.json')),join(pkg,'package.json'));
   const manifest = installed('her-world/package.json');
-  // The restored optional dependencies are local. Peers must use the host's
-  // exact rc.5 instance, and the bundle entrypoints must resolve in the tgz.
-  for (const name of ['@snowluma/sdk','ws']) {
-    const link = join(pkg,'node_modules',name);
-    mkdirSync(dirname(link),{recursive:true});
-    const dependency=realpathSync(join(repo,'node_modules',name));
-    if (resumeChecks) assert.equal(realpathSync(link),dependency);
-    else symlinkSync(dependency,link,'dir');
-  }
   const peers = new Map(Object.keys(manifest.peerDependencies).map(n => [n,pathToFileURL(require.resolve(n)).href]));
   peers.set('her-world/00-Core',pathToFileURL(installed.resolve('her-world/00-Core')).href);
   registerHooks({resolve(name,context,next) {
@@ -44,7 +35,6 @@ export async function openProfile({dir, root, baseURL, off, reference, state, re
     {id:'00-Core', config:{cwd:root,dataDir:join(root,'.chatpet/data/core'),companionId:'fish',scopeId:'measure',
       ownerActorId:'owner',displayName:'SYNTHETIC_伙伴',character:'SYNTHETIC_一起照料灯塔。',
       memory:{python:join(repo,'.venv/bin/python'),serviceEntry:join(repo,'scripts/measure/lib/memory-port.py'),dataDir:join(root,'.chatpet/data/memory')}}},
-    {id:'60-Channels',config:{deviceDirectory:profile}},
   ];
   let patch = overrides.map(row => '- '+JSON.stringify(row)).join('\n');
   if (override) {
@@ -115,8 +105,8 @@ export async function openProfile({dir, root, baseURL, off, reference, state, re
       conversation:prefs.conversation,workspace:{id:workspace.id,path:root,title:workspace.title}}));
     ok(await host.services.workspace.initialize(request('init'),{expectedPreferencesRevision:saved.revision}));
   }
-  for (const id of ['10-Memory','20-Emotion','22-Economy','25-Behavior','40-Life','50-Room','60-Channels']) await plugin(id);
-  assert.ok(ctx.petMemory && ctx.petChannels && ctx.petLife);
+  for (const id of ['10-Memory','20-Emotion','22-Economy','25-Behavior','40-Life','50-Room']) await plugin(id);
+  assert.ok(ctx.petMemory && ctx.petLife);
   const companionRows = rows.filter(row=>row.name==='@deepseek-ai/dsh-agent-preset' && row.config?.id?.startsWith('chatpet-companion-'));
   for (const row of companionRows) {
     await ctx.loader.create(row);

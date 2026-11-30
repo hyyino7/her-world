@@ -82,7 +82,7 @@ export declare class CompanionLife {
             faults: string[];
         };
         ledgerSpend: {
-            status: "unavailable" | "empty" | "absent" | "recorded" | "recovered";
+            status: "unavailable" | "absent" | "empty" | "recorded" | "recovered";
             issue: string | null;
             calls: number;
             missingUsage: number;

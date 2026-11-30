@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import {pathToFileURL} from 'node:url';
 
 // Both runs start from the same synthetic state. Never normalize paths, IDs,
 // timestamps, whitespace or JSON ordering in the captured POST bytes.
@@ -25,16 +24,4 @@ export function comparePosts(reference, candidate) {
     }
   }
   return left.size;
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const {experiment} = await import('../run-sequence.mjs');
-  await experiment(async runner => {
-    for (const off of [undefined, '']) {
-      const reference = await runner.run({reference: true, off});
-      const candidate = await runner.run({off});
-      for (const run of [reference,candidate]) assert.ok(run.valid,JSON.stringify(run.errors));
-      console.log('相同 POST', off === undefined ? '未设置' : '空值', comparePosts(reference.posts, candidate.posts));
-    }
-  }, {reference: true});
 }

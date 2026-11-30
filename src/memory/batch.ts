@@ -128,7 +128,6 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
   const generations = new Map<string, {id: string; binding: HomeBinding}>();
   const requests = host.native.registerReviewCompaction(
     id => { if (host.native.memoryFor(id)) reviews.add(id); },
-    id => Boolean(store.get<Pending>('memory-batch', id)?.turns),
   );
   for (const material of store.all<Material>('companion-compaction-material')) {
     if (material.state !== 'ready' && material.state !== 'pending') continue;

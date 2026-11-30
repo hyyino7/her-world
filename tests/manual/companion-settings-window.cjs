@@ -45,7 +45,6 @@ async function check() {
   const { CompanionEmotion, emotionConsoleOperations } = await import('../../dist/src/emotion/plugin.js');
   const { lifeConsoleOperations } = await import('../../dist/src/living/plan/plugin.js');
   const { roomConsoleOperations } = await import('../../dist/src/room/plugin.js');
-  const { channelsConsoleOperations } = await import('../../dist/src/channels/plugin.js');
   const { desktopConsoleOperations } = await import('../../dist/src/desktop/plugin.js');
   const world = await import('../../dist/src/world/index.js');
   const directory = join(root, '蓝鱼小屋');
@@ -92,12 +91,6 @@ async function check() {
       op==='album'?{photos:[],total:0,offset:0,limit:12,hasMore:false}:undefined,
     act: async (_id, action) => {const result=upstreamHome.applyHomeAction(lifeState,{action,at:Date.now()});lifeState=result.state;return result;}
   };
-  const {defaults:channelDefaults,editableMessagingFields} = await import('../../dist/src/channels/messaging-settings.js');
-  const channels = {request:async(_id,op)=>{
-    if (op==='groupState') return {settings:{affinity:true,slang:true,stickers:true,forwards:true,roleCard:'',roleMode:'v2'},slang:[],affinity:[],stickers:[]};
-    return {bridge:{preferences:{enabled:false,outlets:[]}},messaging:{fields:editableMessagingFields(),
-      config:{...channelDefaults,qq:{...channelDefaults.qq,allowGroups:['123']}}}};
-  }};
   let openedRooms=0;const room={open:async workspaceId=>({workspaceId,open:++openedRooms}),status:()=>({running:false})};
   const {PetPlatform,platformConsoleOperations}=await import('../../dist/src/desktop/platform/plugin.js');
   let address;
@@ -122,7 +115,6 @@ async function check() {
   operations.register('emotion', emotionConsoleOperations(emotion));
   operations.register('life', lifeConsoleOperations(life));
   operations.register('room', roomConsoleOperations(room));
-  operations.register('channels', channelsConsoleOperations(channels));
   operations.register('platform', platformConsoleOperations(platform));
   const handler = settingsHandler(() => host, () => ({ list: () => targets, get: id => targets.find(target => target.id === id) }),
     () => Object.keys(world));
@@ -309,7 +301,7 @@ async function check() {
     assert.deepEqual(await listVoices(), unavailable);
     await screenshot(process.env.CP_VISUAL_PHASE||'after');
     {
-      for (const label of ['角色','情绪','记忆与档案','桌宠','生活','用量','连接','工作区']) {
+      for (const label of ['角色','情绪','记忆与档案','桌宠','生活','用量','工作区']) {
         await click(label,'[role=tab]'); await pause(200);
         if (label === '用量') {
           await waitFor(() => [...document.querySelectorAll('[role=tabpanel] .cp-card h3')].some(h => h.textContent === '模型用量'));

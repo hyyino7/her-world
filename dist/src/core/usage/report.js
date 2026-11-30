@@ -5,7 +5,8 @@ import { readGaps } from './gaps.js';
 import { readLedger, usageDay } from './ledger.js';
 import { total, add, measure, ledgerIssue, daysBefore, recoveryMarker } from './totals.js';
 function newGroup({ entry, preset, purpose }) {
-    return { ...total(), entry, preset, purpose, label: usageLabels[entry] };
+    const label = /^(qq|wechat)-/.test(entry) ? '已删除的渠道入口' : usageLabels[entry];
+    return { ...total(), entry, preset, purpose, label };
 }
 export function usageReport(host, scope, requested) {
     const today = usageDay(Date.now());

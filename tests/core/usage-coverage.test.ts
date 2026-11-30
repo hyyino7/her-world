@@ -1,11 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
-import {createChannelSourceAdapter} from '../../src/channels/sessions.js';
 import {join} from 'node:path';
 import {createLifeRuntime} from '#dsh-world/life/runtime';
 import {createLifeStore} from '#dsh-world/life/lifeStore';
-import {channelTotals, homeSpend} from '../../src/core/usage/totals.js';
+import {homeSpend} from '../../src/core/usage/totals.js';
 import {readLedger, usageDay} from '../../src/core/usage/ledger.js';
 
 const {fixture, until} = await import(new URL('../../../tests/behavior-list/fixture.mjs',import.meta.url).href);
@@ -68,7 +67,7 @@ test('步前拒绝、异常或取消撤销临时入口，重试还能使用发�
   assert.equal(current(),undefined);
 });
 
-test('假适配器逐笔核对共享 home、桌面、房间、生活、渠道、独立调用及辅助用途', async t => {
+test('假适配器逐笔核对共享 home、桌面、房间、生活、独立调用及辅助用途', async t => {
   const received: unknown[][] = [];
   let expected = '', expectedPreset = '', f: any;
   function stream(options: any) {
@@ -131,21 +130,6 @@ test('假适配器逐笔核对共享 home、桌面、房间、生活、渠道、
   const review = await f.begin(home,input({kind:'dsh-world-life',purpose:'review',reviewDay:'2026-11-14'}));
   await call('review',home); await end(review,'aborted');
   await turn('review',home,life());
-
-  const grants = new Map<string,'owner'|'guest'>();
-  const registration = f.host.native.sourceTable.register(createChannelSourceAdapter({
-    guest:id=>id==='guest',ownerActorId:()=>'owner',admit:(_id,msg)=>grants.get(msg.id),
-  }));
-  let original: string | undefined;
-  for (const channel of ['qq','wechat']) for (const role of ['owner','guest'] as const) {
-    const message = input({kind:'user',identity:{channel,accountId:'fixture',conversationId:'private',speakerId:channel+':'+role}});
-    if (channel === 'qq' && role === 'owner') original = message.id;
-    grants.set(message.id,role);
-    await turn(channel+'-'+role,role==='guest'?'guest':home,message);
-  }
-  const nudge = input({kind:'dsh-world-reply-nudge',forMessageId:original});
-  grants.set(nudge.id,'owner'); await turn('qq-nudge',home,nudge);
-  registration.revoke();
 
   const desktop = f.service('petDesktop');
   desktop.onPresentation(() => {}, () => true);
@@ -213,13 +197,10 @@ test('未迭代零调用；消费方提前停止或抛错记 cancelled，内层�
   assert.equal(attempts,rows!.length);
 });
 
-test('渠道重复投递事件仅记一次模型流，缺用量、无事件失败流和辅助调用均计次', async t => {
+test('重复投递事件仅记一次模型流，缺用量、无事件失败流和辅助调用均计次', async t => {
   const f = await fixture(t,{life:false,economy:false,now:"2026-11-26T02:00:00Z"});
   const agent = f.agent('home');
-  const channel = createChannelSourceAdapter({guest:()=>false,ownerActorId:()=>'owner',admit:()=>'owner'});
-  f.host.native.sourceTable.register(channel);
-  const identity = {channel:'qq',accountId:'account',conversationId:'private',speakerId:'qq:owner'};
-  const active = await f.begin('home',input({kind:'user',identity}));
+  const active = await f.begin('home');
   const usage = {inputTokens:3,outputTokens:5,cacheReadTokens:1,cacheWriteTokens:2};
   for (const kind of ['assistant/message','assistant/attempt','no-event','auxiliary']) {
     const chunks = kind==='assistant/attempt'?[]:[{type:'usage',usage}];
@@ -229,13 +210,13 @@ test('渠道重复投递事件仅记一次模型流，缺用量、无事件失�
     if (kind.startsWith('assistant/')) {
       const event = agent.session.append(kind,{turn:active.turn,message:{role:'assistant',content:[]},usage:chunks[0]?.usage,stream:chunks});
       await f.emit('session/event',agent.session,event); await f.emit('session/event',agent.session,event);
-      const qq = channelTotals(f.host.workspace.homeScope(),usageDay(Date.now())).qq;
-      assert.deepEqual([qq.calls,qq.input,qq.output,qq.read,qq.missingUsage],
+      const totals = homeSpend(f.host.workspace.homeScope(),agent.id,usageDay(Date.now()));
+      assert.deepEqual([totals.calls,totals.input,totals.output,totals.read,totals.missingUsage],
         [kind==='assistant/message'?1:2,3,5,1,kind==='assistant/message'?0:1]);
     }
   }
-  const qq = channelTotals(f.host.workspace.homeScope(),usageDay(Date.now())).qq;
-  assert.deepEqual([qq.calls,qq.input,qq.output,qq.read,qq.write,qq.missingUsage],[4,9,15,3,6,1]);
+  const totals = homeSpend(f.host.workspace.homeScope(),agent.id,usageDay(Date.now()));
+  assert.deepEqual([totals.calls,totals.input,totals.output,totals.read,totals.write,totals.missingUsage],[4,9,15,3,6,1]);
 });
 
 test('同组假调用对账 Life 旧累计与账本，分辨辅助、无价格、跨峰谷及跨午夜', async t => {

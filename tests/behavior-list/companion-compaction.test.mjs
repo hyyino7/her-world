@@ -10,7 +10,7 @@ import {mountFixtureServices} from '../../scripts/lib/native-fixture-mount.mjs';
 import {call, say} from '../../scripts/checks/lib/native-conversation-scenarios.mjs';
 import {app} from '../../scripts/measure/lib/profile.mjs';
 import {scriptedSSE} from '../../scripts/measure/capture-server.mjs';
-import {until} from '../../scripts/measure/lib/qq.mjs';
+import {until} from '../../scripts/measure/lib/confinement.mjs';
 
 const file = fileURLToPath(import.meta.url);
 const repo = dirname(dirname(dirname(file)));

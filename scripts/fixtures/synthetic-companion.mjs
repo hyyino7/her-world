@@ -15,9 +15,6 @@ import { DesktopImages } from '../../dist/src/desktop/images.js';
 import { RoomImages } from '../../dist/src/room/images.js';
 import { NativeTranscripts } from '../../dist/src/core/native/transcripts.js';
 import { CompanionVoice } from '../../dist/src/voice/plugin.js';
-import { companionChannelDirectory } from '../../dist/src/channels/storage.js';
-import { messagingStorage } from '../../dist/src/channels/messaging-storage.js';
-import { createQQInbox } from '../../dist/src/channels/qq-inbox.js';
 import { createLifeStore, durableWrite } from '#dsh-world/life/lifeStore';
 import { backupPlan } from '../lib/offline-backup.mjs';
 import { inspectRepoBinding } from '../lib/repo-storage.mjs';
@@ -112,12 +109,16 @@ export async function generateSynthetic(out) {
     try { await transcripts.save('fixture-session'); } finally { await transcripts.close(); }
     const attachments = {admitPromptContent:async rows => rows};
     for (const Images of [DesktopImages,RoomImages]) await new Images(host, () => attachments).admit({data:'AA==',mediaType:'image/png'});
-    mkdirSync(backup.channelsDirectory, {recursive:true});
-    const channelData = companionChannelDirectory(repo, backup.channelsDirectory);
-    const messaging = messagingStorage(backup.channelsDirectory, channelData); messaging.save(messaging.current);
-    const inbox = createQQInbox({store:host.workspace.runtime.store,storageId:binding.storageId,active:() => true,allowed:() => true,owner:() => true,probe:async () => 'absent'});
-    const speaker = {channel:'qq',accountId:'123',conversationType:'private',conversationId:'456',speakerId:'qq:456',platformMessageId:'789'};
-    assert.ok(inbox.receive({identity:speaker,text:'SYNTHETIC_QQ_817',at:'2026-01-01T00:00:00Z',record:true,directed:true,replyToSelf:false}));
+    const legacyPolicy = {qq:{},wechat:{}};
+    write(join(backup.channelsDirectory,'messaging.json'), JSON.stringify(legacyPolicy));
+    write(join(repo,'.chatpet/data/channels/preferences.json'), JSON.stringify(legacyPolicy));
+    const key = 'fixture-qq-receipt';
+    const identity = {channel:'qq',accountId:'123',conversationType:'private',conversationId:'456',
+      speakerId:'qq:456',platformMessageId:'789'};
+    host.workspace.runtime.store.put('channel-received',key,{
+      kind:'qq-input',version:1,key,storageId:binding.storageId,owner:true,state:'received',identity,
+      text:'SYNTHETIC_QQ_817',at:'2026-01-01T00:00:00Z',record:true,directed:true,replyToSelf:false,
+    });
     const voice = new CompanionVoice(host, join(profile, 'chatpet-voice'), () => undefined);
     try { await voice.handle({rest:'voice/voices',method:'GET'}); } finally { voice.release(); }
     // Browser-only rows have no filesystem owner; keep an explicit synthetic

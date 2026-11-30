@@ -1,15 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {join} from 'node:path';
 import type {Agent} from '@deepseek-ai/dsh-agent';
 import type {SessionEvent, UserMessage} from '@deepseek-ai/dsh-session';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
 import {renderContextSections} from '@deepseek-ai/dsh-system-prompt';
 import {resolveCompanionHome} from '../../src/core/companion-foundation.js';
 import {INTERACTION_CONTEXT} from '../../src/core/interaction-presentation.js';
-import {createChannelHomes} from '../../src/channels/sessions.js';
-import {GUEST_PRESET} from '../../src/channels/guest.js';
 import {RoomChat} from '../../src/room/chat.js';
 
 // The Cordis fixture is shared with the JavaScript gate tests in the source tree.
@@ -134,40 +131,20 @@ test('请求内退休旧环境与召回且落盘原文、系统提示、计划�
   assert.ok(f.core.workspace.runtime.store.all('source').some((source:{locator?:string})=>source.locator?.startsWith('companion-fact:')));
 });
 
-test('重启按目录和前缀恢复 guest 与 Room 且拒绝不匹配的 guest 预设',async t=>{
+test('重启后 Room 复用当面会话及原生日志',async t=>{
   const f=await cordisFixture(t), signal=new AbortController().signal;
-  const identity={channel:'qq',accountId:'fixture',conversationId:'group-42',conversationType:'group',speakerId:'qq:9'} as const;
-  const routes=()=>createChannelHomes(f.ctx,f.core,{dataDirectory:join(f.repo,'.chatpet','data','channels'),
-    ownerHome:()=>resolveCompanionHome(f.ctx,f.core),identityAllowed:()=>true,ownerIdentity:()=>false,active:()=>true});
-  let channel=routes(), room=new RoomChat(f.ctx);
-  const guest=await channel.open(identity), directory=guest.session.header.cwd;
-  assert.match(guest.id,/^chatpet-guest-[0-9a-f]{64}-/);
-  assert.equal(guest.session.header.agentPreset,GUEST_PRESET);
-  assert.equal(await f.ctx.sessions.flush(guest.session),true);
-  const external=await f.registry.create(directory);
-  assert.ok(external.sessionIds.includes(guest.id));
-  // Most recent membership in the same directory is not sufficient on its own.
-  await external.attachSession('unrelated-guest-session');
+  let room=new RoomChat(f.ctx);
   await room.reply(f.id,false,{text:'Room before restart'},'room-before',signal,()=>signal.throwIfAborted());
   const roomId=f.bound.sessionIds.find((id:string)=>id.startsWith('chatpet-room-'));
   assert.match(roomId,/^chatpet-room-face-[0-9a-f]{24}-1$/);
   assert.equal(f.saved(roomId).header.agentPreset,'chatpet-companion-face');
   await room.close();
-  channel.stop();
   await f.restart();
-  channel=routes();room=new RoomChat(f.ctx);
+  room=new RoomChat(f.ctx);
   try {
-    const restored=await channel.open(identity);
-    assert.equal(restored.id,guest.id);
-    assert.equal(restored.session.header.cwd,directory);
-    assert.equal(restored.session.header.agentPreset,GUEST_PRESET);
-    assert.notEqual(await f.registry.create(directory),external,'工作区目录从磁盘重新加载');
     assert.deepEqual((await room.history(f.id,()=>signal.throwIfAborted())).messages.map(row=>row.text),['Room before restart','Synthetic reply']);
     assert.deepEqual(f.bound.sessionIds.filter((id:string)=>id.startsWith('chatpet-room-')),[roomId]);
-    const wrongPreset=t.mock.method(f.ctx.agentPresets,'composedPreset',()=> 'standard');
-    try { await assert.rejects(channel.open(identity),/隔离预设不可用/); }
-    finally { wrongPreset.mock.restore(); }
-  } finally { await room.close(); channel.stop(); }
+  } finally { await room.close(); }
 });
 
 test('Life 运行、暂停和卸载时前台都打开同一共享 home',async t=>{

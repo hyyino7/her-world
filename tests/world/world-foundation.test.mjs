@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import test from 'node:test';
 import * as world from '../../dist/src/world/index.js';
 
-test('the public foundation has sixteen components and ships the pinned release files', () => {
+test('the public foundation has twelve components and ships the pinned release files', () => {
   assert.deepEqual(Object.keys(world), [
-    'archive', 'bridge', 'channels', 'compaction', 'health', 'history', 'life', 'memory',
-    'mood', 'persona', 'photos', 'qq', 'reflection', 'scope', 'usage', 'wechat',
+    'archive', 'compaction', 'health', 'history', 'life', 'memory',
+    'mood', 'persona', 'photos', 'reflection', 'scope', 'usage',
   ]);
   const root = new URL('../../vendor/dsh-world/', import.meta.url);
   const manifest = JSON.parse(readFileSync(new URL('origin.json', root), 'utf8'));

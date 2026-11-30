@@ -5,11 +5,9 @@ import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parse} from 'yaml';
-import {qqReply} from './c4-scenario-qq.mjs';
 import {scenarioIds, scenarioStages} from './c4-scenarios.mjs';
 import {captureServer} from '../../measure/capture-server.mjs';
 import {listenLoopback, probePort, workerPolicy} from '../../measure/lib/confinement.mjs';
-import {oneBotPeer} from '../../lib/check-messaging.mjs';
 import {fixture} from './c4-fixture.mjs';
 import {checkCheckpointPosts} from './c4-compaction.mjs';
 import {install, read, repo, save} from './c4-packages.mjs';
@@ -46,7 +44,7 @@ function declaredPresets(profile) {
   return {ids, localized:localized.length === 2};
 }
 const worker = fileURLToPath(new URL('./c4-worker.mjs', import.meta.url));
-function launch(app, dir, env, ports, log, peer, channel) {
+function launch(app, dir, env, ports, log) {
   const binary = join(app, 'MacOS/DeepSeek Harness');
   const policy = [workerPolicy(repo, dir, app, ports)];
   // rc.5 的 ensureDurableHome 逐级打开父目录并 fsync 到根（@deepseek-ai/dsh-attachment-local/src/store.ts:164,179）。
@@ -56,11 +54,7 @@ function launch(app, dir, env, ports, log, peer, channel) {
   }
   return new Promise((resolve, reject) => {
     const child = spawn('/usr/bin/sandbox-exec', ['-p',policy.join('\n'),binary,'--expose-internals',worker],
-      {cwd:join(dir,'workspace'), env, stdio:['ignore',log.fd,log.fd,'ipc'], timeout:180000, killSignal:'SIGKILL'});
-    channel.send = packet => { if (child.connected) child.send(packet, () => {}); };
-    child.on('message', packet => {
-      if (packet?.type === 'qq-input' && peer.client) peer.client.send(JSON.stringify(packet.message));
-    });
+      {cwd:join(dir,'workspace'), env, stdio:['ignore',log.fd,log.fd], timeout:180000, killSignal:'SIGKILL'});
     child.once('error', reject);
     child.once('exit', (code, signal) => resolve({code,signal}));
   });
@@ -69,21 +63,8 @@ function environmentReason(error) {
   if (['EACCES','EPERM'].includes(error.code)) return 'ENV_PERMISSION_' + error.syscall;
   return error.code ?? 'ROUNDTRIP_FAILED';
 }
-function verifyOneBot(actions, phase) {
-  const sends = actions.filter(action => action.action.startsWith('send_'));
-  const expected = ['settle','rollback','reupgrade'].includes(phase) ? 1 : 0;
-  assert.equal(sends.length, expected, 'QQ_ONEBOT_SEND_COUNT_CHANGED');
-  if (expected) {
-    const {action, params} = sends[0];
-    assert.equal(action, 'send_private_msg', 'QQ_ONEBOT_WRONG_ROUTE');
-    assert.equal(String(params.user_id), '101', 'QQ_ONEBOT_WRONG_RECIPIENT');
-    const answer = Array.isArray(params.message) ? params.message.map(b => b.data.text).join('') : params.message;
-    assert.equal(answer, qqReply, 'QQ_ONEBOT_WRONG_REPLY');
-  }
-  return sends.length;
-}
 // Keep the three existing gate items per case. Each contains the actual
-// cold-start, probe, phase and peer receipts which determined its outcome.
+// cold-start, probe and phase receipts which determined its outcome.
 function reportScenario(result, scenario, detail) {
   const groups = {candidate:['prepare','isolation','baseline','candidate'], downgrade:['downgrade'],
     reupgrade:['settle','rollback','reupgrade']};
@@ -140,13 +121,6 @@ async function runProfile({output, app, baseline, candidate, deps, env, prepare,
     phase = 'isolation';
     const capture = await captureServer({reply:meta => meta.reply});
     stack.defer(capture.close);
-    const channel = {};
-    const peer = await oneBotPeer(action => {
-      if (action.action === 'send_private_msg' && String(action.params.user_id) === '101') {
-        channel.send?.({type:'qq-delivery', message:action.params.message, at:Number(process.hrtime.bigint()) / 1e6});
-      }
-    });
-    stack.defer(peer.close);
     const probe = await listenLoopback();
     stack.defer(probe.close);
     assert.equal((await probePort(probe.port)).code, 'connected');
@@ -159,9 +133,10 @@ async function runProfile({output, app, baseline, candidate, deps, env, prepare,
       else if (pkg !== selected) install(dir, pkg, deps, env);
       selected = pkg;
       const memory = await listenLoopback();
-      const ports = {capture:Number(new URL(capture.baseURL).port), oneBot:peer.ws.address().port, memory:memory.port};
+      const ports = {capture:Number(new URL(capture.baseURL).port), memory:memory.port};
       await memory.close();
-      const input = {phase, scenario, app, localized:result.localizedCompaction, version:pkg?.version, ports, baseURL:capture.baseURL, probe:probe.port};
+      const legacyChannels = pkg === baseline && baseline.hasChannelExport;
+      const input = {phase, scenario, app, legacyChannels, localized:result.localizedCompaction, version:pkg?.version, ports, baseURL:capture.baseURL, probe:probe.port};
       save(join(dir,'input.json'), input);
       const receipt = join(dir,'phase.json');
       rmSync(receipt, {force:true});
@@ -173,21 +148,10 @@ async function runProfile({output, app, baseline, candidate, deps, env, prepare,
         LANG:'en_US.UTF-8', TZ:'UTC', CHATPET_MEASURE_TOKEN:capture.token};
       const first = capture.posts.length;
       let exit;
-      try { exit = await launch(app, dir, childEnv, ports, log, peer, channel); }
-      finally { channel.send = undefined; log.close(); }
+      try { exit = await launch(app, dir, childEnv, ports, log); }
+      finally { log.close(); }
       const observation = existsSync(receipt) ? read(receipt) : null;
       if (observation?.host) result.host = observation.host;
-      if (scenario === 'qq-checkpoint' && observation?.completed && !observation.unavailable && exit.code === 0) {
-        const stage = observation.checks.find(row => row.item === scenario + '.' + scenarioStages[phase]);
-        if (stage) {
-          try { stage.evidence.oneBotSends = verifyOneBot(peer.actions, phase); }
-          catch (error) {
-            stage.status = '失败';
-            stage.reason = error.message.split('\n')[0];
-            observation.completed = false;
-          }
-        }
-      }
       for (const row of observation?.checks ?? []) record({phase, ...row});
       if (exit.code !== 0 || !observation?.completed) {
         const detail = readFileSync(path, 'utf8');
