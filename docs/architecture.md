@@ -142,7 +142,7 @@ Room 直接使用 DSH 的工具与 `webServer`，窗口默认使用 DSH 自带�
 | --- | --- | --- |
 | 1a | `home-state.js`、`src/room-state.js`、`src/garden-store.js`、`src/garden-autonomy.js` 由 Body 消费（`package.json:32–37`、`living/body/room.ts:3–9`） | `src/living/body/` 保留身体状态、访客、旧菜园存取和执行语义。1b 建立空间区的默认布局。 |
 | 1a | `public/room/garden-state.js` 供 Economy、Body 和 Room 静态页面使用（`living/economy/store.ts:6`、`living/body/room.ts:6`、`vendor/feiyu-room-template/public/room/garden-ui.js:1`） | 规则由 `src/living/economy/` 持有，构建为 Room 静态页提供同一份 JS。 |
-| 1a | `public/room/` 的其余页面与资源由 Room 路由加载（`room/assets.ts:10–21,143–200`） | 迁到第三层 Room 静态资源，继续复用 `src/presentation/` 的传输和播放。 |
+| 1a | `public/room/` 的其余页面与资源由 Room 路由加载（`room/assets.ts:10–21,143–200`） | 迁到第三层 Room 静态资源，继续复用 `src/presentation/` 的传输和播放。搬完后另起改逻辑步骤删除 3D 角色（[决定](decisions.md#room-2d-character-only)）。 |
 | 1e | Channels 消费 `affinity`、`group-wake`、`role-card`、`sticker-lib`、`slang-learner`、`forward`、`qzone`、`sensitive`，部分模块依赖 `src/md-to-plain.js`（`channels/group-material.ts:8–13`、`channels/group-social.ts:4–5`、`channels/group-qzone.ts:5`、`vendor/feiyu-room-template/src/sticker-lib.js:17`） | 迁到 `src/channels/`，随该组清理旧声明和别名。 |
 
 构建、打包、动画映射及页面注入随各组改路径。1e 完成后删除模板目录，清掉剩余的运行、生成源、打包和来源登记引用，上游提交及许可记录归入第三方声明。各组的验收见[3.2](#room-extension-checks)。
@@ -217,7 +217,7 @@ Room 直接使用 DSH 的工具与 `webServer`，窗口默认使用 DSH 自带�
 | --- | --- | --- |
 | 身体与计划 | 到达回执以所属操作的真实停留为证，动画结束不算到达。到床才入睡，叫醒去床途中的她要保留实际位置、朝向和高度。路线和停留按原绝对时间推进；暂停、截止及照料后续行按现行规则，保留阅读进度。证据见 [导航](#room-extension-navigation)和[迁移](#room-extension-migration)。 | 复用到达、唤醒、读档与续行断言。补浏览器插值、迟到快照、家具占地进出、门洞及室内外通行。实窗验拖角色直接落点与点击地面走路，重载后落点保持。 |
 | 菜园、访客、历史 | 园艺先走到再干活和结算，按地块及作物代次防止旧任务误用，自然生长和缺水独立推进（`vendor/feiyu-room-template/src/garden-autonomy.js:71–89,247–271`）。访客与身体事件同次提交（`living/body/room.ts:1104–1123`），留言在侧栏和记忆板显示。已写地点文字和原事实保持原意。 | 补改种后的旧采收、访客提交失败再重试、留言两处显示。 |
-| 窗口、照片和呈现 | 保持一次性和循环播放、暂停进度、空闲降帧及活跃提帧。隐藏暂停媒体和投屏，回来先读最新快照（`vendor/feiyu-room-template/public/room/app.js:2098–2118`）；旧响应不得回滚画面，换绑使旧请求失效。保留三种角色模式和画质切换、照片、墙体剖切、屋顶、标签、灯光、时钟、相机预设和跟随、第一视角、拾放反馈、状态面板、家具热点与信息卡。 | 将状态更新、媒体取消和播放回归接入清单。补旧模式截图、迟到加载、照片、镜头及手势验收；接入布局时另验相机、拖角色、点家具和编辑手势各自只触发一次，以及照片的同一修订视图。 |
+| 窗口、照片和呈现 | 保持一次性和循环播放、暂停进度、空闲降帧及活跃提帧。隐藏暂停媒体和投屏，回来先读最新快照（`vendor/feiyu-room-template/public/room/app.js:2098–2118`）；旧响应不得回滚画面，换绑使旧请求失效。保留立绘角色和场景画质切换、照片、墙体剖切、屋顶、标签、灯光、时钟、相机预设和跟随、第一视角、拾放反馈、状态面板、家具热点与信息卡。 | 将状态更新、媒体取消和播放回归接入清单。补立绘模式截图、迟到加载、照片、镜头及手势验收；接入布局时另验相机、拖角色、点家具和编辑手势各自只触发一次，以及照片的同一修订视图。 |
 | 聊天、投屏与跨端 | 保留 Room 会话、去重、重启读回，以及 Life 经计划安排动作。投屏选屏、视频纹理、观看面板和观后感各走原入口。停止、隐藏、换屏结束旧投屏；关跟随取消在途观后感，视频继续（`vendor/feiyu-room-template/public/room/app.js:245–251,374–417,2098–2112`）。电视的三个授权面沿用 [5.8.3](#583-会话策略表三个授权面)。Desktop、Console 的位置名称及计划工具的可选地点与可执行目标一致。 | 用已装窗口验真实选屏、换屏、视频纹理和停投；补跨端地点文字和计划目标校验。 |
 
 #### 自动检查与建立阶段
