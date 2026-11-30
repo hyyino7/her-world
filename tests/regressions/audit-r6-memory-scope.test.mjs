@@ -32,6 +32,7 @@ async function fixture(t) {
   move('A');
   const settings={...DEFAULT_COMPANION_SETTINGS,memorySummaryTurns:1,memorySummaryIdleMinutes:0,memorySummaryMinimumMinutes:0};
   const files={runtime,currentPreset:session=>session.header.agentPreset,status:()=>({state:'ready',target:{id:selected,path:paths[selected]}}),storageId:()=>scope().storageId,
+    homeScope:()=>({...scope(),bootId:runtime.bootId,generation:runtime.store.get('preferences','current').revision}),
     companionSettings:()=>settings,companionConfiguration:()=>settings,sessionStatus:()=>({state:'ready',target:{id:selected,path:paths[selected]}})};
   runtime.files=files;
   t.mock.method(MemoryProcessHost.prototype,'start',async function(){

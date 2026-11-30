@@ -18,7 +18,8 @@ test('native garden care returns the same playback as the Room window after acce
   home.lastInteractionAt = 0;
   home.needs = {hunger: .1, thirst: .1, bladder: .1, energy: .9, pain: 0};
   writeFileSync(join(directory, 'home.json'), JSON.stringify(home));
-  const host = {native: {isAutonomous: () => false, manages: id => id === 'owner-session', validate() {}}, workspace: {
+  const host = {native: {isAutonomous: () => false, manages: id => id === 'owner-session', validate() {},
+    attention: {markOwnerEffect() {}}}, workspace: {
     status: () => ({state: 'ready', target}),
     storageId: () => target.id,
     homeScope: () => ({workspaceId: target.id, path, storageId: target.id, bootId: 'fixture', generation: 0}),

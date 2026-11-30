@@ -7,6 +7,88 @@
   },
   "entries": [
     {
+      "id": "SEQ-1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "重新绑定与重启继续发顺序号，拒绝的轮次不回收号",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-2",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "晚到的生活轮心情留在经历，不覆盖当面或发表情",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-3",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "Console 显式心情优先于更早准入的生活轮",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-4",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "两个当面轮倒序完成时保留后准入的心情",
+      "l1Stage": "阶段 2",
+      "families": [],
+      "decision": "经拍板改变：情绪快测原先断言随后完成的回复留下心情，现按轮次准入顺序断言。"
+    },
+    {
+      "id": "SEQ-5",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "房间改动后旧计划判断被拒，原身体回执保留",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-6",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "生活重读计划后可在同一轮恢复原活动",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-7",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "当面设置的闹钟拦住较早生活轮的两种闹钟修改",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-8",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "聊天摸摸与库存投喂后按同一操作号种地且只结算一次",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
+      "id": "SEQ-9",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/attention-sequence.test.mjs",
+      "name": "顺序号写入失败时保留对话并让无凭证的生活写入继续",
+      "l1Stage": "阶段 2",
+      "families": []
+    },
+    {
       "id": "B01",
       "categories": [
         "计划续行"

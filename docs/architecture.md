@@ -252,6 +252,7 @@ Room 直接使用 DSH 的工具与 `webServer`，窗口默认使用 DSH 自带�
 | `.chatpet/{manifest.json, SOUL.md, USER.md, COMPANION.md, core.json}` | 第一层·身份与绑定 | Core 初始化和设置 | 不变 |
 | 用量账本与漏记记录 | 第一层·Core | Core 的全局模型流监听者 | [用量账本写入协议](#llm-storage-plan) |
 | Core 数据库：身份、设置、请求去重、原生消息映射、记忆待处理/确认 | 第一层 | Core、NativeMemory、Memory batch | 不变 |
+| Core 数据库：`companion-attention` | 第一层·Core | Core | [顺序号、轮次凭证及恢复口径](#individual-ownership) |
 | Core 数据库：`channel-received / channel-reach / life-outlet-delivery` | 第一层·Core 登记 | 停写 | 旧记录原样保留，[离线恢复](#72-回退)沿用保护名单 |
 | Core 数据库的 `channel-usage`、`channel-usage-event` | 第一层·Core 登记 | 停写 | 保留旧行及盘点用的 kind。换包和恢复见[账本回退](#llm-rollback-plan) |
 | Core 数据库：`desktop-face-session`（旧 `desktop-session` 停写） | **第三层·Desktop** | Desktop 直接写 | **原位例外**，会话映射随选中的 Core 备份恢复 |
@@ -865,7 +866,12 @@ Core 通过 `companionPorts` 的 Life 判定检查旧 home 的在途事务，并
 
 输入来自「当面」（DSH 原生、Room 私聊和电视、桌宠）和「生活」（Life、回顾、约定提醒）。聊天渠道不在本项目里，以后接入按 [10.11](#individual-extension) 的登记口另行设计。
 
-**裁决规则。**
+**现行写入保护。** 当面和生活的伙伴轮次有输入获准时，由 Core 领一次顺序号。Room 电视、访客和普通预设不领号。主人动作在 Body 或 Life 实际生效时领号。顺手互动、菜园顺手照看或推迟、同号重放、无变化的请求以及已接纳活动的自然推进不领主人生效号。
+
+- Emotion 用轮次的准入顺序号比较最后一次心情写入。显式修改成功也领号。旧轮的感受仍记进近期经历，旧轮不写当前心情，也不发表情事件。
+- Life 用本轮最近观察的号比较最近主人生效号。生活轮修改计划、闹钟或阅读回执时，旧判断返回 `STALE_REVISION` 的工具错误文案。`life_plan_read` 会刷新同一轮的观察号，读完可再提交。已接纳活动继续沿用原操作号和回执。
+
+**后续阶段的裁决规则。**
 
 - Core 用串行方式决定下一次注意力给谁：当面优先，生活在步骤边界让出。Life 在步骤边界确认暂停。Body 按原来的操作号，把已经接受的动作做完。不用 `cancel()`。
 - 两个当面输入同时到达时，按准入的先后处理；生活恢复的时间，从最后一次有效准入开始往后推。
@@ -981,7 +987,13 @@ Memory 经 `companionPorts` 登记 `readyCompactionMaterial` 和 `reportCompacti
 
 ### 10.8 拥有者
 
-只列这次新增或改变了拥有者的数据。容器、选择器、写入点要逐项补进 `arch/storage.json`；每个 Core kind 照现有做法，都要有一条写者测试（`tests/arch/storage-locations.test.mjs:86-93`）。
+现行登记见[拥有者表](#4-状态拥有者表)。后续容器、选择器、写入点逐项补进 `arch/storage.json`，Core kind 用 `tests/arch/storage-locations.test.mjs` 核对写入者。
+
+Core 在一个事务里按 `storageId` 读取并递增 `companion-attention` 的 `{version:1, next}`。拒绝或取消的轮次不回收已发的号。领号失败时记录 `Companion attention sequence unavailable`，缺凭证的写入沿用原有校验。
+
+轮次凭证归 Core，包含绑定代次、会话、轮号、准入顺序号和当前观察号。Core 保留当前及前一轮凭证，换绑后清除旧凭证和最近主人生效号。Emotion 单独按工作区保存最后写心情的号。这些运行时记录只在内存，重启后计数从数据库接着发。离线恢复从所选备份的计数继续，缺记录时从头发号。降级到 0.11.0 时旧版按 kind 查询，不读取或删除本条记录。
+
+Life 自有写工具在队列里、提交前复核，涉及 Body 的操作沿用原有 `validate`。上游 `plan_next` 和 `cancel_alarm` 在 DSH 工具入口复核。入口放行后，如果主人恰好在上游工具排队期间生效，该次已入队的写入仍可能执行。
 
 | 数据 | 物理容器 | 拥有者 | 唯一写入方式 | 停写条件 |
 | --- | --- | --- | --- | --- |
@@ -1000,7 +1012,7 @@ Memory 经 `companionPorts` 登记 `readyCompactionMaterial` 和 `reportCompacti
 | 迁移进度 | Memory 的元数据 | Memory | 迁移器 | — |
 | 新设置（后台模型、上限、注意力时限） | 新的独立记录，不进 `companion` 对象 | Memory 和 Core 各管自己那部分 | 设置接口 | — |
 | 伙伴会话指针 | Core 的新 kind；旧的 `companion-home` 保留不覆盖 | Core | 伙伴资格判定 | 换绑 |
-| 注意力状态：持有者、顺序号 | Core 的新 kind | Core | 注意力裁决器 | 换绑 |
+| 注意力状态：持有者、顺序号（阶段 5） | Core 的新 kind | Core | 注意力裁决器 | 换绑 |
 | `memory-batch`、`native-summary-memory` | Core | 伙伴压缩接管后改归 Memory，旧行保留只读 | — | — |
 
 <a id="individual-checks"></a>
@@ -1018,7 +1030,7 @@ Memory 经 `companionPorts` 登记 `readyCompactionMaterial` 和 `reportCompacti
 | C5 迁移四类演练 | 切换前放弃；入库后、导出前崩溃；切换后有新数据再降级；降级后改过再升级。四类都核对文件字节、目标版本、其他记忆的来源资格 | 合成副本演练脚本，进「真源切换」的发行门禁 | 3（真源切换搭骨架并完成） | 发行门禁 |
 | C6 回顾只完成一次 | 上游日回顾已经停掉，旧的积压已接管；已入库、还没导出时中断，重启后只补导出；原日期、主人打断、重启都不会重复写；`keepSelfCopy` 没有再覆盖文件 | 行为测试 | 3 | 行为清单 |
 | C9 归属准确率 | 用合成的标准样例（复述、反问、同意、主人转述别人的话、同名的两个人）测归属准确率 | 评测脚本，只出报告 | 2 | 否（作为止损依据） |
-| C10 过期写入 | 体验块和注意力状态不会被晚到的旧轮覆盖 | 行为测试：生活先开始、当面先完成、生活后返回、重启后再问 | 2（顺序号）、4（体验块）、5（跨会话暂停） | 行为清单 |
+| C10 过期写入 | 心情、生活计划及闹钟在并行轮次中的过期写入保护；以后覆盖体验块及注意力状态 | 顺序号部分见[行为清单 SEQ-2 至 SEQ-7](../tests/behavior-list/attention-sequence.test.mjs)；体验块和跨会话暂停由各自阶段补齐 | 2（顺序号）、4（体验块）、5（跨会话暂停） | 行为清单 |
 | C11 派生不改原证据 | 两条来源生成一段情节，重启后撤回其中一条，再核对另一条原话、独立事实、人物卡各自的结果；「真源切换」起把导出也加进核对。派生观察的类型、和原始证据的关系、旧版读到的结果，都要写清楚并验证（启动修复按 `source_kind`、`pet_scope` 挑观察，见 `src/memory/provider.py:48-59`，独立 ID 不代表能豁免） | 行为测试 | 2 | 行为清单 |
 | C12 撤回先于替换 | 按 `compactionId`、精确区间和来源版本核对摘要与替换（`DSH:dsh-compaction-basic/src/region.ts:233–245,491–509`）。替换前后发生撤回，下一次实际请求中的检查点和新召回应排除失效内容 | 行为测试 | 1（压缩框架）、3（日记压缩） | 行为清单 |
 | C14 接续评测 | 用合成的多跳接续题测答对率：要把人、地点、先后几件事连起来才答得对；场景 6 单列，先让 Room 实际发过请求，再从 DSH「当面」的另一个会话发原事和改期，回到原 Room 不提示关键词接续，并核对撤回。盲评，每题至少 5 次。题集、分母、总通过线和场景 6 的单独通过线开跑前固定 | 评测脚本，只出报告；调付费模型，只用合成内容，在隔离安装里按[付费授权](product.md#真实数据与付费授权)跑。没授权、额度用完或结果无效记「待验」，不算达标也不算低于止损线 | 4 | 否（作为止损依据） |
