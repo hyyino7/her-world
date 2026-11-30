@@ -191,4 +191,20 @@
 
 ## 审查结论
 
-（审查后填写）
+第一层 Codex 只读审查 + 第二层 Claude 核实（2026-11-30，`2f11d14`）。快测 192 项、`check:arch`（新增 0、消失 0）、行为清单 210 条全部通过；`test:native-life` 失败形态与 main 一致（`agent-preset/not-found`，只有 `standard`）。两份清单外夹具（`audit-r6-memory-scope`、`room-garden-tool`）核对为只补合成宿主接口、原断言未动，验收认可，不用返工。
+
+### 必须修
+
+1. **情绪显式修改被当成「主人生效」，她会被自己的动作拦下，还收到不实的原因。** `src/emotion/plugin.ts:105-110`（`:108`） 在 `pet_emotion_update` 和 Console 写心情成功后调 `markOwnerEffect`。生活轮也能用这个工具（`src/living/plan/tool-policy.ts:71,82` 给 life 分支 `emotionUpdate.tool:true`）。触发：生活轮读计划 → 自己调 `pet_emotion_update` → 再 `life_plan_update`，`stale()` 为 true，返回「主人在你上次读计划之后又做了安排」，但主人什么都没做。同一轮如果先用工具、末尾又写 footer，footer 的 `admittedSeq` 小于工具领的号（`src/emotion/plugin.ts:137-141`，判断在 `:138`），她这一轮的表情动作也被静默丢掉。这违背拍板点 3（情绪修改不在「主人生效」里）和「被拦要如实告诉原因」的设计。改法：情绪显式修改只领一个**不计入**「最近主人生效号」的号（Core 增加只发号的方法，或让 `markOwnerEffect` 之外另有入口），只用于心情守卫；同一轮自己的工具写入不挡同一轮的 footer（例如记下写入的凭证，同一凭证的 footer 放行）。Console 改心情同样不计主人生效。补行为测试：生活轮调情绪工具后同轮提交计划成功；同轮工具 + footer 时表情照发。架构 10.4「显式修改成功也领号」一句同步改。
+
+2. **Body 已经生效后，Life 仍可能报 `STALE_REVISION`，并声称没有任何影响。** `src/living/plan/plan.ts:250-257`（`commit`：`cancelPlanned` 之后又 `validate()`）、`plan.ts:339-346`（`control`：`pausePlanned`/`resumePlanned`/`cancelPlanned` 之后又 `validate()`）、`src/living/plan/plugin.ts:716-719`（`life_read_confirm`：书签提交后 `admit();guard()` 再次检查过期）。拦截时 `reject('STALE_REVISION',…)` 带 `effect:'none'`（`tests/behavior-list/attention-sequence.test.mjs:132` 断言的就是这个契约）。触发：Body 已取消原执行、清掉返回点（或已推进书签），随后主人生效号在 Life 保存计划前推进，她收到「判断已过时、没有影响」，实际身体或书签已经改了，计划却没跟上。改法：过期检查只放在第一个副作用之前（进入 Body 调用前判一次）；Body 生效之后的 `validate` 只查绑定和取消，不再查过期。补测试：Body 提交后主人生效，计划照常保存（或如实结算），不出现 `effect:'none'` 的过期错误。
+
+3. **菜园「直接去」复用延后任务时，计划被打断却没记主人生效。** `src/living/body/room.ts:1158-1163,1186-1188` 只用本次请求号查旧回执判断是否「重放」。新的 Room 请求选「直接去菜园」时，上游复用原任务、撤掉延后并提升优先级，结果带 `reused:true`（`vendor/feiyu-room-template/src/garden-autonomy.js:418-430`）；`prior` 查不到、`reused` 为 true，`ownerEffect` 不调用。而 `room.ts:1177-1180` 在这条路径上已经 `interruptPlanned` 打断了生活计划。较早读过计划的生活轮之后仍能用旧判断改计划。改法：按任务实际是否改变（优先级提升、或本次打断了计划）判定生效，不靠请求号推断；`interruptPlanned` 发生的分支一律记生效。补测试覆盖「延后后用新请求号强制」。
+
+4. **A→B→A 后，旧轮在工具入口取不到凭证，按「领号失败」放行。** `src/core/attention.ts:32-39` 换绑时清空全部凭证；`current()`（`attention.ts:95-99`）先 `refreshBinding()` 再查，返回 `undefined`。计划工具（`src/living/plan/plan-tools.ts:131-139`）和上游闹钟守卫（`src/living/plan/plugin.ts:107-112`）只在拿到凭证时查 `stale()`；原生会话资格只比工作区、路径、`storageId`、访客（`src/core/native/conversation.ts:118-125`），不比代次。触发：生活轮在 A 开始 → 换到 B → 换回 A，旧轮仍在途时调计划工具，写入不被拦。方案「特殊情况」写的是「换绑后旧凭证一律算过期」，现实现做不到。改法：区分「从没领到号」和「凭证因换绑作废」——例如 `NativeTurn` 上保留该轮凭证、`current()` 返回它而不是清掉后返回空，由 `stale()` 按代次判过期；或在凭证作废时记下该会话轮次，入口按过期拒绝。补测试：SEQ-1 补「旧轮回到工具入口被拒」。
+
+### 建议修（不阻塞）
+
+- `host.native.attention` 直接暴露了 `CompanionAttention` 实例（`conversation.ts:104`），`admit`、`beginTurn`、`dropSession`、`clear`、`bindingCurrent` 都可被其他层调用。建议对外只给方案列的 `token`、`current`、`observe`、`markOwnerEffect`、`latestOwnerEffect`、`stale`（加上第 1 条新增的只发号方法）。
+- SEQ-5 的 `interactionReturn` 相等比较可能是两个 `null` 相比（沙发指令本身会清返回点，`room.ts:1083`）。修第 2 条时先断言返回点存在再比较；电视不领号、领号后取消也补直接断言。
+- 领号失败只有一条统一警告。可以保留定稿文案，附一个有限的原因码（计数损坏 / 写入失败），便于诊断。
