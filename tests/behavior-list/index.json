@@ -2284,6 +2284,39 @@
       "name": "C3 rc.5 两份预设隔离执行五条压缩路径并完整提交事务",
       "l1Stage": "阶段 1",
       "families": []
+    },
+    {
+      "id": "ROOM0-B-01",
+      "categories": [
+        "计划续行",
+        "同请求重试不重复生效"
+      ],
+      "level": "L2",
+      "file": "tests/room-migration/drills.test.mjs",
+      "name": "Room 合成存档通过迁移骨架后按原操作续行与重试",
+      "l1Stage": "空间 0",
+      "families": []
+    },
+    {
+      "id": "ROOM0-B-02",
+      "categories": [
+        "计划续行",
+        "同请求重试不重复生效"
+      ],
+      "level": "L2",
+      "file": "tests/room-migration/drills.test.mjs",
+      "name": "Room 离线恢复后读回备份时刻的原回执并只结算一次",
+      "l1Stage": "空间 0",
+      "families": []
+    },
+    {
+      "id": "ROOM0-B-03",
+      "categories": [],
+      "level": "L2",
+      "file": "tests/room-migration/drills.test.mjs",
+      "name": "Room 迁移在两次写入间崩溃可续做且完成后才放行",
+      "l1Stage": "空间 0",
+      "families": []
     }
   ]
 }
