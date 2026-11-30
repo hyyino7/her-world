@@ -52,9 +52,10 @@ Her World（npm 包 `her-world`）是跑在 DSH 里的伙伴插件：同一个�
 没注明出处的约定来自 dev-kit 的项目模板（`~/Developer/dev-kit/`）；项目自己的规则在条目末尾注明出处（G7）。
 
 - 快测：`pnpm run build`，然后 `node --test <受影响的测试文件>`。构建只要几秒；改了 `arch/` 或模块之间的依赖，还要跑 `pnpm run check:arch`。
-- 合并前跑一次[全量门禁](docs/development.md#全量验证与发布)。
+- 合并前跑受影响的快测和行为清单；[全量门禁](docs/development.md#全量验证与发布)攒到发版前，对候选提交跑一次（主人 2026-11-30 为提速决定）。同一提交上已通过的检查引用记录，不重跑。
 - 行为清单：`pnpm run build && pnpm run test:behavior-list`
-- 门禁和行为清单里的 Memory 测试要监听本机回环。沙箱拒绝回环时，记为环境失败，换到允许回环的地方重跑（见[开发说明](docs/development.md#全量验证与发布)）。Codex 沙箱拒绝 `/bin/ps` 也是环境原因（2b 每一批都遇到）。Codex 沙箱里 Electron 退出 `SIGABRT`、创建临时目录时 `mkdtemp EPERM` 也是环境原因，换到沙箱外复跑（阶段 3 每一批都遇到，见 `6dd3e4c:docs/plans/stage3-presentation.md:220,232–237`）。
+- Codex 在 `codex/*` worktree 里不开沙箱运行（`codex exec --dangerously-bypass-approvals-and-sandbox`），自己跑 Electron、回环检查，自己提交到本分支（主人 2026-11-30 决定）。提示词写明边界：不读 `~/.dsh` 和其他真实数据，不装依赖到全局、不改全局运行时，不动主人在用的 DSH，不碰本分支以外的分支，不合并、不推送。
+- 门禁和行为清单里的 Memory 测试要监听本机回环。在沙箱里跑时，拒绝回环、拒绝 `/bin/ps`、Electron 退出 `SIGABRT`、`mkdtemp EPERM` 都记为环境失败，换到沙箱外复跑（见[开发说明](docs/development.md#全量验证与发布)）。
 - 恢复环境：[docs/development.md](docs/development.md#local-tools) 里的那一条恢复命令。挪了目录之后，先删掉 `.venv` 和 `node_modules` 再跑它。
 - 合成副本与只读盘点：见 [docs/development.md](docs/development.md)。真实数据只在主人提供的隔离副本上跑；Agent 只看命令输出的原因代码和通过与否。
 - 高风险（改之前先停下对齐）：

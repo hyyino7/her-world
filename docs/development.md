@@ -91,7 +91,7 @@ pnpm run verify
 
 这是 PR 与发布共用的检查。先查环境、类型和架构棘轮并构建一次，再递归收集 `dist/tests/**/*.test.js`、`tests/**/*.test.mjs`，各入口执行一次，随后跑 Python Memory 测试、校验发布元数据，并生成和检查一份归档（`scripts/checks/verify.mjs:13–25`）。测试使用可丢弃数据且不调用付费模型。Memory 进程测试需要本机回环，沙箱拒绝监听时记为环境失败并在允许回环的环境复跑（`src/memory/main.py:17`、`tests/memory/memory-process.test.mjs:72–83`）。
 
-PR CI 和发布工作流各自执行全量检查（`.github/workflows/ci.yml:13–16`、`.github/workflows/release.yml:49–53`）。日常只做相关快测。发布入口和冻结候选的方式见[发布与更新说明](github-updates.md#publication)。
+PR CI 和发布工作流各自执行全量检查（`.github/workflows/ci.yml:13–16`、`.github/workflows/release.yml:49–53`）。日常和合并前只做相关快测和行为清单；本机全量检查在发版前对候选提交跑一次。发布入口和冻结候选的方式见[发布与更新说明](github-updates.md#publication)。
 
 ### C4 插件降级往返
 
@@ -120,7 +120,7 @@ rc.5 的原生附件库首次保存电视帧时会逐级打开父目录并执行
 
 归档和 `result.json` 保存在命令打印的 `.cache/downgrade-roundtrip/run-*/`。报告记录包来源、tgz SHA-256、包内容指纹、各入口的合成会话 ID、阶段和原因码。正式 0.6.0 原包取 GitHub Release `v0.6.0` 的 `her-world-0.6.0.tgz`，先用同一 Release 的 `SHA256SUMS` 核对，再传 `--official-v060 "/绝对路径/her-world-0.6.0.tgz"` 离线比对。内容指纹按相对路径排序，计入每个文件的执行位和内容 SHA-256。缺原包时报告标为「未证明」。
 
-**发布前必做**：在本机对要发布的候选提交跑一次带 `--official-v060` 的完整 C4，`result.json` 的 `exitCode` 必须是 `0`，并把报告路径写进验收记录。发布工作流不跑 C4，也不检查这份回执。
+**发布前必做**：在本机对要发布的候选提交跑一次 C4，`result.json` 的 `exitCode` 必须是 `0`，并把报告路径写进验收记录。上次发布以来改了持久格式（`arch/storage.json` 登记的数据、会话日志写法、预设）时，跑带 `--official-v060` 的完整 C4；没改时只跑上一版基线：`--baseline <上一版标签> --candidate HEAD`。发布工作流不跑 C4，也不检查这份回执。
 
 退出码 `0` 表示本次所选范围通过，`1` 表示检查或环境失败，`2` 表示宿主流程已跑完，仍有待候选版的检查或缺正式原包证据。选用未声明伙伴预设的旧候选包时，预设专属项记「待候选版」。带预设的候选包应在每条选中的基准线上得到四组 `seed`、`downgrade`、`reupgrade` 回执。每项的 `evidence` 列出所属冷启动步骤。若宿主缺少制造合成状态的接口，相关项标「未适用」，原因以 `FIXTURE_` 开头，退出 `2`。失败项保留原因码，其后无法实测的步骤标「未适用」。环境失败后按原因码在沙箱外重跑原命令。
 
