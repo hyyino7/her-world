@@ -17,6 +17,7 @@ export interface NativeMemoryBinding {
 export class NativeMemory {
   readonly connection: MemoryConnection;
   private readonly contextBySession = new Map<string, {text:string;binding:NativeMemoryBinding}>();
+  private readonly deferredStatements = new Set<{storageId:string; sourceIds:Set<string>}>();
   private closed = false;
   lastError?: string;
   clear(sessionId: string): void { this.contextBySession.delete(sessionId); }
@@ -172,12 +173,26 @@ export class NativeMemory {
       if (pending) this.runtime.store.put('memory-source-work', sourceId, { ...pending, state: 'acknowledged', observationId: ack.observationId });
     }
   }
+  /** Only native turn admission may hold queued inputs across the first recall. */
+  static deferStatements(memory: NativeMemory, storageId: string, inputs: readonly string[]) {
+    const store = memory.runtime.store;
+    const sourceIds = inputs.filter(id => {
+      const work = store.get<{workspaceId:string; state:string; sourceKind?:string}>('memory-source-work', id);
+      return work?.workspaceId === storageId && work.state === 'queued' && work.sourceKind === 'user_statement'
+        && !store.get('memory-ack', id) && !!store.get<EvidenceSource>('source', id)?.text.trim();
+    });
+    if (!sourceIds.length) return;
+    const hold = {storageId, sourceIds:new Set(sourceIds)};
+    memory.deferredStatements.add(hold);
+    return {sourceIds, release: () => { memory.deferredStatements.delete(hold); }};
+  }
   async prepare(sessionId: string, expected?: {workspaceId:string;path:string;storageId:string}): Promise<NativeMemoryBinding> {
     const binding=this.binding(expected),bankId=binding.storageId;
     await this.connect({id:binding.workspaceId,path:binding.path},binding);this.assertBinding(binding);
     this.runtime.store.put('memory-session',sessionId,{workspaceId:bankId,path:binding.path,archived:false});
+    const holds = [...this.deferredStatements].filter(hold => hold.storageId === bankId);
     const pending=this.runtime.store.all<{sourceId:string;workspaceId:string;state:string}>('memory-source-work')
-      .filter(work=>work.workspaceId===bankId && work.state==='queued');
+      .filter(work=>work.workspaceId===bankId && work.state==='queued' && !holds.some(hold=>hold.sourceIds.has(work.sourceId)));
     await this.capture(pending.map(work=>work.sourceId),binding);
     this.assertBinding(binding);this.lastError=undefined;return binding;
   }
@@ -233,5 +248,5 @@ export class NativeMemory {
     await this.capture(sources,binding);this.assertBinding(binding);
     return { text: canonical(result), sources };
   }
-  async close(): Promise<void> { this.closed=true;this.contextBySession.clear();await this.connection.close(); }
+  async close(): Promise<void> { this.closed=true;this.deferredStatements.clear();this.contextBySession.clear();await this.connection.close(); }
 }
