@@ -184,4 +184,10 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
 
 ## 执行结果
 
+- 开工核对在 `codex/review-driver` 的 `da4d38f` 发现范围缺口。A2a 和 A2b 合计列了 15 个源码文件，方案写的是 16 个。
+- 第 16 个是 `src/memory/records/companion-writing.ts:4`。它从 `#dsh-world/life/activity` 导入 `collectPaths`，供写入守卫使用（同文件第 63 行）。它未列入允许修改范围，保留该导入会使第一段的导入扫描无法通过。
+- 按停止条件结束，A0–A3 和 B1 均未执行。此提交只记录执行结果。临时文案：无。
+- `git status --short --branch` 和 `git log -4 --oneline` 确认起始分支、提交和干净状态。`rg -n '#dsh-world/life/|vendor/dsh-world/lib/life/' src scripts tests` 找到遗漏的导入。`git diff --cached --check` 通过。
+- 快测、行为清单、包检查、原生 Life 和相对 `v0.12.0` 的持久格式检查均未运行。接管后仍加载 vendor `life/` 的运行时入口及两份模块间的 `lifeStore` 对象传递待核对。
+
 ## 审查结论
