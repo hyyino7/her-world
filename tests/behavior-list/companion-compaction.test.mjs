@@ -396,7 +396,7 @@ async function batchThreshold(host,workspace,key,turns) {
   assert.ok(result.ok,result.error?.code);
 }
 
-async function exerciseWithdrawal({ctx,host,workspace,root,wire,open,send,agentOptions,load,fromPackage}) {
+async function exerciseWithdrawal({ctx,host,workspace,root,wire,open,send,agentOptions,fromPackage}) {
   const preset = 'chatpet-companion-face', other = await open(preset,'c12-other');
   let first = await open(preset,'c12-face'), agent = first.agent;
   const original = value => value?.[Symbol.for('cordis.original')] ?? value;
@@ -405,16 +405,8 @@ async function exerciseWithdrawal({ctx,host,workspace,root,wire,open,send,agentO
   const port = host.native.memory.connection;
   const store = host.workspace.runtime.store;
   const {digest} = await fromPackage('dist/src/core/storage.js');
-  const {defineTool} = await load('dsh-tools');
-  let reviewHook;
-  ctx.tools.register(defineTool({
-    name:'read_review_dialogue',description:'合成回顾对话',parameters:{query:{type:'string'}},
-    output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},
-    execute:async () => {
-      await reviewHook?.();
-      return 'SYNTHETIC_PRIVATE_REVIEW_RESULT';
-    },
-  }));
+  const readPath = join(root,'SYNTHETIC_PRIVATE_REVIEW_QUERY.txt');
+  writeFileSync(readPath,'SYNTHETIC_PRIVATE_REVIEW_RESULT');
   await batchThreshold(host,workspace,'c12-threshold-hold',null);
   const label = n => 'C12_OWNER_TURN_' + n;
   const fact = '合成事实是青色日历要在周五归档。';
@@ -432,8 +424,9 @@ async function exerciseWithdrawal({ctx,host,workspace,root,wire,open,send,agentO
   }
   const saved = JSON.parse(await withTool(agent,'pet_memory_remember',{content:fact,evidence_quotes:[fact]},input(1)));
   assert.ok(saved.memoryId && saved.revision);
+  const withdrawal = await rawWithdrawal(port,label(1));
   await withTool(agent,'pet_memory_read',{memory_id:saved.memoryId},input(2));
-  await withTool(agent,'read_review_dialogue',{query:'SYNTHETIC_PRIVATE_REVIEW_QUERY'},input(3));
+  assert.match(await withTool(agent,'read',{file_path:readPath},input(3)),/SYNTHETIC_PRIVATE_REVIEW_RESULT/);
   const filePath = join(root,'c12-write-parameter.txt');
   await withTool(agent,'write',{file_path:filePath,content:'SYNTHETIC_PRIVATE_WRITE_BODY'},input(4));
   for (let turn = 5; turn <= 8; turn++) await send(agent,input(turn));
@@ -455,7 +448,7 @@ async function exerciseWithdrawal({ctx,host,workspace,root,wire,open,send,agentO
   const preparedBlocks = wireBlocks(prepared[0]);
   const invocations = preparedBlocks.filter(block=>block.type==='tool_use');
   const results = preparedBlocks.filter(block=>block.type==='tool_result');
-  const toolNames = ['pet_memory_remember','pet_memory_read','read_review_dialogue','write'];
+  const toolNames = ['pet_memory_remember','pet_memory_read','read','write'];
   assert.deepEqual(invocations.map(block=>block.name),toolNames);
   assert.deepEqual(results.map(block=>block.tool_use_id),invocations.map(block=>block.id));
   for (const [i,block] of invocations.entries()) {
@@ -520,18 +513,16 @@ async function exerciseWithdrawal({ctx,host,workspace,root,wire,open,send,agentO
     }
     return config;
   },{prepend:true});
-  reviewHook = async () => {
-    const removed = JSON.parse(await withTool(other.agent,'pet_memory_forget',{
-      memory_id:saved.memoryId,expected_version:saved.revision,
-    },'请撤回合成的青色日历安排。'));
+  wire.respond(agent.id, async () => {
+    const removed = JSON.parse(await withTool(other.agent,'pet_memory_forget',withdrawal,
+      '请撤回合成的青色日历原话。'));
     assert.equal(removed.state,'settled');
     const recalled = await port.call('recall',{query:fact,limit:40,include_recent:true});
     assert.ok(!recalled.records.some(row=>[saved.memoryId,head.memory.id].includes(row.memory.id)));
-  };
+    return {name:'read',input:{file_path:readPath},id:'fixture-before-retirement'};
+  });
   const offset = wire.posts.length;
-  wire.tool(agent.id,'read_review_dialogue',{query:'检查下一步前的撤回'});
   const retired = await send(agent,'继续聊。');
-  reviewHook = undefined;
   unobserve();
   assert.ok(observedRetirement);
   const twoRequests = wire.posts.slice(offset).filter(row=>row.session===agent.id);
@@ -844,12 +835,11 @@ async function exerciseWithdrawalTiming({ctx,host,workspace,wire,open,send,fromP
         const padding = ' 这是合成文字，方便识别最近留下的原话。'.repeat(25);
         const saved = await tool(agent,'pet_memory_remember',{content:fact,evidence_quotes:[fact]},fact+padding);
         assert.ok(saved.memoryId && saved.revision);
+        const withdrawal = await rawWithdrawal(port,fact);
         await send(agent,detail+padding);
         for (let n = 3; n <= 6; n++) await send(agent,label+' 剩余轮次 '+n+padding);
         async function forget() {
-          const removed = await tool(forgetter.agent,'pet_memory_forget',{
-            memory_id:saved.memoryId,expected_version:saved.revision,
-          },'请撤回这一项合成事实。');
+          const removed = await tool(forgetter.agent,'pet_memory_forget',withdrawal,'请撤回这一项原话。');
           assert.equal(removed.state,'settled');
         }
         if (timing==='before-inference') await forget();
@@ -896,14 +886,22 @@ async function exerciseWithdrawalTiming({ctx,host,workspace,wire,open,send,fromP
         }
       } finally { await handle.dispose(); }
     }
-    await exerciseBasicCheckpoints({ctx,host,workspace,wire,open,send,forgetter:forgetter.agent,tool,fromPackage});
+    await exerciseBasicCheckpoints({ctx,host,workspace,wire,open,send,port,forgetter:forgetter.agent,tool,fromPackage});
   } finally {
     wire.setSummary(() => summary);
     await forgetter.dispose();
   }
 }
 
-async function exerciseBasicCheckpoints({ctx,host,workspace,wire,open,send,forgetter,tool,fromPackage}) {
+async function rawWithdrawal(port, text) {
+  const {records} = await port.call('recall',{query:text,limit:40,include_recent:true});
+  const row = records.find(record => record.memory.metadata.pet_context &&
+    record.conversation?.some(line => line.role==='user' && line.text.startsWith(text)));
+  assert.ok(row,'撤回测试需要可核对的原话投影');
+  return {memory_id:row.memory.id,expected_version:row.memory.version};
+}
+
+async function exerciseBasicCheckpoints({ctx,host,workspace,wire,open,send,port,forgetter,tool,fromPackage}) {
   await batchThreshold(host,workspace,'c12-basic-hold',null);
   const store = host.workspace.runtime.store;
   const {digest} = await fromPackage('dist/src/core/storage.js');
@@ -916,10 +914,12 @@ async function exerciseBasicCheckpoints({ctx,host,workspace,wire,open,send,forge
       if (route==='pressure') agent.model.select({provider:'deepseek-official',model:'c12-narrow'});
       const text = '我记得主人确认过合成任务，路径 ' + route + '。';
       wire.setSummary(() => text);
-      const remember = fact => tool(agent,'pet_memory_remember',{content:fact,evidence_quotes:[fact]},
-        fact+' 用来保留可核对的来源。'.repeat(35));
-      const withdraw = async saved => {
-        const result = await tool(forgetter,'pet_memory_forget',{memory_id:saved.memoryId,expected_version:saved.revision},'撤回一条合成任务。');
+      const remember = async fact => {
+        await tool(agent,'pet_memory_remember',{content:fact,evidence_quotes:[fact]}, fact+' 用来保留可核对的来源。'.repeat(35));
+        return rawWithdrawal(port,fact);
+      };
+      const withdraw = async target => {
+        const result = await tool(forgetter,'pet_memory_forget',target,'撤回一条合成任务原话。');
         assert.equal(result.state,'settled');
       };
       const inside = await remember('合成任务要归到木柜。路径 ' + route + '。');
@@ -952,7 +952,7 @@ async function exerciseBasicCheckpoints({ctx,host,workspace,wire,open,send,forge
         continue;
       }
       const outside = await remember('合成任务要归到铁柜。路径 ' + route + '。');
-      assert.notEqual(outside.memoryId,inside.memoryId);
+      assert.notEqual(outside.memory_id,inside.memory_id);
       await withdraw(outside);
       await send(agent,'撤回区间外的一项之后继续。');
       assert.ok(checkpoint(),JSON.stringify(proof));
@@ -981,7 +981,7 @@ async function exerciseRequestBoundary({ctx,agent,wire,send,forget,port,timing,f
     if (timing==='overflow') return Response.json({error:{type:'invalid_request_error',code:'context_length_exceeded',
       message:'maximum context length exceeded'}},{status:400});
     await port.close();
-    return {name:'read_review_dialogue',input:{query:'断线后的下一步'},id:'fixture-disconnect'};
+    return {name:'read',input:{file_path:join(agent.session.header.cwd,'sample.txt')},id:'fixture-disconnect'};
   });
   wire.setSummary(() => '我用仍有效的合成对话继续接续。');
   const from = wire.posts.length;

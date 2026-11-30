@@ -4,8 +4,9 @@ import { MemoryConnection, type Dependencies, type MemoryConfig, type RecalledMe
 import { canonical, check, digest, reject } from '../storage.js';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
 import { finalReply } from '../upstream/messages.js';
-import { readReviewDialogue, type DialogueQuery } from '../review-dialogue.js';
 import { preferences } from '../preferences.js';
+import { browseMemory, searchArchiveDialogue, unavailableBrowse, type DialogueQuery, type MemoryBrowseQuery,
+  type WrittenEpisode } from '../../memory/browse.js';
 
 /** One asynchronous Memory operation, using the existing configuration revision.
  * This is an ephemeral scope snapshot, not another conversation execution. */
@@ -90,13 +91,32 @@ export class NativeMemory {
     this.assertBinding(binding);
     return { id: row.memory.id, content: row.memory.content, dialogue: (row.conversation ?? []).map(({ role, text }) => ({
       role: role === 'user_statement' ? 'user' : role === 'agent_inference' ? 'assistant' : 'source', text,
-    })) };
+    })), ...(row.evidence_quotes?.length ? { evidenceQuotes: row.evidence_quotes.map(({speaker, text}) => ({speaker, text})) } : {}) };
+  }
+  async browse(input: MemoryBrowseQuery, expected: NativeMemoryBinding | {workspaceId: string; path: string; storageId: string},
+    sessions: () => readonly string[] | undefined) {
+    const binding = this.binding(expected), bank = binding.storageId, connection = this.connection;
+    try { await this.connect({id: binding.workspaceId, path: binding.path}, binding); }
+    catch { this.assertBinding(binding); return unavailableBrowse; }
+    this.assertBinding(binding);
+    const result = await browseMemory(this.runtime, bank, input, Intl.DateTimeFormat().resolvedOptions().timeZone, {
+      sessions,
+      capture: ids => this.capture(ids, binding),
+      async validate(items) { return connection.validateEach(items, bank); },
+      episodes: () => connection.call<WrittenEpisode[]>('written_episodes', {}, bank),
+    });
+    this.assertBinding(binding);
+    return result;
   }
   async dialogueForDay(workspaceId: string, sessionIds: readonly string[], input: DialogueQuery) {
-    const { bankId, binding } = await this.ownerBank(workspaceId);
-    const page = await readReviewDialogue(this.runtime, bankId, sessionIds, input,
-      async ids => {this.assertBinding(binding);const decision=await this.connection.validate({sources: ids.map(id => ({id, revision: '1'})), memories: []}, bankId);this.assertBinding(binding);return decision;},
-      ids => this.capture(ids,binding));
+    const {bankId, binding} = await this.ownerBank(workspaceId);
+    const page = await searchArchiveDialogue(this.runtime, bankId, sessionIds, input,
+      async ids => {
+        this.assertBinding(binding);
+        const decision = await this.connection.validate({sources: ids.map(id => ({id, revision: '1'})), memories: []}, bankId);
+        this.assertBinding(binding);
+        return decision;
+      }, ids => this.capture(ids, binding));
     this.assertBinding(binding);
     return page;
   }
@@ -163,7 +183,8 @@ export class NativeMemory {
         source_id: sourceId, revision: '1', content: source.text, actor_id: source.actorId,
         source_kind: work.sourceKind ?? (source.origin === 'owner_statement' ? 'user_statement' : source.origin === 'model_interpretation' ? 'agent_inference' : 'system'),
         attribution:work.attribution,
-        ...(source.eventTime?.from ? {occurred_at:source.eventTime.from} : {}),
+        ...(source.occasion ? {occasion: source.occasion, occurred_at: source.recordedAt}
+          : source.eventTime?.from ? {occurred_at:source.eventTime.from} : {}),
         conversation_context: work.sourceKind==='user_statement' || source.origin === 'model_interpretation' || source.origin === 'owner_statement',
         roots: source.rootSourceIds.map(id => ({ id, revision: '1' })),
       },bankId);
@@ -238,7 +259,7 @@ export class NativeMemory {
   }
   async detail(memoryId: string, binding: NativeMemoryBinding): Promise<{ text: string; sources: string[] }> {
     this.assertBinding(binding);
-    const result = await this.connection.call<{ dependencies: Dependencies }>('read', { memory_id: memoryId },binding.storageId);
+    const result = await this.connection.call<RecalledMemory>('read', { memory_id: memoryId },binding.storageId);
     this.assertBinding(binding);
     check(await this.connection.validate(result.dependencies,binding.storageId) === 'eligible', 'Memory detail is stale');
     this.assertBinding(binding);await this.materialize(result.dependencies.sources,binding);
@@ -246,7 +267,10 @@ export class NativeMemory {
     // does not build another eligibility graph over those provider records.
     const sources = [...new Set(result.dependencies.sources.map(source => source.id))];
     await this.capture(sources,binding);this.assertBinding(binding);
-    return { text: canonical(result), sources };
+    const {evidence_quotes: quotes, ...detail} = result;
+    if (detail.memory.metadata?.pet_version !== undefined) detail.memory.version = detail.memory.metadata.pet_version;
+    return { text: canonical(quotes?.length ? {...detail,
+      原话引文: quotes.map(({ref, speaker, text}) => `#${ref} ${speaker}：「${text}」`)} : detail), sources };
   }
   async close(): Promise<void> { this.closed=true;this.deferredStatements.clear();this.contextBySession.clear();await this.connection.close(); }
 }

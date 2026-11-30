@@ -117,13 +117,13 @@
       "other": {
         "file": "src/memory/client.ts",
         "scope": "MemoryConnection/lifecycle",
-        "line": 36
+        "line": 37
       }
     },
     {
       "rule": "R8",
       "file": "src/memory/client.ts",
-      "line": 36,
+      "line": 37,
       "column": 20,
       "scope": "MemoryConnection/lifecycle",
       "target": "{\"file\":\"src/console/client.js\",\"scope\":\"factory\"}",
@@ -144,48 +144,7 @@
     {
       "rule": "R8",
       "file": "src/console/client.js",
-      "line": 209,
-      "column": 24,
-      "scope": "factory/ArchiveSearch/detail . dialogue . map:callback0",
-      "target": "{\"file\":\"src/core/review-dialogue.ts\",\"scope\":\"<module>\"}",
-      "expression": "{ user : \"用户\" , assistant : \"大肥鱼\" , source : \"来源\" }",
-      "values": [
-        "assistant",
-        "source",
-        "user"
-      ],
-      "shape": "labels",
-      "relation": "子集",
-      "other": {
-        "file": "src/core/review-dialogue.ts",
-        "scope": "<module>",
-        "line": 11
-      }
-    },
-    {
-      "rule": "R8",
-      "file": "src/core/review-dialogue.ts",
-      "line": 11,
-      "column": 54,
-      "scope": "<module>",
-      "target": "{\"file\":\"src/console/client.js\",\"scope\":\"factory/ArchiveSearch/detail . dialogue . map:callback0\"}",
-      "expression": "\"user\" | \"assistant\"",
-      "values": [
-        "assistant",
-        "user"
-      ],
-      "shape": "union",
-      "relation": "子集",
-      "other": {
-        "file": "src/console/client.js",
-        "scope": "factory/ArchiveSearch/detail . dialogue . map:callback0",
-        "line": 209
-      }
-    },
-    {
-      "rule": "R8",
-      "file": "src/console/client.js",
-      "line": 209,
+      "line": 211,
       "column": 24,
       "scope": "factory/ArchiveSearch/detail . dialogue . map:callback0",
       "target": "{\"file\":\"src/desktop/conversation.ts\",\"scope\":\"<module>\"}",
@@ -220,13 +179,13 @@
       "other": {
         "file": "src/console/client.js",
         "scope": "factory/ArchiveSearch/detail . dialogue . map:callback0",
-        "line": 209
+        "line": 211
       }
     },
     {
       "rule": "R8",
       "file": "src/console/client.js",
-      "line": 209,
+      "line": 211,
       "column": 24,
       "scope": "factory/ArchiveSearch/detail . dialogue . map:callback0",
       "target": "{\"file\":\"src/room/chat.ts\",\"scope\":\"roomHistory\"}",
@@ -261,13 +220,13 @@
       "other": {
         "file": "src/console/client.js",
         "scope": "factory/ArchiveSearch/detail . dialogue . map:callback0",
-        "line": 209
+        "line": 211
       }
     },
     {
       "rule": "R8",
       "file": "src/console/client.js",
-      "line": 367,
+      "line": 369,
       "column": 41,
       "scope": "factory/EconomyPanel/send",
       "target": "{\"file\":\"src/contracts/behavior.ts\",\"scope\":\"<module>\"}",
@@ -306,13 +265,13 @@
       "other": {
         "file": "src/console/client.js",
         "scope": "factory/EconomyPanel/send",
-        "line": 367
+        "line": 369
       }
     },
     {
       "rule": "R8",
       "file": "src/console/client.js",
-      "line": 367,
+      "line": 369,
       "column": 41,
       "scope": "factory/EconomyPanel/send",
       "target": "{\"file\":\"src/core/native/result.ts\",\"scope\":\"<module>\"}",
@@ -349,13 +308,13 @@
       "other": {
         "file": "src/console/client.js",
         "scope": "factory/EconomyPanel/send",
-        "line": 367
+        "line": 369
       }
     },
     {
       "rule": "R8",
       "file": "src/console/client.js",
-      "line": 367,
+      "line": 369,
       "column": 41,
       "scope": "factory/EconomyPanel/send",
       "target": "{\"file\":\"src/living/body/room.ts\",\"scope\":\"<module>\"}",
@@ -391,13 +350,13 @@
       "other": {
         "file": "src/console/client.js",
         "scope": "factory/EconomyPanel/send",
-        "line": 367
+        "line": 369
       }
     },
     {
       "rule": "R8",
       "file": "src/console/client.js",
-      "line": 367,
+      "line": 369,
       "column": 41,
       "scope": "factory/EconomyPanel/send",
       "target": "{\"file\":\"src/living/body/room.ts\",\"scope\":\"CompanionRoom/updateExecution\"}",
@@ -432,13 +391,13 @@
       "other": {
         "file": "src/console/client.js",
         "scope": "factory/EconomyPanel/send",
-        "line": 367
+        "line": 369
       }
     },
     {
       "rule": "R8",
       "file": "src/console/client.js",
-      "line": 367,
+      "line": 369,
       "column": 41,
       "scope": "factory/EconomyPanel/send",
       "target": "{\"file\":\"src/living/body/room.ts\",\"scope\":\"CompanionRoom/parkExecution\"}",
@@ -474,13 +433,13 @@
       "other": {
         "file": "src/console/client.js",
         "scope": "factory/EconomyPanel/send",
-        "line": 367
+        "line": 369
       }
     },
     {
       "rule": "R8",
       "file": "src/console/client.js",
-      "line": 367,
+      "line": 369,
       "column": 41,
       "scope": "factory/EconomyPanel/send",
       "target": "{\"file\":\"src/living/body/room.ts\",\"scope\":\"CompanionRoom/tickAvailable\"}",
@@ -516,13 +475,13 @@
       "other": {
         "file": "src/console/client.js",
         "scope": "factory/EconomyPanel/send",
-        "line": 367
+        "line": 369
       }
     },
     {
       "rule": "R8",
       "file": "src/console/client.js",
-      "line": 367,
+      "line": 369,
       "column": 41,
       "scope": "factory/EconomyPanel/send",
       "target": "{\"file\":\"src/living/economy/store.ts\",\"scope\":\"<module>\"}",
@@ -558,13 +517,13 @@
       "other": {
         "file": "src/console/client.js",
         "scope": "factory/EconomyPanel/send",
-        "line": 367
+        "line": 369
       }
     },
     {
       "rule": "R8",
       "file": "src/console/client.js",
-      "line": 367,
+      "line": 369,
       "column": 41,
       "scope": "factory/EconomyPanel/send",
       "target": "{\"file\":\"src/living/plan/plan.ts\",\"scope\":\"PersistentLifePlan/control\"}",
@@ -599,13 +558,13 @@
       "other": {
         "file": "src/console/client.js",
         "scope": "factory/EconomyPanel/send",
-        "line": 367
+        "line": 369
       }
     },
     {
       "rule": "R8",
       "file": "src/console/client.js",
-      "line": 554,
+      "line": 556,
       "column": 26,
       "scope": "factory/LifePage",
       "target": "{\"file\":\"src/living/plan/plan.ts\",\"scope\":\"<module>\"}",
@@ -645,13 +604,13 @@
       "other": {
         "file": "src/console/client.js",
         "scope": "factory/LifePage",
-        "line": 554
+        "line": 556
       }
     },
     {
       "rule": "R8",
       "file": "src/console/client.js",
-      "line": 554,
+      "line": 556,
       "column": 26,
       "scope": "factory/LifePage",
       "target": "{\"file\":\"src/living/plan/plan.ts\",\"scope\":\"PersistentLifePlan/decode\"}",
@@ -691,13 +650,13 @@
       "other": {
         "file": "src/console/client.js",
         "scope": "factory/LifePage",
-        "line": 554
+        "line": 556
       }
     },
     {
       "rule": "R8",
       "file": "src/console/client.js",
-      "line": 554,
+      "line": 556,
       "column": 26,
       "scope": "factory/LifePage",
       "target": "{\"file\":\"src/living/plan/plan.ts\",\"scope\":\"PersistentLifePlan/control\"}",
@@ -734,13 +693,13 @@
       "other": {
         "file": "src/console/client.js",
         "scope": "factory/LifePage",
-        "line": 554
+        "line": 556
       }
     },
     {
       "rule": "R8",
       "file": "src/console/client.js",
-      "line": 556,
+      "line": 558,
       "column": 39,
       "scope": "factory/LifePage",
       "target": "{\"file\":\"src/contracts/behavior.ts\",\"scope\":\"<module>\"}",
@@ -780,13 +739,13 @@
       "other": {
         "file": "src/console/client.js",
         "scope": "factory/LifePage",
-        "line": 556
+        "line": 558
       }
     },
     {
       "rule": "R8",
       "file": "src/console/client.js",
-      "line": 679,
+      "line": 681,
       "column": 84,
       "scope": "factory/EmotionEditor",
       "target": "{\"file\":\"src/contracts/emotion.ts\",\"scope\":\"<module>\"}",
@@ -822,7 +781,7 @@
       "other": {
         "file": "src/console/client.js",
         "scope": "factory/EmotionEditor",
-        "line": 679
+        "line": 681
       }
     },
     {
@@ -1997,13 +1956,13 @@
       "other": {
         "file": "src/living/plan/plugin.ts",
         "scope": "<module>",
-        "line": 806
+        "line": 799
       }
     },
     {
       "rule": "R8",
       "file": "src/living/plan/plugin.ts",
-      "line": 806,
+      "line": 799,
       "column": 23,
       "scope": "<module>",
       "target": "{\"file\":\"src/core/native/agent.ts\",\"scope\":\"<module>\"}",
@@ -2320,86 +2279,6 @@
         "file": "src/core/native/transcripts.ts",
         "scope": "open",
         "line": 19
-      }
-    },
-    {
-      "rule": "R8",
-      "file": "src/core/review-dialogue.ts",
-      "line": 11,
-      "column": 54,
-      "scope": "<module>",
-      "target": "{\"file\":\"src/desktop/conversation.ts\",\"scope\":\"<module>\"}",
-      "expression": "\"user\" | \"assistant\"",
-      "values": [
-        "assistant",
-        "user"
-      ],
-      "shape": "union",
-      "relation": "重复",
-      "other": {
-        "file": "src/desktop/conversation.ts",
-        "scope": "<module>",
-        "line": 46
-      }
-    },
-    {
-      "rule": "R8",
-      "file": "src/desktop/conversation.ts",
-      "line": 46,
-      "column": 57,
-      "scope": "<module>",
-      "target": "{\"file\":\"src/core/review-dialogue.ts\",\"scope\":\"<module>\"}",
-      "expression": "\"user\" | \"assistant\"",
-      "values": [
-        "assistant",
-        "user"
-      ],
-      "shape": "union",
-      "relation": "重复",
-      "other": {
-        "file": "src/core/review-dialogue.ts",
-        "scope": "<module>",
-        "line": 11
-      }
-    },
-    {
-      "rule": "R8",
-      "file": "src/core/review-dialogue.ts",
-      "line": 11,
-      "column": 54,
-      "scope": "<module>",
-      "target": "{\"file\":\"src/room/chat.ts\",\"scope\":\"roomHistory\"}",
-      "expression": "\"user\" | \"assistant\"",
-      "values": [
-        "assistant",
-        "user"
-      ],
-      "shape": "union",
-      "relation": "重复",
-      "other": {
-        "file": "src/room/chat.ts",
-        "scope": "roomHistory",
-        "line": 32
-      }
-    },
-    {
-      "rule": "R8",
-      "file": "src/room/chat.ts",
-      "line": 32,
-      "column": 26,
-      "scope": "roomHistory",
-      "target": "{\"file\":\"src/core/review-dialogue.ts\",\"scope\":\"<module>\"}",
-      "expression": "\"user\" | \"assistant\"",
-      "values": [
-        "assistant",
-        "user"
-      ],
-      "shape": "union",
-      "relation": "重复",
-      "other": {
-        "file": "src/core/review-dialogue.ts",
-        "scope": "<module>",
-        "line": 11
       }
     },
     {
@@ -3672,13 +3551,13 @@
       "other": {
         "file": "src/living/plan/plugin.ts",
         "scope": "<module>",
-        "line": 806
+        "line": 799
       }
     },
     {
       "rule": "R8",
       "file": "src/living/plan/plugin.ts",
-      "line": 806,
+      "line": 799,
       "column": 23,
       "scope": "<module>",
       "target": "{\"file\":\"src/desktop/plugin.ts\",\"scope\":\"<module>\"}",
@@ -4064,13 +3943,13 @@
       "other": {
         "file": "src/living/plan/plugin.ts",
         "scope": "<module>",
-        "line": 806
+        "line": 799
       }
     },
     {
       "rule": "R8",
       "file": "src/living/plan/plugin.ts",
-      "line": 806,
+      "line": 799,
       "column": 23,
       "scope": "<module>",
       "target": "{\"file\":\"src/emotion/plugin.ts\",\"scope\":\"<module>\"}",
@@ -4967,13 +4846,13 @@
       "other": {
         "file": "src/living/plan/plugin.ts",
         "scope": "CompanionLife/controlPlan",
-        "line": 709
+        "line": 702
       }
     },
     {
       "rule": "R8",
       "file": "src/living/plan/plugin.ts",
-      "line": 709,
+      "line": 702,
       "column": 65,
       "scope": "CompanionLife/controlPlan",
       "target": "{\"file\":\"src/living/body/room.ts\",\"scope\":\"CompanionRoom/garden\"}",
@@ -5009,13 +4888,13 @@
       "other": {
         "file": "src/living/plan/plugin.ts",
         "scope": "CompanionLife/controlPlan",
-        "line": 710
+        "line": 703
       }
     },
     {
       "rule": "R8",
       "file": "src/living/plan/plugin.ts",
-      "line": 710,
+      "line": 703,
       "column": 9,
       "scope": "CompanionLife/controlPlan",
       "target": "{\"file\":\"src/living/body/room.ts\",\"scope\":\"CompanionRoom/garden\"}",
@@ -5187,13 +5066,13 @@
       "other": {
         "file": "src/living/plan/plugin.ts",
         "scope": "<module>",
-        "line": 806
+        "line": 799
       }
     },
     {
       "rule": "R8",
       "file": "src/living/plan/plugin.ts",
-      "line": 806,
+      "line": 799,
       "column": 23,
       "scope": "<module>",
       "target": "{\"file\":\"src/living/economy/plugin.ts\",\"scope\":\"<module>\"}",
@@ -5555,13 +5434,13 @@
       "other": {
         "file": "src/living/plan/plugin.ts",
         "scope": "CompanionLife/controlPlan",
-        "line": 709
+        "line": 702
       }
     },
     {
       "rule": "R8",
       "file": "src/living/plan/plugin.ts",
-      "line": 709,
+      "line": 702,
       "column": 65,
       "scope": "CompanionLife/controlPlan",
       "target": "{\"file\":\"src/living/plan/plan-tools.ts\",\"scope\":\"registerPlanTools\"}",
@@ -5597,13 +5476,13 @@
       "other": {
         "file": "src/living/plan/plugin.ts",
         "scope": "CompanionLife/controlPlan",
-        "line": 710
+        "line": 703
       }
     },
     {
       "rule": "R8",
       "file": "src/living/plan/plugin.ts",
-      "line": 710,
+      "line": 703,
       "column": 9,
       "scope": "CompanionLife/controlPlan",
       "target": "{\"file\":\"src/living/plan/plan-tools.ts\",\"scope\":\"registerPlanTools\"}",
@@ -5681,13 +5560,13 @@
       "other": {
         "file": "src/living/plan/plugin.ts",
         "scope": "CompanionLife/controlPlan",
-        "line": 709
+        "line": 702
       }
     },
     {
       "rule": "R8",
       "file": "src/living/plan/plugin.ts",
-      "line": 709,
+      "line": 702,
       "column": 65,
       "scope": "CompanionLife/controlPlan",
       "target": "{\"file\":\"src/living/plan/plan.ts\",\"scope\":\"PersistentLifePlan/control\"}",
@@ -5723,13 +5602,13 @@
       "other": {
         "file": "src/living/plan/plugin.ts",
         "scope": "CompanionLife/controlPlan",
-        "line": 710
+        "line": 703
       }
     },
     {
       "rule": "R8",
       "file": "src/living/plan/plugin.ts",
-      "line": 710,
+      "line": 703,
       "column": 9,
       "scope": "CompanionLife/controlPlan",
       "target": "{\"file\":\"src/living/plan/plan.ts\",\"scope\":\"PersistentLifePlan/control\"}",
@@ -5792,7 +5671,7 @@
     {
       "rule": "R8",
       "file": "src/living/plan/plugin.ts",
-      "line": 709,
+      "line": 702,
       "column": 65,
       "scope": "CompanionLife/controlPlan",
       "target": "{\"file\":\"src/room/plugin.ts\",\"scope\":\"Room/request\"}",
@@ -5828,13 +5707,13 @@
       "other": {
         "file": "src/living/plan/plugin.ts",
         "scope": "CompanionLife/controlPlan",
-        "line": 709
+        "line": 702
       }
     },
     {
       "rule": "R8",
       "file": "src/living/plan/plugin.ts",
-      "line": 710,
+      "line": 703,
       "column": 9,
       "scope": "CompanionLife/controlPlan",
       "target": "{\"file\":\"src/room/plugin.ts\",\"scope\":\"Room/request\"}",
@@ -5870,7 +5749,7 @@
       "other": {
         "file": "src/living/plan/plugin.ts",
         "scope": "CompanionLife/controlPlan",
-        "line": 710
+        "line": 703
       }
     },
     {

@@ -17104,6 +17104,8 @@ registerCompanion({
           : h('p', { role: 'status' }, '没有找到匹配的已收录内容。')),
         detail && h('section', { 'aria-label': '记忆详情' }, h('h4', null, '记忆详情'),
           h('pre', { className: 'cp-preview', tabIndex: 0 }, detail.content),
+          detail.evidenceQuotes?.length > 0 && h('details', { className: 'cp-details' }, h('summary', null, '原话引文'),
+            ...detail.evidenceQuotes.map(({speaker, text}, index) => h('div', { key: index }, preview(speaker, '「' + text + '」')))),
           detail.dialogue.length > 0 && h('details', { className: 'cp-details' }, h('summary', null, '关联对话原文'),
             ...detail.dialogue.map((turn, index) => h('div', { key: index },
               preview(({ user: '用户', assistant: '大肥鱼', source: '来源' })[turn.role] || '来源', turn.text))))));

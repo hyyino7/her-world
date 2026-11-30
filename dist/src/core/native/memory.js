@@ -1,8 +1,8 @@
 import { MemoryConnection } from '../../memory/client.js';
 import { canonical, check, digest, reject } from '../storage.js';
 import { finalReply } from '../upstream/messages.js';
-import { readReviewDialogue } from '../review-dialogue.js';
 import { preferences } from '../preferences.js';
+import { browseMemory, searchArchiveDialogue, unavailableBrowse } from '../../memory/browse.js';
 /** Core-owned durable acknowledgement/source join. Provider owns all decisions. */
 export class NativeMemory {
     runtime;
@@ -92,11 +92,35 @@ export class NativeMemory {
         this.assertBinding(binding);
         return { id: row.memory.id, content: row.memory.content, dialogue: (row.conversation ?? []).map(({ role, text }) => ({
                 role: role === 'user_statement' ? 'user' : role === 'agent_inference' ? 'assistant' : 'source', text,
-            })) };
+            })), ...(row.evidence_quotes?.length ? { evidenceQuotes: row.evidence_quotes.map(({ speaker, text }) => ({ speaker, text })) } : {}) };
+    }
+    async browse(input, expected, sessions) {
+        const binding = this.binding(expected), bank = binding.storageId, connection = this.connection;
+        try {
+            await this.connect({ id: binding.workspaceId, path: binding.path }, binding);
+        }
+        catch {
+            this.assertBinding(binding);
+            return unavailableBrowse;
+        }
+        this.assertBinding(binding);
+        const result = await browseMemory(this.runtime, bank, input, Intl.DateTimeFormat().resolvedOptions().timeZone, {
+            sessions,
+            capture: ids => this.capture(ids, binding),
+            async validate(items) { return connection.validateEach(items, bank); },
+            episodes: () => connection.call('written_episodes', {}, bank),
+        });
+        this.assertBinding(binding);
+        return result;
     }
     async dialogueForDay(workspaceId, sessionIds, input) {
         const { bankId, binding } = await this.ownerBank(workspaceId);
-        const page = await readReviewDialogue(this.runtime, bankId, sessionIds, input, async (ids) => { this.assertBinding(binding); const decision = await this.connection.validate({ sources: ids.map(id => ({ id, revision: '1' })), memories: [] }, bankId); this.assertBinding(binding); return decision; }, ids => this.capture(ids, binding));
+        const page = await searchArchiveDialogue(this.runtime, bankId, sessionIds, input, async (ids) => {
+            this.assertBinding(binding);
+            const decision = await this.connection.validate({ sources: ids.map(id => ({ id, revision: '1' })), memories: [] }, bankId);
+            this.assertBinding(binding);
+            return decision;
+        }, ids => this.capture(ids, binding));
         this.assertBinding(binding);
         return page;
     }
@@ -165,7 +189,8 @@ export class NativeMemory {
                 source_id: sourceId, revision: '1', content: source.text, actor_id: source.actorId,
                 source_kind: work.sourceKind ?? (source.origin === 'owner_statement' ? 'user_statement' : source.origin === 'model_interpretation' ? 'agent_inference' : 'system'),
                 attribution: work.attribution,
-                ...(source.eventTime?.from ? { occurred_at: source.eventTime.from } : {}),
+                ...(source.occasion ? { occasion: source.occasion, occurred_at: source.recordedAt }
+                    : source.eventTime?.from ? { occurred_at: source.eventTime.from } : {}),
                 conversation_context: work.sourceKind === 'user_statement' || source.origin === 'model_interpretation' || source.origin === 'owner_statement',
                 roots: source.rootSourceIds.map(id => ({ id, revision: '1' })),
             }, bankId);
@@ -262,7 +287,11 @@ export class NativeMemory {
         const sources = [...new Set(result.dependencies.sources.map(source => source.id))];
         await this.capture(sources, binding);
         this.assertBinding(binding);
-        return { text: canonical(result), sources };
+        const { evidence_quotes: quotes, ...detail } = result;
+        if (detail.memory.metadata?.pet_version !== undefined)
+            detail.memory.version = detail.memory.metadata.pet_version;
+        return { text: canonical(quotes?.length ? { ...detail,
+                原话引文: quotes.map(({ ref, speaker, text }) => `#${ref} ${speaker}：「${text}」`) } : detail), sources };
     }
     async close() { this.closed = true; this.deferredStatements.clear(); this.contextBySession.clear(); await this.connection.close(); }
 }

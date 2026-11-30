@@ -14,8 +14,9 @@ export interface Dependencies { sources: SourceDependency[]; memories: SourceDep
 export interface ValidationItem extends Dependencies { key: string }
 export type Decision = 'eligible' | 'ineligible' | 'unknown';
 export interface RecalledMemory { memory: { id: string; version: number; content: string;
-  type?: string; status?: string; epistemic?: string; metadata?: { epistemic?: string } }; dependencies: Dependencies;
-  conversation?: { sourceId: string; text: string; role?: string }[] }
+  type?: string; status?: string; epistemic?: string; metadata?: { epistemic?: string; pet_version?: number } }; dependencies: Dependencies;
+  conversation?: { sourceId: string; text: string; role?: string }[];
+  evidence_quotes?: { sourceId: string; text: string; speaker: string; ref: string }[] }
 
 /** One selected provider/client artifact, not a replacement REST or process host. */
 export class MemoryConnection {

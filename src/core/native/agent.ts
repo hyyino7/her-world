@@ -59,6 +59,12 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
   host.native.resolveNativeScope=nativeScopeFor;
   host.native.warnAttentionUnavailable=()=>ctx.logger('chatpet-agent').warn('Companion attention sequence unavailable');
   const stopUsage = installUsageListener(ctx, host, agentFor);
+  const freshOwnerInbox = new WeakMap<Agent, Set<string>>();
+  const knownBrowseSessions = (scope: NativeScope) => {
+    const workspace = native.get('workspaceRegistry')?.get(scope.workspaceId);
+    return workspace?.path === scope.path ? workspace.sessionIds : undefined;
+  };
+  host.native.browseSessions = knownBrowseSessions;
   const sameNativeScope=(id:string,expected:NativeScope)=>matchesNativeScope(nativeScopeFor(id),expected);
   const currentExtensions=(saved:ManagedTurn)=>[...saved.extensionAdmissions].every(lease=>lease.isCurrent());
   const currentTurn=(id:string,saved:ManagedTurn)=>sameNativeScope(id,saved.scope)
@@ -116,11 +122,21 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     const selection=selectSource(agent,message);
     if(!selection)return;
     if(selection.branch.turnKind==='foreground') {
+      const pending = freshOwnerInbox.get(agent) ?? new Set<string>();
+      pending.add(message.id);
+      freshOwnerInbox.set(agent, pending);
       clearContinuation(agent.id);releaseLifePolicy(agent);
     } else if(selection.branch.toolPolicy?.install&&turns.get(agent.id)?.background!==false) {
       constrainLife(agent,selection);
     }
   });
+  const observe = ({agent, turn}: {agent: Agent; turn: number}, accepted: NonNullable<ReturnType<typeof selectStepSources>>, scope: NativeScope, companionPreset: boolean) => {
+    const pending = freshOwnerInbox.get(agent);
+    const messages = accepted.map(({message}) => message);
+    const result = host.native.observeInputs(agent.id, turn, messages, scope, companionPreset, pending);
+    for (const message of messages) pending?.delete(message.id);
+    return result;
+  };
   const stopReviewFiles=installSourceFileGuard(ctx,agent=>{
     const turn=turns.get(agent.id),policy=turn?.lifePolicy;
     if(!turn?.background||!policy?.branch.fileAccess)return;
@@ -265,14 +281,14 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
         await ctx.get('petTranscripts')?.restore();
         if(!currentTurn(payload.agent.id,saved))return {kind:'reject'};
       }
-      firstInputs=host.native.observeInputs(payload.agent.id,payload.turn,accepted.map(({message})=>message),scope,!!companion);
+      firstInputs=observe(payload,accepted,scope,!!companion);
     }
     if(!sameNativeScope(payload.agent.id,saved!.scope)||!currentExtensions(saved!))return {kind:'reject'};
     if(!first) {
       const admitted=selectStepSources(payload.agent,payload.messages);
       if(!admitted||!trackExtensions(saved!,admitted))return {kind:'reject'};
       stepInputs=admitted;
-      if(admitted.length)host.native.observeInputs(payload.agent.id,payload.turn,admitted.map(({message})=>message),saved!.scope,!!companion);
+      if(admitted.length)observe(payload,admitted,saved!.scope,!!companion);
       if(saved!.background && admitted.some(({selection})=>selection.branch.turnKind==='foreground')) {
         // A real owner input takes over this native turn; autonomous limits do
         // not become a hidden cap on the owner's subsequent tool work.
@@ -386,6 +402,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     disposePrompt();disposeFoundation();
     stopSourceInbox();stopReviewFiles();for(const agent of [...lifePolicies.keys()])releaseLifePolicy(agent);
     if(host.native.resolveNativeScope===nativeScopeFor)host.native.resolveNativeScope=undefined;
+    if(host.native.browseSessions===knownBrowseSessions)host.native.browseSessions=undefined;
     agents.clear();turns.clear();inputs.clear();for(const id of continuations.keys())clearContinuation(id);
   })();
   ctx.effect(()=>stop);return stop;

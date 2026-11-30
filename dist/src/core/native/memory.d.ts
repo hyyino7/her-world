@@ -1,7 +1,7 @@
 import type { CoreRuntime } from '../runtime.js';
 import { MemoryConnection, type MemoryConfig } from '../../memory/client.js';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
-import { type DialogueQuery } from '../review-dialogue.js';
+import { type DialogueQuery, type MemoryBrowseQuery } from '../../memory/browse.js';
 /** One asynchronous Memory operation, using the existing configuration revision.
  * This is an ephemeral scope snapshot, not another conversation execution. */
 export interface NativeMemoryBinding {
@@ -36,6 +36,10 @@ export declare class NativeMemory {
         limit: number;
     }>;
     readForOwner(workspaceId: string, memoryId: string): Promise<{
+        evidenceQuotes?: {
+            speaker: string;
+            text: string;
+        }[] | undefined;
         id: string;
         content: string;
         dialogue: {
@@ -43,8 +47,13 @@ export declare class NativeMemory {
             text: string;
         }[];
     }>;
+    browse(input: MemoryBrowseQuery, expected: NativeMemoryBinding | {
+        workspaceId: string;
+        path: string;
+        storageId: string;
+    }, sessions: () => readonly string[] | undefined): Promise<string>;
     dialogueForDay(workspaceId: string, sessionIds: readonly string[], input: DialogueQuery): Promise<{
-        items: import("../review-dialogue.js").DialogueLine[];
+        items: import("../../memory/browse.js").DialogueLine[];
         nextOffset: number | undefined;
         coverage: "partial" | "eligible";
     }>;

@@ -83,7 +83,7 @@ export declare class CoreRecords {
         data?: undefined;
     } | {
         dialogue: {
-            items: import("./review-dialogue.js").DialogueLine[];
+            items: import("../memory/browse.js").DialogueLine[];
             nextOffset: number | undefined;
             coverage: "partial" | "eligible";
         } | undefined;

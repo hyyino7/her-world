@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import json
 import hashlib
+import re
+from datetime import datetime
 from itertools import chain, repeat, zip_longest
+from pathlib import Path
+from types import EllipsisType
 from typing import Any
 
 from cognitive_memory.core.service import ConflictError, NotFoundError
@@ -20,6 +24,20 @@ from cognitive_memory.governance.workspace import grant_workspace_read
 
 COMPANION_SUMMARY_TEMPLATE = "companion-1"
 LEGACY_SUMMARY_NOTE = "（旧格式记录，其中的「用户」「the user」「他」都指主人，我回想时按第一人称、称主人。）"
+VOCABULARY = json.loads(Path(__file__).with_name("kinds.json").read_text(encoding="utf-8"))
+EPISODE, FACT, PERSON, PROMISE = VOCABULARY["kinds"].values()
+DIRECT, REPORTED, QUESTION, INFERENCE = VOCABULARY["modes"]
+COMPANION = "companion"
+CANNOT_EDIT = "这条不是我写的人物卡、约定、情节或我自己的推断，我不能改；主人说过的事只有主人能改。"
+VERSION_CHANGED = "这条记忆在你读过之后已经变了，请先读最新版本再改。"
+UNAVAILABLE_QUOTE = "第 {n} 条引文所在的原话已经撤回或不能用作记忆依据，这条不能记。"
+MISSING_QUOTE = "第 {n} 条引文在原话里找不到，请用 pet_memory_browse 重新核对后再记。"
+AMBIGUOUS_QUOTE = "第 {n} 条引文在好几句原话里都出现过，请用 pet_memory_browse 找到你指的那一句，填上它的引用号再记。"
+
+
+def quote_reference(source_id: str) -> str:
+    # Same digest as Core's digest(sourceId), omitting its algorithm prefix.
+    return hashlib.sha256(json.dumps(source_id, ensure_ascii=False).encode()).hexdigest()
 
 
 def is_legacy_summary(metadata: dict) -> bool:
@@ -229,7 +247,8 @@ class MemoryPort:
                                 (source_id,)).fetchall()
         return [json.loads(row["metadata_json"]) for row in rows]
 
-    def source_decision(self, source_id: str, revision: str | None = None, seen: frozenset = frozenset(), memo: dict | None = None, container: bool = False) -> str:
+    def source_decision(self, source_id: str, revision: str | None = None, seen: frozenset = frozenset(),
+                        memo: dict | None = None, container: bool = False) -> str:
         memo = {} if memo is None else memo
         key = (source_id, revision, container)
         if key in memo:
@@ -258,12 +277,22 @@ class MemoryPort:
             decision = self.source_decision(parent["id"], parent["revision"], seen | {key}, memo, container=True)
             if decision != "eligible":
                 return decision
-        parents = [self.source_decision(dep["id"], dep["revision"], seen | {key}, memo) if dep.get("revision") else "unknown"
+        derived = source["metadata"].get("pet_derived")
+        parents = [self.source_decision(dep["id"], dep["revision"], seen | {key}, memo)
+                   if dep.get("revision") else "unknown"
                    for dep in source["metadata"].get("pet_roots", [])]
         if "ineligible" in parents:
             return "ineligible"
         if "unknown" in parents:
             return "unknown"
+        if derived:
+            for quote in source["metadata"].get("pet_quotes", []):
+                root = self.source(quote["source"]["id"])
+                start = root["content"].find(quote["text"]) if root else -1
+                if start < 0:
+                    return "unknown"
+                if not self.excerpt_span_eligible(quote["source"]["id"], start, start + len(quote["text"]), seen | {key}, memo):
+                    return "ineligible"
         if not container and not parent:
             # A raw message containing a revoked excerpt cannot be re-injected.
             # Other independently evidenced excerpts remain usable through the
@@ -279,7 +308,8 @@ class MemoryPort:
 
     def observe(self, scope: dict, *, source_id: str, content: str, revision: str,
                 actor_id: str, source_kind: str = "user_statement", roots: list[dict] | None = None, excerpt_parent: dict | None = None,
-                conversation_context: bool = False, attribution: dict | None = None, occurred_at: str | None = None) -> dict:
+                conversation_context: bool = False, attribution: dict | None = None, occurred_at: str | None = None,
+                occasion: str | None = None) -> dict:
         self.authorize(scope)
         if not all((source_id, revision, actor_id)):
             raise ValueError("attributed source/revision required")
@@ -300,6 +330,7 @@ class MemoryPort:
         metadata = {"workspace_id": scope["workspaceId"], "pet_scope": scope, "actor_id": actor_id,
                     "agent_id": scope["companionId"], "pet_roots": roots or [],
                     "pet_excerpt_parent": excerpt_parent, "attribution": attribution or {},
+                    **({"pet_occasion": occasion} if occasion is not None else {}),
                     **({"pet_context": True, "pet_sources": [{"id": source_id, "revision": revision}]} if conversation_context else {}),
                     "source_ref": {"source_id": source_id, "root_source_id": source_id, "revision": revision}}
         if self.interaction_source(source_id, source_kind, metadata):
@@ -318,6 +349,16 @@ class MemoryPort:
         elif source_kind == "system":
             self.repair_interaction(observation.id)
         return dict(sourceId=source_id, observationId=observation.id, state="recorded", decision=decision)
+
+    def excerpt_span_eligible(self, source_id: str, start: int, end: int,
+                              seen: frozenset = frozenset(), memo: dict | None = None) -> bool:
+        for child in self.excerpts_of(source_id):
+            span = child["pet_excerpt_parent"]
+            ref = child["source_ref"]
+            if start < span["end"] and span["start"] < end and self.source_decision(
+                    ref["source_id"], ref["revision"], seen, memo, container=True) != "eligible":
+                return False
+        return True
 
     def evidence_excerpts(self, scope: dict, sources: list[dict], quotes: list[str] | None) -> list[dict]:
         """Model chooses meaning/quotes; deterministic code only checks attribution.
@@ -345,11 +386,8 @@ class MemoryPort:
                 if start < 0:
                     continue
                 end = start + len(quote)
-                for child in self.excerpts_of(dep["id"]):
-                    span = child["pet_excerpt_parent"]
-                    ref = child["source_ref"]
-                    if start < span["end"] and span["start"] < end and self.source_decision(ref["source_id"], ref["revision"], container=True) != "eligible":
-                        raise ConflictError("evidence quote overlaps superseded/withdrawn material")
+                if not self.excerpt_span_eligible(dep["id"], start, end):
+                    raise ConflictError("evidence quote overlaps superseded/withdrawn material")
                 key = hashlib.sha256(json.dumps([self.scope, dep, start, end, quote], sort_keys=True).encode()).hexdigest()
                 source_id = f"excerpt:{key}"
                 self.observe(scope, source_id=source_id, content=quote, revision=dep["revision"],
@@ -416,8 +454,15 @@ class MemoryPort:
                 decisions.append("unknown")
         return {"decision": "ineligible" if "ineligible" in decisions else "unknown" if "unknown" in decisions else "eligible"}
 
-    def propose(self, scope: dict, *, operation_id: str, content: str, sources: list[dict], evidence_quotes: list[str] | None = None) -> dict:
+    def propose(self, scope: dict, *, operation_id: str, content: str, sources: list[dict],
+                evidence_quotes: list[str | dict] | None = None, kind: str | None = None, subject: str | None = None,
+                mode: str | None = None, when: str | None | EllipsisType = ..., status: str | None = None,
+                memory_id: str | None = None, expected_version: int | None = None) -> dict:
         self.authorize(scope)
+        if kind is not None or memory_id is not None:
+            return self.propose_authored(scope, operation_id=operation_id, content=content, sources=sources,
+                evidence_quotes=evidence_quotes, kind=kind, subject=subject, mode=mode,
+                when=when, status=status, memory_id=memory_id, expected_version=expected_version)
         # Guard and provider write share its transaction, closing delayed extraction races.
         with self.service.db.transaction():
             sources = self.evidence_excerpts(scope, sources, evidence_quotes)
@@ -435,25 +480,296 @@ class MemoryPort:
                           "source_ref": {"root_source_id": sources[0]["id"]}}), write_guard=guard)
             return memory.model_dump(mode="json")
 
+    def raw_dialogue(self, raw: dict | None) -> bool:
+        if not raw or raw["metadata"].get("pet_scope") != self.scope:
+            return False
+        meta = raw["metadata"]
+        return (not meta.get("pet_excerpt_parent") and not meta.get("pet_derived")
+                and meta.get("pet_occasion") not in ("电视", "生活信封")
+                and raw["kind"] in ("user_statement", "agent_inference")
+                and (raw["kind"] != "agent_inference" or meta.get("actor_id") == self.scope["companionId"]
+                     and self.raw_reply_eligible(meta)))
+
+    def raw_reply_eligible(self, metadata: dict) -> bool:
+        if metadata.get("pet_occasion") is not None:
+            return True
+        # Legacy replies to TV and to a Life wake-up share the same persisted
+        # fields. Only an identifiable owner input can establish an old foreground reply.
+        return any((source := self.source(dep["id"])) and source["kind"] == "user_statement"
+                   for dep in metadata.get("pet_roots", []))
+
+    def referenced_sources(self, conn) -> dict[str, dict]:
+        rows = conn.execute("""
+            SELECT json_extract(metadata_json, '$.source_ref.source_id') AS id,
+                   json_extract(metadata_json, '$.source_ref.revision') AS revision
+            FROM observations WHERE json_extract(metadata_json, '$.pet_scope.companionId') = ?
+              AND json_extract(metadata_json, '$.pet_scope.scopeId') = ?
+              AND json_extract(metadata_json, '$.pet_scope.workspaceId') = ?
+              AND json_extract(metadata_json, '$.pet_derived') IS NULL
+              AND json_extract(metadata_json, '$.pet_excerpt_parent') IS NULL
+        """, (*self.scope.values(),))
+        return {quote_reference(row["id"]): dict(row) for row in rows if row["id"] and row["revision"]}
+
+    def authored_quotes(self, conn, sources: list[dict], quotes: list[str | dict] | None, *,
+                        kind: str, subject: str | None, mode: str) -> list[dict]:
+        if not quotes:
+            raise ValueError("至少需要一条逐字引文。")
+        result = []
+        references = self.referenced_sources(conn) if any(isinstance(q, dict) and "ref" in q for q in quotes) else {}
+        for number, quote in enumerate(quotes, 1):
+            text = quote.get("text") if isinstance(quote, dict) else quote
+            ref = quote.get("ref") if isinstance(quote, dict) else None
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError("引文不能为空。")
+            candidates = sources
+            if ref is not None:
+                if not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{8,64}", ref):
+                    raise ConflictError(MISSING_QUOTE.format(n=number))
+                candidates = [dep for digest, dep in references.items() if digest.startswith(ref)]
+                if len(candidates) != 1:
+                    raise ConflictError(MISSING_QUOTE.format(n=number))
+            found = [(dep, raw) for dep in candidates if (raw := self.source(dep["id"]))
+                     and (ref is not None or text in raw["content"])]
+            eligible = [(dep, raw) for dep, raw in found if self.raw_dialogue(raw)
+                        and self.validate(self.scope, sources=[dep])["decision"] == "eligible"]
+            if not eligible:
+                raise ConflictError((UNAVAILABLE_QUOTE if found else MISSING_QUOTE).format(n=number))
+            if len({raw["id"] for _, raw in eligible}) > 1:
+                raise ConflictError(AMBIGUOUS_QUOTE.format(n=number))
+            dep, raw = eligible[0]
+            if text not in raw["content"]:
+                raise ConflictError(MISSING_QUOTE.format(n=number))
+            speaker = "主人" if raw["kind"] == "user_statement" else "我"
+            if speaker == "我" and kind != EPISODE and (kind != FACT or mode != INFERENCE and (mode != DIRECT or subject != "我")):
+                raise ConflictError(f"第 {number} 条引文是我自己说的，不能作为别人说过的证据；可以记成「我推断」。")
+            if kind == FACT and mode == DIRECT and subject != speaker:
+                raise ConflictError(f"第 {number} 条引文是{speaker}说的，你写的是「{subject}本人说」，对不上。是转述的话请写「转述」和被转述的人。")
+            if kind == FACT and mode == REPORTED and subject == speaker:
+                raise ConflictError(f"第 {number} 条引文是{speaker}自己说的，「转述」要写被转述的那个人。")
+            result.append(dict(source=dep, ref=ref or quote_reference(dep["id"])[:8], text=text))
+        return result
+
+    def authored_target(self, memory_id: str | None, expected_version: int | None) -> dict | None:
+        if memory_id is None:
+            if expected_version is not None:
+                raise ConflictError(VERSION_CHANGED)
+            return None
+        try:
+            old = self.service.get_memory(memory_id)
+        except NotFoundError:
+            raise ConflictError(CANNOT_EDIT) from None
+        meta = old.get("metadata", {})
+        if (meta.get("pet_scope") != self.scope or meta.get("pet_author") != COMPANION
+                or (meta.get("pet_kind") not in (PERSON, PROMISE, EPISODE) and meta.get("pet_mode") != INFERENCE)
+                or old["status"] not in ("active", "candidate", "superseded")
+                or self.service.withdrawal_status(memory_id=memory_id)):
+            raise ConflictError(CANNOT_EDIT)
+        if type(expected_version) is not int or expected_version != meta.get("pet_version", old["version"]) or old["status"] == "superseded":
+            raise ConflictError(VERSION_CHANGED)
+        return old
+
+    def authored_rows(self, conn, kind: str) -> list[dict]:
+        rows = conn.execute("""
+            SELECT id FROM memories WHERE status IN ('active', 'candidate')
+            AND json_extract(metadata_json, '$.pet_scope.companionId') = ?
+            AND json_extract(metadata_json, '$.pet_scope.scopeId') = ?
+            AND json_extract(metadata_json, '$.pet_scope.workspaceId') = ?
+            AND json_extract(metadata_json, '$.pet_author') = ?
+            AND json_extract(metadata_json, '$.pet_kind') = ?
+        """, (*self.scope.values(), COMPANION, kind))
+        return [self.service.get_memory(row["id"]) for row in rows]
+
+    def propose_authored(self, scope: dict, *, operation_id: str, content: str, sources: list[dict],
+                         evidence_quotes: list[str | dict] | None, kind: str | None, subject: str | None, mode: str | None,
+                         when: str | None | EllipsisType, status: str | None, memory_id: str | None, expected_version: int | None) -> dict:
+        key = f"pet:memory:{operation_id}"
+        # An omitted appointment time inherits the old value; explicit null clears it.
+        request_when = ({"omitted": True} if memory_id is not None else None) if when is ... else when
+        request = hashlib.sha256(json.dumps([content, evidence_quotes, kind, subject, mode, request_when, status,
+            memory_id, expected_version], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+        with self.service.db.transaction() as conn:
+            prior = self.service._idempotent_get(conn, key, "memory_propose")
+            if prior:
+                meta = prior.get("metadata", {})
+                if meta.get("pet_scope") != scope or meta.get("pet_request") != request:
+                    raise ConflictError("memory proposal replay payload changed")
+                return prior
+            old = self.authored_target(memory_id, expected_version)
+            if old is not None:
+                old_meta = old["metadata"]
+                old_kind = old_meta.get("pet_kind", FACT)
+                if kind is not None and kind != old_kind:
+                    kind_labels = {EPISODE: "情节", FACT: "事实", PERSON: "人物卡", PROMISE: "约定"}
+                    if old_kind not in kind_labels or kind not in kind_labels:
+                        raise ValueError("请填写条目种类和正文。")
+                    raise ConflictError(
+                        f"这条是我写的{kind_labels[old_kind]}，不能改成{kind_labels[kind]}；要记成别的种类，就另记一条。"
+                    )
+                kind = old_kind
+                if subject is None:
+                    subject = old_meta.get("pet_person_key" if kind == PERSON else "pet_subject")
+                if mode is None:
+                    mode = old_meta.get("pet_mode")
+                if when is ...:
+                    when = old_meta.get("pet_when")
+                if status is None:
+                    status = old_meta.get("pet_status")
+            if when is ...:
+                when = None
+            if kind not in VOCABULARY["kinds"].values() or not content.strip():
+                raise ValueError("请填写条目种类和正文。")
+            mode = DIRECT if mode is None else mode
+            if mode not in VOCABULARY["modes"]:
+                raise ValueError("请填写有效的事实方式。")
+            if kind == FACT:
+                if old is None and subject is None and mode == DIRECT:
+                    subject = "主人"
+                if not subject or not subject.strip():
+                    raise ValueError("请填写事实属于谁。")
+            if kind == PROMISE:
+                if status not in VOCABULARY["statuses"]:
+                    raise ValueError("请填写有效的约定状态。")
+                if when is not None:
+                    try:
+                        valid_time = datetime.fromisoformat(when).utcoffset() is not None
+                    except (TypeError, ValueError):
+                        valid_time = False
+                    if not valid_time:
+                        raise ValueError("约定时间需要带时区。")
+            if kind == PERSON:
+                if not subject or not subject.strip():
+                    raise ValueError("请填写人物名字。")
+                if any(row["id"] != memory_id and row["metadata"].get("pet_person_key") == subject
+                        for row in self.authored_rows(conn, PERSON)):
+                    raise ConflictError(f"已经有「{subject}」这张人物卡，请先用 pet_memory_people 找到它，再填 memory_id 和 expected_version 更新。")
+            quotes = self.authored_quotes(conn, sources, evidence_quotes, kind=kind, subject=subject, mode=mode)
+            derived, observation = self.capture_derived(scope, ["propose", operation_id], quotes)
+            metadata = {"pet_scope": scope, "pet_kind": kind, "pet_author": COMPANION, "pet_request": request,
+                        "pet_version": 1 if old is None else expected_version + 1,
+                        "pet_sources": [derived], "source_ref": {"root_source_id": derived["id"]}}
+            if old:
+                metadata["pet_supersedes"] = memory_id
+            if kind == PERSON:
+                metadata["pet_person_key"] = subject
+            elif kind == FACT:
+                metadata.update(pet_subject=subject, pet_mode=mode or DIRECT)
+            elif kind == PROMISE:
+                metadata.update(pet_subject=subject, pet_when=when, pet_status=status)
+            else:
+                raws = sorted((self.source(quote["source"]["id"]) for quote in quotes), key=lambda raw: raw["occurred_at"])
+                metadata["pet_episode_time"] = {"from": raws[0]["occurred_at"], "to": raws[-1]["occurred_at"],
+                                                "occasion": raws[0]["metadata"].get("pet_occasion", "未知")}
+            def guard():
+                if self.validate(scope, sources=[derived])["decision"] != "eligible":
+                    raise ConflictError("source is unavailable, revised or withdrawn")
+            saved = self.service.propose_memory(MemoryProposeIn(content=content, idempotency_key=key, status="active",
+                type=MemoryType.EPISODIC if kind == EPISODE else MemoryType.SEMANTIC,
+                source_ids=[observation.id], metadata=metadata), write_guard=guard)
+            if old:
+                self.service.update_memory(memory_id, MemoryUpdateIn(status="superseded", expected_version=old["version"]))
+            return saved.model_dump(mode="json")
+
+    def capture_derived(self, scope: dict, call: list, quotes: list[dict]):
+        roots = list({quote["source"]["id"]: quote["source"] for quote in quotes}.values())
+        derived_id = "derived:" + hashlib.sha256(json.dumps([scope, call], sort_keys=True).encode()).hexdigest()
+        detail = self.quote_details(quotes)
+        observation = self.service.capture_observation(ObservationIn(
+            source_kind="agent_inference", producer="dsh", subject_id=scope["scopeId"],
+            agent_id=scope["companionId"], idempotency_key=f"pet:observation:{derived_id}",
+            content="\n".join(f"#{row['ref']} {row['speaker']}：「{row['text']}」" for row in detail),
+            metadata={"workspace_id": scope["workspaceId"], "pet_scope": scope, "actor_id": scope["companionId"],
+                      "pet_evidence_only": True, "pet_derived": True, "pet_roots": roots, "pet_quotes": quotes,
+                      "source_ref": {"source_id": derived_id, "root_source_id": derived_id, "revision": "1"}}))
+        return {"id": derived_id, "revision": "1"}, observation
+
+    def quote_details(self, quotes: list[dict]) -> list[dict]:
+        rows = []
+        for quote in quotes:
+            source = self.source(quote["source"]["id"])
+            if source:
+                rows.append({"sourceId": quote["source"]["id"], "revision": quote["source"]["revision"],
+                    "ref": quote["ref"], "text": quote["text"],
+                    "role": source["kind"], "speaker": "主人" if source["kind"] == "user_statement" else "我",
+                    "actor_id": source["metadata"].get("actor_id"), "attribution": source["metadata"].get("attribution", {})})
+        return rows
+
+    def derived_quotes(self, sources: list[dict]) -> list[dict]:
+        return self.quote_details([quote for dep in sources if (source := self.source(dep["id"]))
+            and source["metadata"].get("pet_derived") for quote in source["metadata"].get("pet_quotes", [])])
+
+    @staticmethod
+    def memory_dependencies(row: dict) -> dict:
+        return {"sources": row["metadata"].get("pet_sources", []),
+                "memories": [{"id": row["id"], "revision": str(row["version"])}]}
+
+    def written_episodes(self, scope: dict) -> list[dict]:
+        self.authorize(scope)
+        with self.service.db.exclusive() as conn:
+            return [{"id": row["id"], "text": row["content"], "time": row["metadata"]["pet_episode_time"],
+                     "dependencies": self.memory_dependencies(row)} for row in self.authored_rows(conn, EPISODE)]
+
+    def written_people(self, scope: dict, *, name: str | None = None) -> list[str]:
+        self.authorize(scope)
+        with self.service.db.exclusive() as conn:
+            cards = self.authored_rows(conn, PERSON)
+            facts = self.authored_rows(conn, FACT)
+            names = {row["metadata"]["pet_person_key"] for row in cards}
+            def base(key: str) -> str:
+                return re.sub(r"\s*(?:（[^）]*）|\([^)]*\))$", "", key)
+            lines = []
+            for row in sorted(cards, key=lambda card: card["metadata"]["pet_person_key"]):
+                key = row["metadata"]["pet_person_key"]
+                if name and name not in key:
+                    continue
+                decision = self.validate(scope, **self.memory_dependencies(row))["decision"]
+                directory = row["content"] if decision == "eligible" else ""
+                version = row["metadata"].get("pet_version", row["version"])
+                lines.append(f"{key}｜目录：{directory}｜id={row['id']} version={version}")
+                if decision == "ineligible":
+                    lines.append("  需要看看：依据的原话已经撤回或改过")
+                elif decision == "unknown":
+                    lines.append("  暂时核对不了：依据的原话现在查不到，先别改，下次再看")
+                if not row["content"].strip():
+                    lines.append("  需要看看：卡上还没有目录")
+                for other in sorted(names - {key}):
+                    if base(key) == base(other):
+                        lines.append(f"  需要看看：有另一张同名的卡（{other}），看看是不是同一个人")
+            missing = {subject for row in facts if (subject := row["metadata"].get("pet_subject"))
+                       and subject not in names and subject not in ("主人", "我")
+                       and self.validate(scope, **self.memory_dependencies(row))["decision"] == "eligible"}
+            lines.extend(f"{subject}：有事实提到，但还没有人物卡" for subject in sorted(missing) if not name or name in subject)
+            return lines
+
     def correct(self, scope: dict, *, memory_id: str, expected_version: int,
                 content: str, sources: list[dict], evidence_quotes: list[str] | None = None) -> dict:
         self.authorize(scope)
-        with self.service.db.transaction():
-            sources = self.evidence_excerpts(scope, sources, evidence_quotes)
+        with self.service.db.transaction() as conn:
             old = self.service.get_memory(memory_id)
-            if old.get("metadata", {}).get("pet_scope") != scope:
+            old_meta = old.get("metadata", {})
+            previous = old_meta.get("pet_sources", [])
+            if old_meta.get("pet_scope") != scope:
                 raise PermissionError("foreign memory")
             if old["status"] != "active" or self.service.withdrawal_status(memory_id=memory_id):
                 raise ConflictError("withdrawn or unfinished memory cannot be corrected")
+            if old_meta.get("pet_author") == COMPANION:
+                if expected_version != old_meta.get("pet_version", old["version"]):
+                    raise ConflictError(VERSION_CHANGED)
+                quotes = self.authored_quotes(conn, sources, evidence_quotes, kind=FACT, subject="主人", mode=DIRECT)
+                sources = [self.capture_derived(scope, ["correct", memory_id, old["version"]], quotes)[0]]
+                old_meta = dict(old_meta, pet_version=expected_version + 1)
+                if old_meta.get("pet_kind") == FACT:
+                    old_meta.update(pet_subject="主人", pet_mode=DIRECT)
+            else:
+                sources = self.evidence_excerpts(scope, sources, evidence_quotes)
             if not sources or self.validate(scope, sources=sources)["decision"] != "eligible":
                 raise ConflictError("correction requires eligible attributable sources")
             # Preserve upstream versions/history; a correction is not a second Bank.
-            previous = old["metadata"].get("pet_sources", [])
-            meta = dict(old["metadata"], pet_sources=sources,
-                        pet_previous_sources=old["metadata"].get("pet_previous_sources", []) + previous,
+            meta = dict(old_meta, pet_sources=sources,
+                        pet_previous_sources=old_meta.get("pet_previous_sources", []) + previous,
                         source_ref={"root_source_id": sources[0]["id"]})
             updated = self.service.update_memory(memory_id, MemoryUpdateIn(content=content,
-                expected_version=expected_version, metadata=meta)).model_dump(mode="json")
+                expected_version=old["version"] if old_meta.get("pet_author") == COMPANION else expected_version,
+                metadata=meta)).model_dump(mode="json")
             # Retain raw observation bytes; supersession resides in the provider's
             # own source metadata, so old queued extraction cannot publish later.
             for dep in previous:
@@ -473,7 +789,7 @@ class MemoryPort:
             if memory.get("metadata", {}).get("pet_scope") != scope:
                 raise PermissionError("foreign memory")
             pending = self.service.withdrawal_status(memory_id=memory_id)
-            if not pending and memory["version"] != expected_version:
+            if not pending and expected_version != memory.get("metadata", {}).get("pet_version", memory["version"]):
                 raise ConflictError("withdrawal version conflict")
             return self.service.forget_memory(memory_id)
 
@@ -614,10 +930,12 @@ class MemoryPort:
         dependencies = {"sources": sources, "memories": [{"id": memory_id, "revision": str(memory["version"])}]}
         if self.validate(scope, **dependencies)["decision"] != "eligible":
             raise ConflictError("memory detail unavailable")
+        quotes = self.derived_quotes(sources)
         return {"memory": memory, "dependencies": dependencies,
+                **({"evidence_quotes": quotes} if quotes else {}),
                 "conversation": [{"sourceId": dep["id"], "text": source["content"], "role": source["kind"],
                                  "actor_id": source["metadata"].get("actor_id"), "attribution": source["metadata"].get("attribution", {})}
-                                 for dep in sources if (source := self.source(dep["id"]))]}
+                                 for dep in sources if (source := self.source(dep["id"])) and not source["metadata"].get("pet_derived")]}
 
     def context(self, scope: dict, *, query: str, max_chars: int, limit: int = 8, include_recent: bool = False, exclude_sources: list[str] | None = None, exclude_memories: list[str] | None = None, block_chars: int = 600) -> dict:
         self.authorize(scope)
@@ -631,17 +949,24 @@ class MemoryPort:
         views = {}
         for record in recalled["records"]:
             memory = record["memory"]
+            sources = record["dependencies"]["sources"]
+            speakers = self.derived_quotes(sources) or [
+                {"role": source["kind"], "actor_id": source["metadata"].get("actor_id"), "attribution": source["metadata"].get("attribution", {})}
+                for dep in sources if (source := self.source(dep["id"]))]
             view = {"memory": {key: memory[key] for key in ("id", "version", "content", "type", "status", "updated_at")},
                     "epistemic": memory.get("metadata", {}).get("epistemic", "unverified_record"),
-                    "source_roles": sorted({source["kind"]
-                        for dep in record["dependencies"]["sources"] if (source := self.source(dep["id"]))})}
-            view["speakers"] = [{"actor_id": source["metadata"].get("actor_id"), "attribution": source["metadata"].get("attribution", {})}
-                for dep in record["dependencies"]["sources"] if (source := self.source(dep["id"]))]
+                    "source_roles": sorted({speaker["role"] for speaker in speakers})}
+            view["memory"]["version"] = memory["metadata"].get("pet_version", memory["version"])
+            view["speakers"] = [{key: speaker[key] for key in ("actor_id", "attribution")} for speaker in speakers]
+            if memory["metadata"].get("pet_mode"):
+                view["subject"] = memory["metadata"].get("pet_subject")
+                view["mode"] = memory["metadata"]["pet_mode"]
             content = memory["content"]
             if is_legacy_summary(memory["metadata"]):
                 content = LEGACY_SUMMARY_NOTE + content
             view["memory"]["content"] = content[:block_chars]
-            view["detail_available"] = len(content) > block_chars or bool(record.get("conversation") or record.get("interactions"))
+            view["detail_available"] = len(content) > block_chars or bool(record.get("conversation") or record.get("interactions")
+                or memory["metadata"].get("pet_author") == COMPANION)
             original_key = "interactions" if record.get("interactions") else "conversation"
             if record.get(original_key):
                 view["memory"].pop("content", None)  # Do not inject the same dialogue twice.

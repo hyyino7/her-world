@@ -1,6 +1,8 @@
 """P2 provider-port checks, synthetic callers only; no native consumer claims."""
+import json
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,7 +14,7 @@ from cognitive_memory.bootstrap import build_context
 from cognitive_memory.core.service import ConflictError, NotFoundError
 from cognitive_memory.evidence.derivation import DerivationStore
 from cognitive_memory.domain.models import MemoryUpdateIn, MemoryProposeIn, ObservationIn
-from provider import MemoryPort
+from provider import MemoryPort, VOCABULARY, quote_reference
 from memory_faults import withdrawal_fault
 
 
@@ -38,6 +40,214 @@ class ProviderConformance(unittest.TestCase):
     def memory(self, key, text):
         source, _ = self.source(key, text)
         return self.port.propose(self.scope, operation_id=key, content=text, sources=[source]), source
+
+    def authored(self, op, dep, quote, **kwargs):
+        return self.port.propose(self.scope, operation_id=op, content=f"我记下 {op}",
+            sources=[dep], evidence_quotes=[quote], **kwargs)
+
+    def test_authored_withdrawal_stays_on_its_derived_observation(self):
+        raw, _ = self.source("authored-a", "主人说了第一件事")
+        left = self.authored("甲", raw, "第一件事", kind="fact", subject="主人")
+        right = self.authored("乙", raw, "第一件事", kind="person", subject="小王")
+        derived = left["metadata"]["pet_sources"][0]
+        observation = self.port.source(derived["id"])
+        self.assertEqual(left["source_ids"], [observation["id"]])
+        self.assertEqual(left["metadata"]["source_ref"]["root_source_id"], derived["id"])
+        self.assertEqual(observation["metadata"]["pet_roots"], [raw])
+        self.assertTrue(observation["metadata"]["pet_evidence_only"])
+        self.assertTrue(observation["metadata"]["pet_derived"])
+        self.assertEqual(observation["kind"], "agent_inference")
+        detail = self.port.read(self.scope, memory_id=left["id"])
+        self.assertEqual(detail["conversation"], [])
+        self.assertEqual([(q["speaker"], q["text"]) for q in detail["evidence_quotes"]], [("主人", "第一件事")])
+        brief = self.port.context(self.scope, query="甲", max_chars=24000)["text"]
+        self.assertIn('"source_roles": ["user_statement"]', brief)
+        self.assertNotIn("第一件事", brief)
+        self.port.withdraw(self.scope, memory_id=left["id"], expected_version=1)
+        self.assertEqual(self.port.source_decision(raw["id"]), "eligible")
+        self.port.read(self.scope, memory_id=right["id"])
+        self.ctx.db.close()
+        self.open()
+        raw_projection = self.port.consolidate_context(self.port.source(raw["id"])["id"])
+        self.port.withdraw(self.scope, memory_id=raw_projection, expected_version=self.ctx.service.get_memory(raw_projection)["version"])
+        with self.assertRaises(ConflictError):
+            self.port.read(self.scope, memory_id=right["id"])
+
+    def test_authored_versions_keep_their_own_evidence_and_person_key(self):
+        friday, _ = self.source("friday", "周五见")
+        saturday, _ = self.source("saturday", "改为周六见")
+        original = self.authored("初版", friday, "周五", kind="promise", status="约定中")
+        args = dict(kind="promise", status="已改期", memory_id=original["id"], expected_version=1)
+        update = self.authored("改期", saturday, "周六", **args)
+        self.assertNotEqual(update["id"], original["id"])
+        self.assertEqual(update["metadata"]["pet_supersedes"], original["id"])
+        self.assertEqual(update["metadata"]["pet_version"], 2)
+        self.assertEqual(self.ctx.service.get_memory(original["id"])["status"], "superseded")
+        self.assertEqual(self.authored("改期", saturday, "周六", **args)["id"], update["id"])
+        with self.assertRaisesRegex(ConflictError, "请先读最新版本"):
+            self.authored("过时", saturday, "周六", **args)
+        person = self.authored("命名", friday, "周五", kind="person", subject="小王")
+        with self.assertRaisesRegex(ConflictError, "已经有「小王」"):
+            self.authored("同名", saturday, "周六", kind="person", subject="小王")
+        fact = self.authored("主人事实", friday, "周五", kind="fact", subject="主人")
+        with self.assertRaisesRegex(ConflictError, "主人说过的事只有主人能改"):
+            self.authored("改主人事实", saturday, "周六", kind="fact", subject="主人",
+                memory_id=fact["id"], expected_version=1)
+        edited = self.authored("改名", saturday, "周六", kind="person", subject="小王（同事）",
+            memory_id=person["id"], expected_version=1)
+        self.assertEqual(edited["metadata"]["pet_person_key"], "小王（同事）")
+
+    def test_authored_update_inherits_promise_fields_and_can_clear_the_time(self):
+        raw, _ = self.source("promise-update", "我答应周五见")
+        when = "2026-11-20T12:00:00+07:00"
+        promise = self.authored("promise-first", raw, "周五见", kind="promise", subject="主人",
+            when=when, status="约定中")
+        update = dict(memory_id=promise["id"], expected_version=1)
+        edited = self.authored("promise-edited", raw, "周五见", **update)
+        self.assertEqual(edited["metadata"]["pet_kind"], "promise")
+        self.assertEqual(edited["metadata"]["pet_subject"], "主人")
+        self.assertEqual(edited["metadata"]["pet_status"], "约定中")
+        self.assertEqual(edited["metadata"]["pet_when"], when)
+        self.assertEqual(self.authored("promise-edited", raw, "周五见", **update)["id"], edited["id"])
+        with self.assertRaises(ConflictError):
+            self.authored("promise-edited", raw, "周五见", when=None, **update)
+        cleared = self.authored("promise-cleared", raw, "周五见",
+            memory_id=edited["id"], expected_version=2, when=None)
+        self.assertIsNone(cleared["metadata"]["pet_when"])
+
+    def test_owner_correction_can_keep_the_same_original_quote(self):
+        raw, _ = self.source("same-quote", "这句话可以支持更准确的记录")
+        fact = self.authored("第一次记", raw, "更准确的记录", kind="fact", subject="主人")
+        corrected = self.port.correct(self.scope, memory_id=fact["id"], expected_version=1,
+            content="我改正了原来的写法", sources=[raw], evidence_quotes=["更准确的记录"])
+        self.assertEqual(self.port.source_decision(raw["id"]), "eligible")
+        self.assertEqual(self.port.read(self.scope, memory_id=corrected["id"])["evidence_quotes"][0]["text"], "更准确的记录")
+
+    def test_written_people_distinguishes_unavailable_from_withdrawn_evidence(self):
+        unknown, _ = self.source("card-unknown", "我提过小周。")
+        withdrawn, _ = self.source("card-withdrawn", "我提过小王。")
+        eligible, _ = self.source("card-eligible", "我提过小郑。")
+        pending = self.authored("小周的目录", unknown, "小周", kind="person", subject="小周")
+        revoked = self.authored("小王的目录", withdrawn, "小王", kind="person", subject="小王")
+        for dep, person, text in [(unknown, "小李", "小周"), (withdrawn, "小孙", "小王"), (eligible, "小郑", "小郑")]:
+            self.authored(person, dep, text, kind="fact", subject=person, mode="我推断")
+        with self.ctx.db.transaction() as conn:
+            conn.execute("DELETE FROM idempotency_keys WHERE key=?", (f"pet:observation:{unknown['id']}",))
+        projection = self.port.consolidate_context(self.port.source(withdrawn["id"])["id"])
+        self.port.withdraw(self.scope, memory_id=projection, expected_version=self.ctx.service.get_memory(projection)["version"])
+        self.assertEqual(self.port.written_people(self.scope, name="小周"), [
+            f"小周｜目录：｜id={pending['id']} version=1",
+            "  暂时核对不了：依据的原话现在查不到，先别改，下次再看",
+        ])
+        self.assertEqual(self.port.written_people(self.scope, name="小王"), [
+            f"小王｜目录：｜id={revoked['id']} version=1",
+            "  需要看看：依据的原话已经撤回或改过",
+        ])
+        self.assertEqual([line for line in self.port.written_people(self.scope) if "还没有人物卡" in line],
+            ["小郑：有事实提到，但还没有人物卡"])
+
+    def test_legacy_withdrawn_excerpt_still_disqualifies_the_raw_root(self):
+        raw, _ = self.source("downgrade-original", "纸灯在左，木盒在右")
+        first = self.authored("纸灯", raw, "纸灯在左", kind="fact", subject="主人")
+        second = self.authored("木盒", raw, "木盒在右", kind="fact", subject="主人")
+        # 0.11.0 correction replaces the evidence with an excerpt and leaves the
+        # original derived ID in the previous evidence list. The Bank forgets both.
+        excerpt = self.port.evidence_excerpts(self.scope, [raw], ["纸灯在左"])
+        meta = first["metadata"]
+        self.ctx.service.update_memory(first["id"], MemoryUpdateIn(expected_version=1, metadata={
+            **meta, "pet_sources": excerpt, "pet_previous_sources": meta["pet_sources"],
+            "source_ref": {"root_source_id": excerpt[0]["id"]},
+        }))
+        self.assertEqual(self.ctx.service.forget_memory(first["id"])["withdrawal_state"], "settled")
+        self.ctx.db.close()
+        self.open()
+        self.assertEqual(self.port.source_decision(raw["id"]), "ineligible")
+        with self.assertRaises(ConflictError):
+            self.port.read(self.scope, memory_id=second["id"])
+
+    def test_running_consolidation_leaves_derived_observations_as_evidence(self):
+        raw, _ = self.source("worker", "合成引文")
+        saved = [self.authored(kind, raw, "合成引文", kind=kind, subject="主人", status="约定中")
+                 for kind in VOCABULARY["kinds"].values()]
+        self.ctx.runtime.start()
+        try:
+            deadline = time.monotonic() + 5
+            seen = {}
+            while time.monotonic() < deadline:
+                with self.ctx.db.exclusive() as conn:
+                    seen = {json.loads(row["payload_json"])["observation_id"]: row["status"] for row in
+                            conn.execute("SELECT payload_json, status FROM tasks WHERE task_type='memory.consolidation'")}
+                if all(seen.get(row["source_ids"][0]) == "done" for row in saved):
+                    break
+                time.sleep(0.02)
+            self.assertTrue(all(seen.get(row["source_ids"][0]) == "done" for row in saved), seen)
+        finally:
+            self.ctx.runtime.stop()
+        conn = self.ctx.db.connect()
+        for row in saved:
+            self.assertEqual([link["memory_id"] for link in conn.execute(
+                "SELECT memory_id FROM memory_evidence WHERE observation_id=?", tuple(row["source_ids"]))], [row["id"]])
+
+    def test_authored_attribution_uses_the_raw_speaker_and_exact_quote(self):
+        owner, _ = self.source("owner-talk", "妈妈说她下周去旅游")
+        reply = {"id": "companion-talk", "revision": "1"}
+        self.port.observe(self.scope, source_id=reply["id"], content="妈妈说要去旅游呢",
+            revision="1", actor_id="pet", source_kind="agent_inference", roots=[owner])
+        envelope = {"id": "life-envelope", "revision": "1"}
+        self.port.observe(self.scope, source_id=envelope["id"], content="事实包里的句子", revision="1",
+            actor_id="system", source_kind="system")
+        quote = {"ref": quote_reference(owner["id"])[:8], "text": "妈妈说她下周去旅游"}
+        def remember(op, evidence, subject, mode, sources=()):
+            return self.port.propose(self.scope, operation_id=op, content="我记下这句话",
+                kind="fact", sources=list(sources), evidence_quotes=[evidence], subject=subject, mode=mode)
+        record = remember("转述", quote, "妈妈", "转述")
+        self.assertEqual(record["metadata"]["pet_subject"], "妈妈")
+        self.assertEqual(self.port.read(self.scope, memory_id=record["id"])["evidence_quotes"][0]["speaker"], "主人")
+        with self.assertRaisesRegex(ConflictError, "你写的是「妈妈本人说」"):
+            remember("本人", quote, "妈妈", "本人说")
+        with self.assertRaisesRegex(ConflictError, "「转述」要写被转述的那个人"):
+            remember("自己转述", quote, "主人", "转述")
+        with self.assertRaisesRegex(ConflictError, "在原话里找不到"):
+            remember("错引文", {**quote, "text": "下周去爬山"}, "妈妈", "转述")
+        with self.assertRaisesRegex(ConflictError, "是我自己说的"):
+            remember("复述", {"text": "妈妈说要去旅游呢"}, "妈妈", "本人说", [reply])
+        inferred = remember("推断", {"text": "妈妈说要去旅游呢"}, "妈妈", "我推断", [reply])
+        self.assertEqual(inferred["metadata"]["pet_mode"], "我推断")
+        with self.assertRaisesRegex(ConflictError, "不能用作记忆依据"):
+            remember("信封", "事实包里的句子", "主人", "本人说", [envelope])
+
+    def test_authored_quote_requires_a_reference_when_multiple_raw_lines_match(self):
+        shared = "我们聊过地图。"
+        first, _ = self.source("ambiguous-first", f"{shared} 我刚回来。")
+        second, _ = self.source("ambiguous-second", f"{shared} 我还想聊聊。")
+        reply = {"id": "ambiguous-reply", "revision": "1"}
+        self.port.observe(self.scope, source_id=reply["id"], content=shared, revision="1",
+            actor_id="pet", source_kind="agent_inference", roots=[first])
+        excluded = {"id": "ambiguous-tv", "revision": "1"}
+        self.port.observe(self.scope, source_id=excluded["id"], content=shared, revision="1",
+            actor_id="owner", source_kind="user_statement", occasion="电视")
+
+        def remember(op, sources, quotes):
+            return self.port.propose(self.scope, operation_id=op, content="我记下地图",
+                kind="fact", subject="我", mode="我推断", sources=sources, evidence_quotes=quotes)
+
+        for op, other, quote in [("same-speaker", second, shared), ("different-speakers", reply, {"text": shared})]:
+            with self.subTest(op=op):
+                with self.assertRaises(ConflictError) as case:
+                    remember(op, [first, other], ["我刚回来。", quote])
+                self.assertEqual(str(case.exception),
+                    "第 2 条引文在好几句原话里都出现过，请用 pet_memory_browse 找到你指的那一句，填上它的引用号再记。")
+        self.assertEqual(self.port.authored_rows(self.ctx.db.connect(), "fact"), [])
+
+        explicit = remember("by-ref", [first, second], [{"ref": quote_reference(second["id"])[:8], "text": shared}])
+        unique = remember("only-eligible", [first, first, excluded], [shared])
+        for entry, dep in [(explicit, second), (unique, first)]:
+            quotes = self.port.read(self.scope, memory_id=entry["id"])["evidence_quotes"]
+            self.assertEqual([(quote["sourceId"], quote["text"]) for quote in quotes], [(dep["id"], shared)])
+
+    def test_typescript_build_and_provider_share_the_authored_vocabulary(self):
+        compiled = ROOT / "dist/src/memory/kinds.json"
+        self.assertEqual(json.loads(compiled.read_text(encoding="utf-8")), VOCABULARY)
 
     def interaction(self, key="grant", content="The owner gave me 50 coins; wallet balance is 144."):
         source_id = "native-fact:" + key

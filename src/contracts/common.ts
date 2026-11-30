@@ -51,11 +51,16 @@ export type CapabilityStatus = {
 );
 
 /** Core's attributed observation for the existing Memory Bank. */
+export const evidenceOccasions = {
+  face: '当面', room: 'Room', desktop: '桌宠', life: '生活', tv: '电视', envelope: '生活信封', unknown: '未知',
+} as const;
+export type EvidenceOccasion = typeof evidenceOccasions[keyof typeof evidenceOccasions];
 export interface EvidenceSource {
   sourceId: string;
   origin: 'owner_statement' | 'external_content' | 'model_interpretation'
     | 'virtual_action' | 'external_action';
   recordedAt: Timestamp;
+  occasion?: EvidenceOccasion;
   eventTime?: { from?: Timestamp; to?: Timestamp; precision: 'exact' | 'approximate' | 'unknown' };
   actorId: string;
   locator?: string;

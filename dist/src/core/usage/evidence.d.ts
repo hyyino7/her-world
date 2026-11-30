@@ -11,9 +11,10 @@ export declare class UsageEvidence {
     private readonly steps;
     claim(sessionId: string, messageId: string, entry: SenderEntry): void;
     owner: ({ sessionId, message }: SourceInput) => UsageEntry;
+    claimedEntry(sessionId: string, messageId: string): SenderEntry | undefined;
     admit(sessionId: string, accepted: readonly Admission[]): void;
     beginStep(sessionId: string, accepted: readonly Admission[], signal?: AbortSignal): ((entered: boolean) => void) | undefined;
-    step(sessionId: string): "life" | "desktop" | "unknown" | "review" | "dsh" | "television" | "chatpet-whisper" | "chatpet-dream" | "maintenance" | "room" | undefined;
+    step(sessionId: string): "life" | "desktop" | "unknown" | "room" | "review" | "dsh" | "television" | "chatpet-whisper" | "chatpet-dream" | "maintenance" | undefined;
     end(sessionId: string): void;
 }
 export {};

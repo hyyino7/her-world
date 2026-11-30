@@ -240,20 +240,22 @@ test('回顾工具说明和回顾页分别把主人原话、伙伴回复归给�
   const {message}=await nextReview(f,t);
   await prepareMemory(f,home.id);
   const active=await f.begin(home.id,message);
-  const schema=active.prompt.tools.find(tool=>tool.name==='read_review_dialogue');
+  const schema=active.prompt.tools.find(tool=>tool.name==='pet_memory_browse');
   assert.ok(schema,'回顾首步声明可读原话的工具');
-  const items=[], offsets=new Set();
-  let offset=0;
+  const items=[], cursors=new Set();
+  let cursor;
   do {
-    assert.ok(!offsets.has(offset),'分页游标前进');
-    offsets.add(offset);
-    const page=await f.tool(active,schema.name,{day:message.source.reviewDay,offset});
-    items.push(...page.items.filter(line=>line.sessionId===home.id && [owner,reply].includes(line.text)));
-    offset=page.nextOffset;
-  } while (offset!==undefined);
-  assert.deepEqual(items.map(({role,text})=>({role,text})),[{role:'user',text:owner},{role:'assistant',text:reply}]);
+    assert.ok(!cursors.has(cursor),'分页游标前进');
+    cursors.add(cursor);
+    const page=await f.tool(active,schema.name,{day:message.source.reviewDay,...(cursor && {cursor})});
+    items.push(...page.split('\n').filter(line => line.endsWith(owner) || line.endsWith(reply)));
+    cursor=page.match(/cursor=([^）]+)/)?.[1];
+  } while (cursor!==undefined);
+  assert.equal(items.length,2);
+  assert.ok(items.some(line=>line.endsWith('主人：'+owner)));
+  assert.ok(items.some(line=>line.endsWith('我：'+reply)));
   await f.end(active);
-  assert.match(schema.description,/user 是主人说的原话，assistant 是你当时的回复/);
+  assert.match(schema.description,/原话每行带引用号/);
 });
 
 test('回顾 footer 生效且符合条件的回顾提前压缩恰好一次',async t=>{
