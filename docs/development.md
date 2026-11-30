@@ -197,23 +197,16 @@ pnpm run check:context-payload -- /absolute/events.jsonl.zstd --day YYYY-MM-DD -
 
 <a id="measure-cost"></a>
 
-### 成本基线测量
+### 预设请求核对
 
-在恢复过依赖的源码目录运行。假模式使用已安装的 rc.5、真实适配器、回环 Mnemosyne 和假 OneBot。每遍独占系统临时目录下的 `her-world-cost-baseline-1b/run`，从空的工作区、HOME、DSH_HOME 和 DSH_AGENTS_HOME 开始。子进程只收到启动器明确传入的变量。候选包来自当前检出的 `pnpm pack`，基准包来自本地标签 `v0.8.0`。
+用已安装的 rc.5、合成工作区和回环假模型核对标准请求字节、伙伴身份、工具与压缩回执。
 
 ```sh
 pnpm run build
-node scripts/measure/lib/byte-compare.mjs
-pnpm run measure:diff
+node --test tests/behavior-list/companion-request.native.mjs
 ```
 
-第一条测量命令分别在开关未设置和空值时对齐两包的全部 POST 字节。第二条运行六组，各遍输出到命令打印的 `.cache/measure/experiment-*/`。查看 `diff.json` 的 `adjacent` 定位相邻请求的首次中段改写，`byStep` 比较各组与基线的对应请求。`run.json` 的 `joined` 关联运行、逻辑步骤、尝试、会话、请求序号和账本行。每次 HTTP 的原始字节用 Base64 存在 `http.jsonl`。这些文件包含完整合成内容，由主人决定保留时间。
-
-运行 `node scripts/measure/run-sequence.mjs --confined-fake` 检查隔离。每遍只放行父进程选定的捕获、Mnemosyne 和假 OneBot 三个回环端口。父进程先连通第四个合成监听端口，子进程必须收到系统拒绝。检查结果在各遍 `run.json` 的 `portProbe`。
-
-在人称修复前后分别运行 `node scripts/measure/run-sequence.mjs --confined-perspective`。每次只跑默认组；对照各自实验目录里的 `perspective.json`，用 `httpFile`、从 1 起算的 `line` 和字段路径复核。回顾结论指旧角色说明能否在读到双方原话时复现。压缩结论指英文指令和假模型的中文摘要能否沿同一 home 进入续轮。回顾只在同一笔请求同时带旧说明和双方原话时才算复现。整遍有步骤失败或超时，两条结论都记「本遍无效」，逐笔记录照常保留，命令非零退出。`cleanTree` 为 `false` 时，`diffSha256` 是运行包和测量脚本相对 `sourceHead` 的改动指纹。
-
-付费对照已取消，见源码检出的 `docs/decisions.md`「成本基线 1b 拍板」。
+抓取结果保存在命令打印的实验目录。需要验证系统沙箱时，运行 `node scripts/measure/companion-requests.mjs --confined`，只放行捕获和 Mnemosyne 的两个回环端口。
 
 ## 运行时与数据边界
 

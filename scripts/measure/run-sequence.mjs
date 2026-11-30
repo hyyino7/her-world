@@ -4,7 +4,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {mkdtempSync,mkdirSync,existsSync,readFileSync,writeFileSync,realpathSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
-import {fileURLToPath,pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 import {captureServer} from './capture-server.mjs';
 import {app} from './lib/profile.mjs';
 import {oneBotPeer} from '../lib/check-messaging.mjs';
@@ -166,11 +166,4 @@ export async function experiment(action, {reference = false,confine = false,tag=
     }
     return await action({output,run,save:(name,value)=>json(join(output,name),value)});
   } finally { rmSync(work,{recursive:true,force:true}); }
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [mode,...extra] = process.argv.slice(2);
-  assert.ok(!extra.length && ['--confined-fake','--confined-perspective'].includes(mode));
-  const {offline,perspective} = await import('./request-diff.mjs');
-  await experiment(mode === '--confined-perspective' ? perspective : offline,{confine:true});
 }
