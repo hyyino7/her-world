@@ -385,5 +385,29 @@
 - 范围按拍板点 11、13、14 执行。会话中已有的召回、精读和跨会话复述沿用原边界，检查点撤下沿用空系统消息和原计量行为，整理请求保留工具配对和省略说明。发布说明留到发版前。
 - 留给合并或发布前：`pnpm run verify`、全量 `test:behavior-list`、C4 实际换包，以及主人的隔离机验收和备份恢复演练。
 - 独立索引从 `7f5323b` 依序 `git apply --cached` 通过，补丁结果与工作区文件一致。7 份补丁均符合文件和行数阈值，主索引和 HEAD 保持原状。
+- 本轮返工：按检查点覆盖结算轮数，材料校验未知或绑定变化时走退避，登记材料为 Core 原位例外。临时源码副本复用现有依赖，`pnpm run build`、`pnpm run check:types`、`pnpm run check:arch` 及其 `--report` 均通过。定向 `node --test` 通过 61/61（`companion-compaction` 4、`companion-preset` 21、`companion-request` 1、`audit-r6-memory-scope` 22、`storage-locations` 8、`memory-batch` 5），无测试因沙箱失败。
+- 返工复查（Claude，沙箱外，在工作区重新构建）：`pnpm run build`、`pnpm run check:types`、`pnpm run check:arch` 通过，`--report` 中 `companion-compaction-material` 三处 R5 为「一致」；方案六个快测文件 61/61 通过，无跳过（含本机 rc.5 的 C3、C12 宿主用例）。本轮未改 provider，`pnpm run test:memory` 沿用 `7f0008e` 上的沙箱外结果。
 
 ## 审查结论
+
+第一轮验收（Codex 只读审查 + Claude 核实，基于 `f86af5e`）。
+
+### 必须修
+
+1. **后台接合旧检查点时扣光全部积压轮数**（`src/memory/batch.ts:89`、`:270-272`、`:288`、`:330`）。本分支让伙伴预设的 `committedSummary` 不再按 `lastActivity` 跳过旧检查点（`:89` 的 `!companion &&` 是新加的），但 `run()` 仍按 `row.turns` 整份扣轮。触发：「当面」聊天中途发生过压力或手动压缩，之后又聊了几轮，闲置到点。后台先接合那份旧检查点、把轮数清零，本次不生成材料，最近几轮也就不按 K 保留替换，要再攒 K+1 轮才会有材料；「生活」同理，旧检查点之后的新轮次被一并清账。这会让本批主线（闲置后保留 K 轮）在长会话里基本失效。要求：接合旧检查点时只扣它实际覆盖的已完成轮次（以摘要事件的 `shadowedSeqs`／`shadowedRange` 对照 `turn/end`），剩余轮数留给材料或下一次 `compactNow`；补一条契约测试：「当面」第 6 轮手动压缩、聊到第 10 轮闲置，接合旧检查点后仍生成材料、保留最近 4 轮。 已修：按原生替换区间对照待整理的已完成轮次，只扣整轮覆盖，测试「当面第六轮手动压缩后，第十轮闲置接合并整理，保留最近四轮」通过。
+2. **校验查不清时后台把材料记成 `withheld` 并扣轮，没有退避**（`src/core/companion-sources.ts:203,218,238`、`src/core/companion-compaction.ts:170`、`src/memory/batch.ts:227-229`）。`validateEach` 失败（旧外置 provider 对 `items` 回 422、超时、provider 短暂断开）时每项都是 `unknown`，过滤后来源为空，`prepareMaterial` 返回空材料，`runMaterial` 直接 `withholdMaterial` 扣轮。方案第 227 行和 `docs/portability.md:17` 写的是「后台整理保留待办并退避重试」，第 101 行的 `withheld` 只针对过滤后确实没有有效来源。要求：材料路径里区分 `unknown` 与 `ineligible`——有任一项 `unknown`（或绑定、Memory 在校验期间变了）就抛错走现有退避，不扣轮、不记材料；只有确实没有可证明来源时才 `withheld`。请求前撤下和压力／溢出路径按拍板点 6 从严，不变。补测试：provider 对 `validate(items)` 返回 422 时，后台不建材料、轮数不变、`retryAt` 已设。 已修：生成材料前发现未知判定或绑定、Memory 已变化就抛错退避，测试「逐项校验返回 422 时，后台材料不落盘并保留轮数退避」通过。
+3. **`companion-compaction-material` 新增 R5 违规**（`arch/storage.json:27`、`docs/architecture.md` 第 4 节新行）。`pnpm run check:arch -- --report` 对 `src/memory/batch.ts:108,126,128` 报 3 条「违规」：Memory 拥有、写在 Core 容器里，但登记的 `disposition` 是「新增」。仓库规则是违规只减不增，Core 容器里的非 Core 拥有者要登记成原位例外（`docs/architecture.md:175`，写法照 `record-life-outlet-delivery`）。要求：`disposition` 改为「原位例外」，架构第 4 节那一行标「**原位例外**」并写清理由，`--report` 里这三处变成「一致」。 已修：存储表和架构第 4 节登记为原位例外，测试「存储登记逐 kind 对上真实 store.put 写入模块，旧情绪只读来源不冒充当前写入」通过，R5 报告的三处读写均为「一致」。
+
+### 建议修（不挡合并）
+
+- **换模型压缩期间的撤回窗口**（`src/core/native/agent.ts:192`）：请求前守卫先跑，基础引擎随后在 `agent/request` 里同步生成换模型摘要；摘要生成期间另一会话完成的撤回，会让新检查点进入本次普通 POST。方案第 93–94 行按「本次请求的检查之前」划界，明确不再查，所以不算偏离；窗口是整次摘要调用的耗时，可以考虑在新检查点进入普通请求前补查一次。
+- **摘要路径校验后复核绑定**（`src/core/companion-compaction.ts:191-192`）：`filterCompactionInput` 等完 `validateEach` 后，绑定若已切换，仍会带原系统头发出摘要请求，模型返回后才拒绝。发送对象就是这个会话原本的模型，没有新的暴露面；在 `generateSummary` 前复核一次即可省掉一次无用调用。
+- 把轮次的取消信号传给 `validateEach`，免得已取消的轮次等满超时后按 `unknown` 撤下检查点（`src/core/companion-sources.ts:263`、`src/memory/client.ts:87`）。
+- 工具省略说明里拼的是会话里记录的工具名（`src/core/companion-sources.ts:178,210`）；未知或异常名称可以统一成固定说明。
+- `memory-batch.lastSummary.reason` 新值 `checkpoint_sources_unproven`（`src/memory/batch.ts:299`）没有写进「概念与扩展检查」的词表一条。
+- 旧检查点回溯每步都重扫全日志（`src/core/companion-sources.ts:55-97`），最终回复判定和 `src/core/upstream/messages.ts` 的 `finalReply` 重复；可在后续复用。
+
+### 核实后剔除
+
+- 「同一会话后一轮复述前一轮事实，撤回前一轮后复述仍进新摘要」：assistant 只继承本轮输入来源是方案第 69 行的规定；拍板点 14 的理由写明拍板点 11 接受的是「她自己的复述」这一缺口，同会话复述属于同一类。不算偏离。
+- 「材料对账依赖当前待整理轮数，降级期间旧版清零后会跳过对账」：需要「替换已刷盘、Core 未结账时崩溃」再叠加降级，影响是轮数计数偏差，不影响撤回边界；留给 C4 往返观察。
