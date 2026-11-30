@@ -73,7 +73,7 @@
 
 16 个源码文件，按目录拆成两个提交（每个不超过 15 个文件）。能用 World 门面的改用门面（`src/world/life.ts`、`photos.ts`、`reflection.ts` 已有的导出），不再扩大对接管目录的直接依赖：
 
-- A2a（第一层）：`src/world/life.ts:1-5`、`src/world/photos.ts:1`、`src/world/reflection.ts:2`、`src/world/usage.ts:1,2,4`（门面本身改指向 `./life/<名>.js`）；`src/core/tables/companion-ports.ts:3`、`src/core/companion-foundation.ts:4`、`src/core/record-paths.ts:3`、`src/core/records.ts:3-4`、`src/core/album-tools.ts:9`；`src/memory/records/journal.ts:2`。
+- A2a（第一层）：`src/world/life.ts:1-5`、`src/world/photos.ts:1`、`src/world/reflection.ts:2`、`src/world/usage.ts:1,2,4`（门面本身改指向 `./life/<名>.js`）；`src/core/tables/companion-ports.ts:3`、`src/core/companion-foundation.ts:4`、`src/core/record-paths.ts:3`、`src/core/records.ts:3-4`、`src/core/album-tools.ts:9`；`src/memory/records/journal.ts:2`、`src/memory/records/companion-writing.ts:4`。
 - A2b（第二层）：`src/living/economy/adoption.ts:4`、`src/living/plan/home-store.ts:2-4`、`src/living/plan/plugin.ts:5,16,17,46`、`src/living/plan/library.ts:1`、`src/living/plan/plan.ts:3`。
 
 **提交 A3 —— 脚本和测试导入改指向副本（只改导入）**
@@ -183,11 +183,5 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
 第二段的验收在修订时补全；手动验收届时核对隔离工作区里的 `self.history/<日期>.md` 文件（Console 没有自述历史页）。
 
 ## 执行结果
-
-- 开工核对在 `codex/review-driver` 的 `da4d38f` 发现范围缺口。A2a 和 A2b 合计列了 15 个源码文件，方案写的是 16 个。
-- 第 16 个是 `src/memory/records/companion-writing.ts:4`。它从 `#dsh-world/life/activity` 导入 `collectPaths`，供写入守卫使用（同文件第 63 行）。它未列入允许修改范围，保留该导入会使第一段的导入扫描无法通过。
-- 按停止条件结束，A0–A3 和 B1 均未执行。此提交只记录执行结果。临时文案：无。
-- `git status --short --branch` 和 `git log -4 --oneline` 确认起始分支、提交和干净状态。`rg -n '#dsh-world/life/|vendor/dsh-world/lib/life/' src scripts tests` 找到遗漏的导入。`git diff --cached --check` 通过。
-- 快测、行为清单、包检查、原生 Life 和相对 `v0.12.0` 的持久格式检查均未运行。接管后仍加载 vendor `life/` 的运行时入口及两份模块间的 `lifeStore` 对象传递待核对。
 
 ## 审查结论
