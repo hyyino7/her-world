@@ -1,7 +1,7 @@
 # 伙伴压缩（第二批：落盘替换、保留最近 K 轮、压缩时撤回）
 
 - 级别：大改（跨 Core、Memory 和 Python provider；新增 Core 记录 kind；改会话日志里能看到的替换事件，触发降级往返）
-- 状态：已确认（执行中发现前提问题后修订，拍板点 9–12 已二次确认）
+- 状态：已确认（执行中发现前提问题后修订，拍板点 9–13 已二次确认）
 
 ## 目标与外部变化
 
@@ -87,7 +87,7 @@
   - 有效：照常。
   - 失效，或者不能证明有效（`validate` 返回 `unknown`、记忆库连不上、Memory 关闭、换了绑定）：撤下（拍板点 3、6）。
     - 检查点的撤下写法照召回撤下：在当前 `turn/step` 追加一条空的 `system/message` 替换这个节点（`src/core/native/recall.ts:32-42`）。空的系统消息不产生线上消息（`DSH:dsh-session/src/surface.ts:136-141`）。
-    - 旁边按历史瘦身的写法补一条 `compaction/prune` 计量，让宿主扣掉旧摘要的 token（`src/core/native/history-maintenance.ts:98-111`）。
+    - **不加** `compaction/prune` 计量：rc.5 的上下文计量拒绝「带相邻计量的系统消息替换」，即使正文为空（`DSH:dsh-token-meter/src/breakdown-projection.ts:79-107`）。没有计量时宿主按零差值折算（`DSH:dsh-token-meter/src/surface-projection.ts:86-89`），所以撤下后这个会话的上下文估算会偏高，偏高的量就是被撤下检查点的长度，直到会话结束；压力压缩可能因此略早触发。已有的召回撤下也是同样的偏差（拍板点 13）。
     - **不能**写成沿用原 `source` 的 `user/message`：rc.5 冷读要求这种替换属于还没结束的压缩事务，重启后会话会读不回来（`DSH:dsh-session-format-v3-to-v4/src/relationships.ts:242-251,321-325`）。
 - **范围**：组合预设是伙伴预设（「当面」「生活」）的会话。是否有 Memory 用 `host.native.memoryFor` 判定，不用 `conversation.ts:292` 的 `manages()`（它不看 Memory 开关）。标准预设不查，保证逐字节不变。
 - **界线**：在本次请求的检查之前成功返回的撤回，本次请求里的检查点一定守住。已经通过检查、在途的请求不追回。适配器内部为过期图片重新 POST（`DSH:dsh-llm-deepseek/src/adapter.ts:142-162`）算同一次请求。loop 的请求重试会重新走 `agent/request`，照样再查。
@@ -170,7 +170,7 @@
 - 第一批的模板凭证 `companion-compaction-template`（`src/core/companion-compaction.ts:113-119`）和 `openTransaction`（`:24-33`）：落下材料时 `summarize()` 在事务里照样登记，后台按凭证给记忆库打 `companion-1`。
 - `memory.connection.validate`（`src/memory/client.ts:82-84`）和 provider 的 `_validate`：查来源是否仍有效，逐项校验只在外面套一层，不另建判断。失败一律返回 `unknown`。
 - 记忆库撤回的连带效果：撤回登记当前和过去的来源（`vendor/mnemosyne/service/src/cognitive_memory/core/service.py:646-665`）。provider 同时检查未完成的撤回、墓碑、根来源和原话的子摘录（`src/memory/provider.py:243-267,374-393`）。
-- 召回撤下写法 `src/core/native/recall.ts:32-42`；token 计量写法 `src/core/native/history-maintenance.ts:98-111`。
+- 召回撤下写法 `src/core/native/recall.ts:32-42`，检查点照它撤下，不另加计量。
 - 后台整理现有的退避、绑定复核、Memory 关闭时不排队、`withheld` 路径（`src/memory/batch.ts:50-64,89-113,147-158`）。
 - `archive()` 的输入映射、`finishTurn` 的结果来源（`src/core/native/memory.ts:196-206`、`src/core/native/conversation.ts:244-255`）。
 
@@ -217,7 +217,7 @@
   - `committedSummary` 看的是原始日志，仍能找到被遮挡的原摘要，所以后台入库前照样重新验来源（`src/memory/batch.ts:15-29,91-111`）。
 - **降级**：
   - **退到 0.10.1 或 0.10.0**：
-    - 能打开伙伴预设。落下材料用的是宿主标准的压缩事件。撤下用的是空 `system/message` 加计量，和已有的召回撤下同形，旧版照常续聊。
+    - 能打开伙伴预设。落下材料用的是宿主标准的压缩事件。撤下用的是空 `system/message`，和已有的召回撤下同形，旧版照常续聊。
     - 两个新 kind 旧版不读，也不删。
     - 旧版的后台整理从下一次压缩起照旧走 `compactNow`。未落下的材料在升回后核对区间：没变就照常落，变了就丢弃。
     - **先降级、再在旧版里撤回**：旧版没有检查点守卫，旧摘要仍会被发出去，直到升回本版后的第一次请求才撤下（拍板点 8）。
@@ -240,7 +240,7 @@
 - **记忆库**：`pet_summary` 条目的 metadata 多一个 `material_id`，幂等键多一种写法。旧条目不动。
 - **词表**：不新增业务 kind 或 action。材料状态的取值是新词表，提交前跑 `pnpm run check:arch -- --report` 核对 R8。
 - **复用的声明**：压缩服务名 `compaction`、`agentPresets.serviceFor`、`agent/pre-step` 和 `agent/request`。这两个事件 Core 已订阅（`arch/layers.json:11`）。
-- **会话日志**：新增的只有检查点撤下这一种替换，形状同已有的召回撤下（空 `system/message`），另加一条 `compaction/prune` 计量（同历史瘦身）。旧版会读到，所以本批要做往返。
+- **会话日志**：新增的只有检查点撤下这一种替换，形状同已有的召回撤下（空 `system/message`，不带计量）。旧版会读到，所以本批要做往返。
 
 ## 拍板记录
 
@@ -253,7 +253,7 @@
    - 理由：架构里「生活」的落盘替换是拿日记替换（`docs/architecture.md:962`），属于阶段 3「日记压缩」。回顾后压缩现在在 `src/living/plan/plugin.ts:338-341`。Life 自主轮次多，换路会改变生活的连贯性，本批的验收又集中在「当面」。
    - 另一选项：「生活」也改成材料加 K 轮保留。
    - 决定：按推荐（主人：「全部按推荐」）。
-3. **替换后才撤回的摘要怎么处理**（挑刺后改）— 推荐：**整段撤下，不留文字**。写法同召回撤下：空 `system/message` 加计量。
+3. **替换后才撤回的摘要怎么处理**（挑刺后改）— 推荐：**整段撤下，不留文字**。写法同召回撤下：空 `system/message`（计量按拍板点 13）。
    - 理由：
      - 不调模型，下一次请求立刻生效。
      - 原推荐是「换成一句中文占位」，要沿用原检查点的 `source` 写 `user/message`。rc.5 冷读会拒绝这种写法，重启后会话读不回来（`DSH:dsh-session-format-v3-to-v4/src/relationships.ts:242-251,321-325`）。
@@ -308,6 +308,11 @@
 12. **替换已写、结束没写时的对账** — 推荐：**summary 加紧跟的精确替换就算已落，不要求结束事件**；先用合成日志实测 rc.5 冷读这种前缀，拒绝就停下。
     - 原因：替换事件一折叠，可见面就已换掉原节点（`DSH:dsh-session/src/surface.ts:538-552`），原方案「退回就绪」退不回原区间。
     - 决定：按推荐（主人）。
+13. **检查点撤下的写法** — 决定：**完全照召回块的撤下办法**（`src/core/native/recall.ts:32-42`），去掉 `compaction/prune` 计量。
+    - 原因：实测「`compaction/prune` 后紧跟空 `system/message` 替换」会让 rc.5 的 `contextBreakdown` 抛错（`DSH:dsh-token-meter/src/breakdown-projection.ts:79-107`）。
+    - 代价：撤下后这个会话的上下文估算偏高，偏高的量是被撤下检查点的长度，压力压缩可能略早触发。
+    - 放弃的选项：换成新来源类型的 `user/message` 中文说明加计量。计量准确，但要声明新来源类型，模型也可能把它当成主人说的话。
+    - 决定：照召回块的办法（主人）。
 
 ## 验收
 
@@ -331,7 +336,7 @@
   - **精确来源，正反对照**：两次摘要压出相同正文但覆盖不同来源；撤回其中一段的一句，只撤下依赖它的那份，另一份仍在。加一个主人后来独立重提的正例，新说的话不受影响。
   - **基础引擎路径**：压力压缩、「生活」的 `compactNow` 各压一次。撤回区间里的一句，检查点撤下；撤回区间外的一句不受影响。
   - **旧检查点**：用 0.10.1 格式（没有来源记录）的检查点，撤回其中一句，升级后第一次请求即撤下。
-  - **持久化的撤下**：撤下 → 刷盘 → 关闭 → 从 JSONL 冷启动重开 → 续聊。会话能读回；旧正文不在实际 POST 里；旁边的工具调用仍有对应结果（复用 `tests/behavior-list/companion-compaction.test.mjs:165-198` 的配对检查）。
+  - **持久化的撤下**：撤下 → 刷盘 → 关闭 → 从 JSONL 冷启动重开 → 续聊。会话能读回；旧正文不在实际 POST 里；旁边的工具调用仍有对应结果（复用 `tests/behavior-list/companion-compaction.test.mjs:165-198` 的配对检查）。撤下后 `contextBreakdown` 能读出来、不抛错，估算偏高的量等于被撤下检查点的长度。
   - **崩溃和对账**：分别在四处中断，重启后按材料 ID 和 `compactionId` 对账，记忆库条目和扣轮各一次：
     - 记忆库写完、未回执；
     - summary 后、replace 前；
