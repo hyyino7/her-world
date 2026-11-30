@@ -132,7 +132,7 @@ export function registerPlanTools(ctx:Context,host:PetCoreHost,life:CompanionLif
     signal.throwIfAborted();
     const preset = agent && host.workspace.currentPreset(agent.session);
     const attention = host.native.attention;
-    const token = preset === companionPresets.life.id ? attention.current(agent!.id) : undefined;
+    const token = preset === companionPresets.life.id ? attention?.current(agent!.id) : undefined;
     const checkFresh = () => {
       if (token && attention.stale(token)) reject('STALE_REVISION', stalePlanMessage);
     };

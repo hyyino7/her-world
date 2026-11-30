@@ -166,6 +166,7 @@ Her World 是跑在 DSH 里的伙伴插件，同一个伙伴的身份、记忆�
 | 伙伴引擎沿用基础引擎的失败与恢复语义 | 1 批，合并前审查返工，未发布（`9ec6ecc`）。伙伴引擎把摘要失败转成普通 `Error`，宿主的图片卸载插件认不出 `LlmError` 和 `offloadImages`，带图会话压缩时不卸载重试而直接失败。改为用 rc.1 已有的构造函数抛 `LlmError` 并保留原始失败字段；回归在 `C3-COMPACTION`。照抄上游时，凡是宿主插件会读的错误类型和字段都要原样保留 |
 | 身体呈现保持过渡刷新及原号播放语义 | 阶段 3 审查返工 1 轮。到期过渡送达、原生菜园保留播放形状、忙时拒绝新投喂、呈现移除后仍可核对原号。回归见 `3-ROOM-GARDEN-01`、`3-DESKTOP-FEED-09`、`3-DESKTOP-FEED-10` |
 | 首步召回只读本轮发言入库前的记忆 | 1 批。新「当面」能在首个模型请求里收到旧会话中已超出 recent 窗口的原话，见 `OLD-MEMORY-03`、`OLD-MEMORY-06` |
+| 顺序号不可用时操作仍能完成 | 1 批，阶段 2 候选发布前。合成宿主缺少 `attention` 时，Room 菜园和生活调度操作因记录生效号抛错。现行规则见[写入保护](architecture.md#individual-attention)，回归见 `tests/behavior/room-garden-json.test.ts`、`tests/behavior/behavior-scheduling.test.ts` |
 
 #### 换家安全点的 G3 复盘
 
