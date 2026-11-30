@@ -5,10 +5,12 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Context } from '@deepseek-ai/cordis';
+import type { Agent } from '@deepseek-ai/dsh-agent';
 import { CoreStore, digest } from '../../src/core/storage.js';
 import { createCore } from '../../src/core/index.js';
 import { installMemoryBatch } from '../../src/memory/batch.js';
 import { NativeMemory } from '../../src/core/native/memory.js';
+import { CompanionPorts } from '../../src/core/tables/companion-ports.js';
 
 test('idle batching retains a committed native summary for retry without a second inference', async t => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'pet-batch-'))), repo = join(root, 'repo'); mkdirSync(repo);
@@ -163,7 +165,7 @@ test('后台按原生事务恢复摘要、逐次核对凭证，只向预设引�
     }},
   };
   const host = {native: {memoryFor: () => memory, nativeScopeFor: () => ({workspaceId: 'repo', path: root}),
-      registerReviewCompaction: () => ({revoke: async () => {}}), companionPorts: new Map()},
+      registerReviewCompaction: () => ({revoke: async () => {}}), companionPorts: new CompanionPorts()},
     workspace: {runtime: {store}, status: () => ({state: 'ready', target: {id: 'repo', path: root}}),
       sessionStatus: () => ({state: 'ready', target: {id: 'repo'}}), companionConfiguration: () => ({memorySummaryTurns: 1})}};
   let observed!: (session: unknown, event: unknown) => void;
@@ -212,6 +214,177 @@ test('后台按原生事务恢复摘要、逐次核对凭证，只向预设引�
     assert.equal(globalLookups, 0);
   } finally {
     await stop();
+    store.close();
+    rmSync(root, {recursive: true, force: true});
+  }
+});
+
+test('当面材料在回执中断后续写，且只按精确原生替换扣轮一次', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'compaction-material-'));
+  t.mock.timers.enable({apis: ['Date', 'setInterval'], now: 1_800_000_000_000});
+  const sessionId = 'face', summary = [{type: 'text', text: '我记得合成素材。'}];
+  const sources = [{id: 'fixture-source', revision: '1'}];
+  const binding = {workspaceId: 'repo', path: root, storageId: 'bank'};
+  type LogEvent = {seq: number; type: string; time: number; data: object;
+    surfaceOp?: 'append' | {op: 'replace'; startSeq: number; endSeq: number}; sourceEventSeqs?: number[]};
+  const log: LogEvent[] = [], nodes: number[] = [];
+  const append = (type: string, data: object, extra: Partial<LogEvent> = {}) => {
+    const seq = log.length;
+    log.push({type, seq, time: Date.now(), data, ...extra});
+    if (extra.surfaceOp === 'append') nodes.push(seq);
+    if (extra.surfaceOp && typeof extra.surfaceOp === 'object') {
+      const start = nodes.indexOf(extra.surfaceOp.startSeq), end = nodes.indexOf(extra.surfaceOp.endSeq);
+      assert.ok(start >= 0 && end >= start);
+      nodes.splice(start, end - start + 1, seq);
+    }
+    return seq;
+  };
+  append('system/message', {role: 'system', content: [{type: 'text', text: '合成身份'}]}, {surfaceOp: 'append'});
+  for (let turn = 1; turn <= 8; turn++) {
+    append('turn/start', {turn});
+    append('user/message', {role: 'user', content: [{type: 'text', text: '合成输入 ' + turn}]}, {surfaceOp: 'append'});
+    append('assistant/message', {role: 'assistant', content: [{type: 'text', text: '合成回答 ' + turn}]}, {surfaceOp: 'append'});
+    append('turn/end', {turn, reason: {kind: 'completed'}});
+  }
+  const oldNodes = [...nodes];
+  const agent = {
+    id: sessionId, status: 'idle', ctx: {},
+    session: {id: sessionId, surface: {nodes}, snapshotEvents: () => log, eventAt: (seq: number) => log[seq],
+      deriveEventMessage: (event: LogEvent) => event.data, requestHeader: () => undefined},
+    runMaintenance: async <T>(job: (signal: AbortSignal) => Promise<T>) => job(new AbortController().signal),
+  } as unknown as Agent;
+  let inferences = 0, flushes = 0, bootId = 0;
+  let releaseReceipt: (() => void) | undefined;
+  const engine = {prepareMaterial: async () => {
+    inferences++;
+    return {summary, sources, provider: 'fixture', model: 'fixture'};
+  }};
+  const providerEntries = new Map<string, {id: string}>();
+  const writes: {material_id: string; session_id: string; content: string; sources: typeof sources; template: string}[] = [];
+  const memory = {
+    prepare: async () => binding, assertBinding() {},
+    connection: {call: async (operation: string, args: typeof writes[number]) => {
+      assert.equal(operation, 'summary');
+      writes.push(args);
+      let entry = providerEntries.get(args.material_id);
+      if (!entry) {
+        entry = {id: 'memory-' + args.material_id};
+        providerEntries.set(args.material_id, entry);
+      }
+      if (writes.length === 1) await new Promise<void>(resolve => {releaseReceipt = resolve;});
+      return entry;
+    }},
+  };
+  let store = new CoreStore(root), ports: CompanionPorts, stop = async () => {};
+  function boot() {
+    ports = new CompanionPorts();
+    const home = {...binding, bootId: 'fixture-' + ++bootId, generation: 0};
+    const host = {native: {memoryFor: () => memory, nativeScopeFor: () => ({...binding, guest: false}),
+        registerReviewCompaction: () => ({revoke: async () => {}}), companionPorts: ports},
+      workspace: {runtime: {store}, status: () => ({state: 'ready', target: {id: binding.workspaceId, path: root}}),
+        homeScope: () => home, companionConfiguration: () => ({memorySummaryTurns: 8, memorySummaryMinimumMinutes: 0})}};
+    const ctx = {
+      agents: {get: () => agent}, sessions: {flush: async () => {flushes++; return true;}},
+      get: () => ({serviceFor: () => engine, composedPreset: () => companionPresets.face.id}),
+      on() {}, effect() {}, logger: () => ({warn() {}}),
+    };
+    stop = installMemoryBatch(ctx as unknown as Context, host as unknown as ReturnType<typeof createCore>);
+  }
+  async function restart() {
+    const stopped = stop();
+    releaseReceipt?.();
+    await stopped;
+    store.close();
+    store = new CoreStore(root);
+    boot();
+  }
+  async function tick() {
+    t.mock.timers.tick(1000);
+    await new Promise<void>(done => setImmediate(done));
+  }
+  const material = () => store.require<{id: string; state: string; compactionId?: string; memoryId?: string}>('companion-compaction-material', sessionId);
+  const batch = () => store.require<{turns: number; lastActivity: number; lastSummary?: {seq: number}}>('memory-batch', sessionId);
+  const ready = () => ports.get('readyCompactionMaterial')!(agent);
+  function started(id: string, compactionId: string) {
+    ports.get('reportCompactionLanding')!(agent, id, compactionId);
+  }
+  function transaction(compactionId: string, seqs: readonly number[], replace: boolean) {
+    const start = append('compaction/start', {compactionId});
+    const span = {start: seqs[0], end: seqs.at(-1)!};
+    const seq = append('compaction/summary', {compactionId, summary, shadowedSeqs: seqs, shadowedRange: span});
+    if (replace) append('user/message', {source: {kind: 'compact-checkpoint', compactionId}}, {
+      surfaceOp: {op: 'replace', startSeq: span.start, endSeq: span.end}, sourceEventSeqs: [start, seq, ...seqs],
+    });
+    return seq;
+  }
+
+  try {
+    store.put('memory-batch', sessionId,
+      {sessionId, workspaceId: 'repo', path: root, turns: 8, lastActivity: Date.now(), lastAttempt: 0});
+    boot();
+    await tick();
+    assert.equal(material().state, 'pending');
+    assert.equal(material().memoryId, undefined);
+    assert.equal(batch().turns, 8);
+    assert.equal(providerEntries.size, 1);
+    assert.deepEqual(nodes, oldNodes, '落盘回执之前会话不变');
+    const id = material().id;
+
+    await restart();
+    await tick();
+    assert.equal(inferences, 1, '重启续写已生成的材料');
+    assert.deepEqual(writes, Array(2).fill({material_id: id, session_id: sessionId, content: summary[0].text, sources, template: 'companion-1'}));
+    assert.equal(providerEntries.size, 1);
+    assert.equal(material().state, 'ready');
+    assert.equal(material().memoryId, providerEntries.get(id)!.id);
+    const span = ready()!.span.seqs;
+    assert.deepEqual(span, oldNodes.slice(1, 9), '选中前四轮并保留系统头和最后四轮');
+
+    started(id, '未写日志');
+    await restart();
+    assert.equal(ready()?.id, id);
+    assert.equal(material().compactionId, undefined);
+    assert.equal(batch().turns, 8);
+
+    started(id, '只写摘要');
+    const partialSeq = transaction('只写摘要', span, false);
+    await restart();
+    assert.equal(ready()?.id, id);
+    assert.equal(store.get('native-summary-memory', digest([sessionId, partialSeq])), undefined);
+    assert.equal(batch().turns, 8);
+    append('compaction/end', {compactionId: '只写摘要', error: 'fixture interrupted'});
+
+    started(id, '回执对应的事务');
+    const otherSeq = transaction('正文相同的另一事务', oldNodes.slice(9, 11), true);
+    append('compaction/end', {compactionId: '正文相同的另一事务'});
+    await restart();
+    assert.equal(ready()?.id, id, '同正文的另一替换不能消费这份材料');
+    assert.equal(store.get('native-summary-memory', digest([sessionId, otherSeq])), undefined);
+    assert.equal(batch().turns, 8);
+
+    started(id, '实际落下');
+    const landedSeq = transaction('实际落下', span, true);
+    store.put('memory-batch', sessionId, {...batch(), sessionId, workspaceId: 'repo', path: root,
+      turns: 9, lastActivity: Date.now() + 1, lastAttempt: 0});
+    await restart();
+    assert.equal(ready(), undefined, '已替换的材料不再申请落下');
+    await tick();
+    assert.equal(material().state, 'landed');
+    assert.equal(batch().turns, 5, '只扣覆盖的四轮，保留新完成的轮次');
+    assert.equal(batch().lastSummary?.seq, landedSeq);
+    assert.equal(store.get('native-summary-memory', digest([sessionId, landedSeq])), providerEntries.get(id)!.id);
+    assert.equal(flushes, 1);
+
+    await restart();
+    await tick();
+    assert.equal(batch().turns, 5);
+    assert.equal(flushes, 1);
+    assert.equal(inferences, 1);
+    assert.equal(writes.length, 2);
+  } finally {
+    const stopped = stop();
+    releaseReceipt?.();
+    await stopped;
     store.close();
     rmSync(root, {recursive: true, force: true});
   }

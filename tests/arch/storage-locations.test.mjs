@@ -103,6 +103,13 @@ test('存储登记逐 kind 对上真实 store.put 写入模块，旧情绪只读
     const writers=[...new Set(rows.filter(r=>r.target===row.selector.kind).map(r=>r.writer))].sort();
     assert.deepEqual(writers,[...row.writers].sort(),row.id);
   }
+  for (const [kind,owner,source] of [
+    ['companion-compaction-sources','core','src/core/companion-sources.ts'],
+    ['companion-compaction-material','memory','src/memory/batch.ts'],
+  ]) {
+    assert.equal(storage.entries.find(row=>row.selector?.kind===kind)?.owner,owner);
+    assert.deepEqual([...new Set(rows.filter(row=>row.target===kind).map(row=>row.file))],[source]);
+  }
 });
 
 test('钱包采用证据和库内标记均由 Living 持有，运行时不再读写 Core 旧键',()=>{
