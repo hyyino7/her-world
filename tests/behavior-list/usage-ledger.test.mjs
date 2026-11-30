@@ -188,3 +188,27 @@ test('home 预算按账本跨线每天送达一次，压缩等下一条助手消
   assert.equal(unreadable.running,true);
   assert.equal(messages().length,2);
 });
+
+test('用量页标注已删除的渠道入口并将旧账本金额计入合计', async t => {
+  const f = await fixture(t,{console:true,now});
+  const home = await f.home(), active = await f.begin(home.id);
+  const options = {...route,sessionId:home.id};
+  await run(f,options);
+  await run(f,options);
+  await f.end(active);
+  const before = await report(f);
+  assert.equal(before.summary.calls,2);
+  assert.ok(before.summary.yuan>0);
+
+  const db = new DatabaseSync(join(f.repo,'.chatpet/data/usage/ledger.sqlite'));
+  try {
+    db.prepare('UPDATE calls SET entry=? WHERE rowid=?').run('qq-owner',1);
+    db.prepare('UPDATE calls SET entry=? WHERE rowid=?').run('wechat-guest',2);
+  } finally { db.close(); }
+
+  const after = await report(f);
+  assert.equal(after.issue,null);
+  assert.deepEqual(after.groups.map(({entry,label})=>[entry,label]),
+    [['qq-owner','已删除的渠道入口'],['wechat-guest','已删除的渠道入口']]);
+  assert.deepEqual(after.summary,before.summary);
+});

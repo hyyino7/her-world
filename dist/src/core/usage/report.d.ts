@@ -16,7 +16,7 @@ export declare function usageReport(host: PetCoreHost, scope: HomeBinding, reque
         entry: "life" | "desktop" | "unknown" | "room" | "review" | "dsh" | "television" | "qq-owner" | "qq-guest" | "qq-nudge" | "wechat-owner" | "wechat-guest" | "chatpet-whisper" | "chatpet-dream" | "maintenance";
         preset: string;
         purpose: string | null;
-        label: "Desktop" | "Room 私聊" | "DSH 原生" | "Room 电视" | "Life 回合" | "回顾" | "QQ 主人" | "QQ 访客" | "QQ 补答" | "微信主人" | "微信访客" | "碎碎念" | "梦话" | "后台整理" | "未归类";
+        label: string;
         calls: number;
         missingUsage: number;
         input: number;

@@ -438,8 +438,7 @@ export class CompanionLife {
         let delivered = false;
         try { delivered = desktop?.present(push.text,push.image) ?? false; }
         catch (error) { this.ctx.logger.warn('Life presentation delivery failed',error); }
-        const results = await lookupLifeOutlet(this.ctx, host, 'channels')?.reach(bound.id, push) ?? [];
-        if (!delivered && !results.some(result => result.status === 'fulfilled')) throw Error('当前没有送达主动消息的渠道');
+        if (!delivered) throw Error('桌宠没有打开或无法显示，主动消息没有送达');
       }}]},
     });
     this.runtime = runtime;

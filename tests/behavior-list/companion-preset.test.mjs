@@ -85,7 +85,7 @@ test('C1 手动新建生活会话仍被拒绝并给出正确提示',async t=>{
   const agentPreset='chatpet-companion-life';
   const manual=await api.create({workspaceId:'world',sessionId:'manual-life',agentPreset});
   await assert.rejects(f.begin(manual.sessionId),{
-    message:'「生活」只有一个，由她的家、Life、QQ 和微信共用，不能手动新开。日常聊天请新开「当面」，或者去 Room、桌宠找我。',
+    message:'「生活」只有一个，由她的家和 Life 共用，不能手动新开。日常聊天请新开「当面」，或者去 Room、桌宠找我。',
   });
 
   const outside=await f.registry.create(f.root);
@@ -354,4 +354,23 @@ test('C1 旧 home 排队的合法尾段在同一绑定换家后只复制到准�
   const file=join(f.repo,'.chatpet/data/core/native-sessions',createHash('sha256').update(sessionId).digest('hex')+'.json');
   assert.ok(existsSync(file),'交接前的尾段丢失');
   assert.deepEqual(JSON.parse(readFileSync(file,'utf8')).events,[legal]);
+});
+
+test('旧渠道输入或补答混入主人输入时拒绝整步', async t => {
+  const f=await fixture(t,{policy:true,life:false,economy:false});
+  const agent=await f.home();
+  const message=(id,source)=>({id,role:'user',source,content:[{type:'text',text:'合成输入'}]});
+  const owner=message('native-owner',{kind:'user'});
+  const queued=[
+    message('former-receipt',{kind:'user',identity:{channel:'qq',speakerId:'qq:200'}}),
+    message('former-nudge',{kind:'dsh-world-reply-nudge',forMessageId:'former-receipt'}),
+  ];
+  for (const legacy of queued) {
+    let entered=false;
+    const decision=await f.middleware('agent/pre-step',[{
+      agent,turn:1,step:1,messages:[owner,legacy],signal:new AbortController().signal,
+    }],async()=>{entered=true;return {kind:'enter',messages:[]};});
+    assert.equal(decision.kind,'reject',legacy.id);
+    assert.equal(entered,false);
+  }
 });

@@ -488,7 +488,7 @@ if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1]))
       if (type==='say' && value.life) frames.push({text:value.text,sticker:value.sticker});
     },()=>available);
     t.after(stop);
-    const undelivered = /当前没有送达主动消息的渠道/;
+    const undelivered = /Fixture没送到：桌宠没有打开或无法显示，主动消息没有送达。/;
     const present = desktop.presentLife.bind(desktop);
     const disappearing = t.mock.method(desktop,'presentLife',(text,sticker)=>{
       available = false;
