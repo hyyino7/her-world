@@ -66,6 +66,15 @@ node scripts/checks/run-behavior-list.mjs
 
 L1 是插件入口的完整流程，L2 是公开面行为，L3 是保留在全量门禁的回归参考。清单入口只跑 L1/L2，要求每条身份恰好执行一次并通过，零匹配、跳过、取消或 todo 都算失败。它使用合成数据和假模型；其中真实 Memory provider 需要本机回环，沙箱拒绝监听应记录为环境失败，不改成通过或跳过。
 
+## Room 导航原型对比
+
+```sh
+pnpm --dir prototypes/room-navigation/recast install --frozen-lockfile --ignore-scripts --store-dir "$PWD/.cache/room-nav-pnpm"
+pnpm run check:room-nav
+```
+
+命令用已安装 DSH 的 Electron，在临时 HOME 和 DSH profile 中初始化宿主，再由 Cordis Context 加载两套原型。输出每个场景的结果、代码行数、安装依赖体积及许可，以及堵门编辑的重建和校验耗时。若 Electron 退出 `SIGABRT` 或创建临时目录报 `EPERM`，在沙箱外重跑同一命令。布局口径和阶段 0 实测见[导航对比结果](../prototypes/room-navigation/README.md)。
+
 <a id="migration-inventory"></a>
 
 ## 合成副本与盘点
