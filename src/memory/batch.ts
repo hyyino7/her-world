@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
+import type { SessionSeq } from '@deepseek-ai/dsh-session';
 import { digest } from '../core/storage.js';
 import { COMPANION_TEMPLATE, companionSummaryText, freezeCompactionPrefix, readCompanionTemplate,
   type CompanionCompactionEngine, type ReadyCompaction } from '../core/companion-compaction.js';
@@ -30,13 +31,39 @@ interface Material extends ReadyCompaction {
 }
 
 function turnBoundary(events: Events) {
-  const starts = new Map<number, number>();
+  let start: Extract<Events[number], {type: 'turn/start'}> | undefined;
+  let firstNode: number | undefined, lastNode: number | undefined;
   return events.flatMap(event => {
-    if (event.type === 'turn/start') starts.set(event.data.turn, event.seq);
-    if (event.type !== 'turn/end' || event.data.reason.kind !== 'completed') return [];
-    const start = starts.get(event.data.turn);
-    return start === undefined ? [] : [{start, end: event.seq}];
+    if (event.type === 'turn/start') {
+      start = event;
+      firstNode = lastNode = undefined;
+    }
+    if (event.surfaceOp === 'append' && event.type !== 'system/message') {
+      firstNode ??= event.seq;
+      lastNode = event.seq;
+    }
+    if (event.type !== 'turn/end' || event.data.reason.kind !== 'completed' || start?.data.turn !== event.data.turn) return [];
+    return [{start: start.seq, end: event.seq, time: event.time, firstNode, lastNode}];
   });
+}
+
+function originalPosition(session: Agent['session'], seq: SessionSeq, edge: 'startSeq' | 'endSeq') {
+  let event = session.eventAt(seq);
+  while (event && typeof event.surfaceOp === 'object') {
+    seq = event.surfaceOp[edge];
+    event = session.eventAt(seq);
+  }
+  return seq;
+}
+
+function recoveredTurns(session: Agent['session'], events: Events, checkpoint: SummaryEvent, row: Pending) {
+  // The inclusive range uses surface positions, which can contain replacements
+  // with newer seqs. Compare their original positions with each turn's nodes.
+  const {start, end} = checkpoint.data.shadowedRange;
+  const from = originalPosition(session, start, 'startSeq');
+  const through = originalPosition(session, end, 'endSeq');
+  return turnBoundary(events).filter(({time}) => time <= row.lastActivity).slice(-row.turns)
+    .filter(({firstNode, lastNode}) => firstNode !== undefined && lastNode !== undefined && from <= firstNode && lastNode <= through).length;
 }
 
 function freeze(agent: Agent, pendingTurns: number) {
@@ -49,9 +76,7 @@ function freeze(agent: Agent, pendingTurns: number) {
   const through = nodes.findIndex((seq, index) => {
     if (index < position) return false;
     // A replacement can be newer than the tail but still occupy an old slot.
-    let event = session.eventAt(seq);
-    while (event && typeof event.surfaceOp === 'object') event = session.eventAt(event.surfaceOp.endSeq);
-    return (event?.seq ?? seq) >= keepFrom;
+    return originalPosition(session, seq, 'endSeq') >= keepFrom;
   });
   if (through <= position) return;
   const seqs = nodes.slice(position, through);
@@ -214,9 +239,10 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
         return freeze(agent, row.turns);
       });
       if (!frozen || !current()) return false;
-      await memory.prepare(agent.id, binding);
+      const memoryBinding = await memory.prepare(agent.id, binding);
       if (!current()) return false;
       const prepared = await engine.prepareMaterial(agent, frozen, signal);
+      memory.assertBinding(memoryBinding);
       if (!current()) return false;
       const {workspaceId, path, storageId} = binding;
       material = {...prepared, sessionId: agent.id, id: randomUUID(), state: 'pending', span: frozen.span, turns: frozen.turns,
@@ -256,7 +282,7 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
     store.put('memory-batch', session.id, { sessionId: session.id, workspaceId: scope.workspaceId, path: scope.path,
       turns: (old?.turns ?? 0) + 1, lastActivity: event.time, lastAttempt: old?.lastAttempt ?? 0, retryAt:old?.retryAt ?? 0, failures:old?.failures ?? 0, ...(old?.summary ? {summary:old.summary} : {}),...(old?.lastSummary?{lastSummary:old.lastSummary}:{}) });
   }, { global: true });
-  async function run(row: Pending, agent: Agent, compaction: Engine | undefined, recovered: ReturnType<typeof committedSummary>, signal: AbortSignal) {
+  async function run(row: Pending, agent: Agent, compaction: Engine | undefined, recovered: ReturnType<typeof committedSummary>, events: Events, signal: AbortSignal) {
     const memory = host.native.memoryFor(row.sessionId);
     if (!memory) throw Error('Memory service is unavailable');
     const binding=await memory.prepare(row.sessionId);
@@ -269,7 +295,7 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
     let pending: Summary | undefined;
     if (recovered) {
       pending = row.summary ?? {seq: recovered.seq, content: companionSummaryText(recovered.data.summary),
-        sources: legacySources(), turns: row.turns};
+        sources: legacySources(), turns: companion ? recoveredTurns(agent.session, events, recovered, row) : row.turns};
     }
     if (!pending && compaction) {
       const result = await compaction.compactNow(agent, signal);
@@ -366,7 +392,7 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
       if (useMaterial && !settle && material?.state !== 'pending' && row.turns <= retainedTurns) continue;
       const abort = new AbortController();
       store.put('memory-batch', row.sessionId, { ...row, lastAttempt: now });
-      const job = useMaterial ? runMaterial(row, agent, compaction, abort.signal) : run(row, agent, compaction, recovered, abort.signal);
+      const job = useMaterial ? runMaterial(row, agent, compaction, abort.signal) : run(row, agent, compaction, recovered, events, abort.signal);
       const done = job.then(consumed => {
         if (consumed && !abort.signal.aborted && review) reviews.delete(row.sessionId);
       }).catch(error => {

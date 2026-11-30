@@ -6,15 +6,38 @@ import { companionPresets } from '../core/companion-presets.js';
 import { sameHomeBinding } from '../core/home-binding.js';
 const retainedTurns = 4;
 function turnBoundary(events) {
-    const starts = new Map();
+    let start;
+    let firstNode, lastNode;
     return events.flatMap(event => {
-        if (event.type === 'turn/start')
-            starts.set(event.data.turn, event.seq);
-        if (event.type !== 'turn/end' || event.data.reason.kind !== 'completed')
+        if (event.type === 'turn/start') {
+            start = event;
+            firstNode = lastNode = undefined;
+        }
+        if (event.surfaceOp === 'append' && event.type !== 'system/message') {
+            firstNode ??= event.seq;
+            lastNode = event.seq;
+        }
+        if (event.type !== 'turn/end' || event.data.reason.kind !== 'completed' || start?.data.turn !== event.data.turn)
             return [];
-        const start = starts.get(event.data.turn);
-        return start === undefined ? [] : [{ start, end: event.seq }];
+        return [{ start: start.seq, end: event.seq, time: event.time, firstNode, lastNode }];
     });
+}
+function originalPosition(session, seq, edge) {
+    let event = session.eventAt(seq);
+    while (event && typeof event.surfaceOp === 'object') {
+        seq = event.surfaceOp[edge];
+        event = session.eventAt(seq);
+    }
+    return seq;
+}
+function recoveredTurns(session, events, checkpoint, row) {
+    // The inclusive range uses surface positions, which can contain replacements
+    // with newer seqs. Compare their original positions with each turn's nodes.
+    const { start, end } = checkpoint.data.shadowedRange;
+    const from = originalPosition(session, start, 'startSeq');
+    const through = originalPosition(session, end, 'endSeq');
+    return turnBoundary(events).filter(({ time }) => time <= row.lastActivity).slice(-row.turns)
+        .filter(({ firstNode, lastNode }) => firstNode !== undefined && lastNode !== undefined && from <= firstNode && lastNode <= through).length;
 }
 function freeze(agent, pendingTurns) {
     const { session } = agent;
@@ -28,10 +51,7 @@ function freeze(agent, pendingTurns) {
         if (index < position)
             return false;
         // A replacement can be newer than the tail but still occupy an old slot.
-        let event = session.eventAt(seq);
-        while (event && typeof event.surfaceOp === 'object')
-            event = session.eventAt(event.surfaceOp.endSeq);
-        return (event?.seq ?? seq) >= keepFrom;
+        return originalPosition(session, seq, 'endSeq') >= keepFrom;
     });
     if (through <= position)
         return;
@@ -212,10 +232,11 @@ export function installMemoryBatch(ctx, host) {
             });
             if (!frozen || !current())
                 return false;
-            await memory.prepare(agent.id, binding);
+            const memoryBinding = await memory.prepare(agent.id, binding);
             if (!current())
                 return false;
             const prepared = await engine.prepareMaterial(agent, frozen, signal);
+            memory.assertBinding(memoryBinding);
             if (!current())
                 return false;
             const { workspaceId, path, storageId } = binding;
@@ -264,7 +285,7 @@ export function installMemoryBatch(ctx, host) {
         store.put('memory-batch', session.id, { sessionId: session.id, workspaceId: scope.workspaceId, path: scope.path,
             turns: (old?.turns ?? 0) + 1, lastActivity: event.time, lastAttempt: old?.lastAttempt ?? 0, retryAt: old?.retryAt ?? 0, failures: old?.failures ?? 0, ...(old?.summary ? { summary: old.summary } : {}), ...(old?.lastSummary ? { lastSummary: old.lastSummary } : {}) });
     }, { global: true });
-    async function run(row, agent, compaction, recovered, signal) {
+    async function run(row, agent, compaction, recovered, events, signal) {
         const memory = host.native.memoryFor(row.sessionId);
         if (!memory)
             throw Error('Memory service is unavailable');
@@ -279,7 +300,7 @@ export function installMemoryBatch(ctx, host) {
         let pending;
         if (recovered) {
             pending = row.summary ?? { seq: recovered.seq, content: companionSummaryText(recovered.data.summary),
-                sources: legacySources(), turns: row.turns };
+                sources: legacySources(), turns: companion ? recoveredTurns(agent.session, events, recovered, row) : row.turns };
         }
         if (!pending && compaction) {
             const result = await compaction.compactNow(agent, signal);
@@ -401,7 +422,7 @@ export function installMemoryBatch(ctx, host) {
                 continue;
             const abort = new AbortController();
             store.put('memory-batch', row.sessionId, { ...row, lastAttempt: now });
-            const job = useMaterial ? runMaterial(row, agent, compaction, abort.signal) : run(row, agent, compaction, recovered, abort.signal);
+            const job = useMaterial ? runMaterial(row, agent, compaction, abort.signal) : run(row, agent, compaction, recovered, events, abort.signal);
             const done = job.then(consumed => {
                 if (consumed && !abort.signal.aborted && review)
                     reviews.delete(row.sessionId);

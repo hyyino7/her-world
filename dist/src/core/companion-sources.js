@@ -196,6 +196,8 @@ export async function filterCompactionInput(host, session, messages, seqs, froze
     const items = proof.flatMap((sources, index) => sources ? [{ key: String(index), sources, memories: [] }] : []);
     const decisions = memory && binding && items.length ? await memory.connection.validateEach(items, binding.storageId) : {};
     const current = !!binding && sameHomeBinding(host.workspace.homeScope(), binding) && host.native.memoryFor(session.id) === memory;
+    if (frozen && (!memory || !current || items.some(({ key }) => (decisions[key] ?? 'unknown') === 'unknown')))
+        throw Error('Memory material source status unavailable');
     const used = [];
     const toolNames = new Map();
     const filtered = messages.flatMap((message, index) => {
