@@ -1,0 +1,187 @@
+# 回顾驱动（独立个体阶段 3 第二单位）
+
+- 级别：大改（第一次接管 vendor 模块；改架构检查工具、构建和打包检查；之后改回顾的发起、快照和完成判定）
+- 状态：第一段和 B1 已确认；第二段 B2 以后执行前另行修订拍板
+
+依据：[产品阶段 3「回顾驱动」](../product.md#阶段-3记忆合一)、[架构 10.7 边界](../architecture.md#individual-boundary)、[10.8 拥有者](../architecture.md#individual-ownership)、[10.9 C6](../architecture.md#individual-checks)、[10.12 上游代码的边界](../architecture.md#1012-上游代码的边界)、[要改就先接管](../decisions.md#vendor-takeover)。
+
+前置：[记录库搬家](records-move.md)（`codex/records-move`，两层审查通过，0.12.0 已发布，待合并）。
+
+## 目标与外部变化
+
+这个单位做完后：
+
+1. **回顾写到一半重启，不会重做也不会漏做。** 现在回顾进行到哪一步只记在上游的 `life.json`，回顾后的压缩请求只在内存里（`src/memory/batch.ts:127`），重启就丢。改完后每个回顾日有一份持久的「回顾凭证」，重启后按凭证续做，同一天只完成一次。
+2. **自述快照不再被覆盖。** 现在每次投递回顾（包括重试）都把 `self.md` 复制到 `self.history/<日期>.md`，覆盖同一天已有的快照（`vendor/dsh-world/lib/self.js:27-36`，调用在 `vendor/dsh-world/lib/life/runtime.js:701`）。改完后同一天只留第一次的快照。
+3. **闹钟工具在真正写入前复核顺序号。** `plan_next`、`cancel_alarm` 排队期间主人刚好生效了别的操作，这次写入会被拒绝，回复沿用现有的 `stalePlanMessage`（`src/living/plan/plugin.ts:112`）。
+
+设置页的「每日回顾」时间、回顾页、报错文字都不变；没设时间就不发起新的自主回顾（`src/living/plan/library.ts:11-13`）。
+
+## 分段
+
+| 段 | 内容 | 现在的状态 |
+| --- | --- | --- |
+| 第一段 | A0–A3：复制接管 `vendor/dsh-world/lib/life/` 到 `src/world/life/`，只搬家 | 本方案定稿，拍板后执行 |
+| B1 | 闹钟工具在提交点复核顺序号 | 本方案定稿，接在第一段后执行 |
+| 第二段 | B2 以后：回顾凭证、运行时改向回顾驱动要任务、快照只写一次、压缩可续做、C6 和 C4 | 只定方向和主人拍板的取舍；技术设计在第一段验收后，由 Codex 摸清运行时状态流转、Claude 修订本方案，再交主人确认 |
+
+第二段拆出来的原因：挑刺发现运行时里回顾相关的写回和恢复路径比初稿列的多（`neverRan`、`putBack`、主人补写结算、打断标记、`recoveringAtStartup`、`lifeTransactionsBusy` 等），凭证的键、迁移的崩溃点、压缩完成的证据都要先在接管后的代码上逐条定清，现在写死会出错。
+
+## 范围变化
+
+与[产品原文](../product.md#阶段-3记忆合一)相比：
+
+1. **接管放第一层 `src/world/life/`**（拍板点 1）。原文写「接管进 `src/`」。Core（`src/core/records.ts:3-4`、`record-paths.ts:3`、`companion-foundation.ts:4`）、World 门面（`src/world/life.ts:1-5` 等）和 Memory（记录库搬家后的 `src/memory/records/journal.ts:2`）都在用它；放第二层会新增 18 条 R1 方向违规（内存模拟）。
+2. **复制接管，vendor 原样保留**（拍板点 1）。vendor 里另有 7 个 JS、7 个 `.d.ts` 导入 `life/`，例如 `vendor/dsh-world/lib/worldSwitch.js:3-5`、`persona.js:2-3`、`console/snapshot.js:3`，其中前三个会经 `src/world/service.ts:1-12` 在运行时加载，不能原地改。
+3. **接管提交可以用工具把上游已有的违规收进基线**（拍板点 2）。现行规则只允许删基线条目和纯搬家改键。
+4. **闹钟工具的修法**（拍板点 3）：原文说「接管后顺带改」。当面路径的漏洞在 Her World 传进去的检查只核身份（`plugin.ts:114-127`），可以直接修；生活 home 那条注册路径在运行时内部（`runtime.js:998-1010`），要等接管后才能接进去。
+5. **怎么停上游发起回顾**（拍板点 4）：不用原文「回顾时间设成无效值」的绕法，接管后直接改运行时向回顾驱动要任务。
+6. **自述快照改为每天只写一次，不是不写**（拍板点 5）。原文完成标准写「`keepSelfCopy` 没有再写文件」。回顾提示词会引用这份快照（`locale/life/review-alarm.md:6`、`runtime.js:711-714` 传给 `reviewText`），停写会让她回顾时看不到当天开始前的自述。
+7. **降级期间的回顾口径**（拍板点 6）：退回 0.12.0 期间，旧版按设置时间继续以后的回顾，但只在新版凭证里记着、还没投递过的日期，旧版找不回。
+8. **换回原伙伴后**（拍板点 7）：旧的投递作废，凭证上没写完的日期重新投递一次。
+
+四问：没有替换或延期别的目标；闭环按本方案「验收」走，第二段的验收在修订时补全；原完成标准（重启后按原日期只完成一次、历史日记不被覆盖）照算，「`keepSelfCopy` 不再写文件」按第 6 条改为「上游不再写，回顾驱动每天只写一次」；对应[独立个体核心场景](../product.md#核心场景-1) 9（每晚回顾）、16（换绑后旧回顾不替新伙伴写日记）。
+
+## 改动范围
+
+### 第一段：接管生活运行时（只搬家）
+
+接管对象：`vendor/dsh-world/lib/life/` 整个目录，29 个文件、2813 行，其中 15 个 JS（`runtime.js` 1192 行），以及手写声明 `.d.ts`。复制的是**本仓库当前的字节**（vendor 里已有登记过的本地改动，见 `vendor/dsh-world/origin.json:162-227` 的 `adaptations`）。
+
+**提交 A0 —— 架构检查支持接管（改工具）**
+
+- 现状：复制到 `src/world/life/` 后，R1–R4 新增 0，R8 新增 22 条（11 组双向重复定义，涉及 `runtime.js`、`runtime.d.ts`、`alarm.d.ts`、`photos.js`、`types.d.ts` 与 Her World 现有的计划、照片、行为、互动词表）。`--write-baseline` 拒绝任何新增（`scripts/arch/lib/ratchet.mjs:35`），`--move` 只能给已有条目改键（`scripts/arch/lib/move.mjs:63-87`）。
+- 新增 `pnpm run check:arch -- --write-baseline --adopt <对照>`。对照是 JSON 对象，一项「vendor 目录 → src 目录」，路径约束沿用 `move.mjs:6-20`。工具做三件事：
+  1. 核对 src 目录和 vendor 目录的文件一一对应，内容逐字节相同，只允许三类差异：跨目录的相对导入改成 `#dsh-world/<名>`、`messages.js` 的模板定位那一行、无其他。多文件、少文件、其他改动都拒绝。
+  2. 只放行「把 vendor 目录的文件放到 src 目录」这一变化引起的 R8 新增；R1–R4 的任何新增、和接管目录无关的任何新增照旧拒绝。
+  3. 和棘轮一样整组比较后才写盘（`ratchet.mjs:22-39`）。
+- 新增 `tests/arch/baseline-adopt.test.mjs`：放行接管产生的 R8；拒绝 R1–R4 新增；拒绝无关新增；拒绝内容改过、多出或缺少的接管文件。
+- `docs/decisions.md` 新增决定「接管 vendor 模块时用 `--adopt` 把它已有的违规收进基线」；`AGENTS.md` 禁改条目的基线一行加上 `--adopt`（用在接管提交）。
+
+**提交 A1 —— 复制进 `src/world/life/`（只搬家）**
+
+- 新增 `src/world/life/`：29 个文件原样复制，只改：
+  - 跨目录相对导入改为 `#dsh-world/<同名，不带后缀>`：`runtime.js:6-12` 的 `hostContract`、`faults`、`self`、`timeContext`、`sourceArchive`、`worldPrompt`、`worldScope`，`alarm.js:1`、`messages.js:3-4`、`home.js:2-3`、`journal.js:1`、`toolRegistry.js:1-2`、`tools.js:3`、`lifeStore.js:4`，以及 `.d.ts` 里的 `../types.ts`、`../faults.ts` 等（`runtime.d.ts:3-5`、`notify.d.ts:2`）。
+  - `messages.js:6` 的默认模板：`new URL('../templates/alarm.md', import.meta.resolve('#dsh-world/faults'))`。原来的相对路径搬走后会指错，`src/` 和 `dist/src/` 的层级也不同；新写法在两处都已验证能找到 `vendor/dsh-world/templates/alarm.md`。
+- 新增 `src/world/life/origin.json`：上游仓库、提交号、版本、许可，每个文件对应的 vendor 路径、vendor 当前 sha256 和改过的行。`THIRD_PARTY_NOTICES.md:91-101` 的 dsh-world 一条补「`lib/life/` 已接管到 `src/world/life/`，来源记录见包内 `dist/src/world/life/origin.json`」。
+- **构建**：不开 `allowJs`（开了会从 JS 重新生成 `.d.ts`，丢掉手写的 `LifeDeps` 等类型，还会把 `sourceArchive.js` 和 Room 的 vendor JS 输出到 `dist/vendor`）。改为新增 `scripts/build/copy-taken-over.mjs`：把 `src/world/life/` 下的 `.js`、`.d.ts` 和 `origin.json` 原样复制到 `dist/src/world/life/`；`package.json` 的 `scripts.build`（`package.json:88`）在 `tsc` 之后调用它。TS 代码导入时继续用手写声明，`tsconfig.json`、`tsconfig.build.json` 不改。
+- **打包检查** `scripts/checks/check-runtime-package.mjs:72-76`：现在要求每个构建产物（含 `.d.ts`）都有同名 `.ts` 源文件；改为接管目录下按同名同后缀的源文件判定。另加一条：包里能加载 `dist/src/world/life/messages.js` 并读到默认模板（现有静态检查只认 `import.meta.url` 写法，`:80-97,147-172`）。
+- 基线：`pnpm run check:arch -- --write-baseline --adopt <对照>`，收进 22 条 R8。
+- 这一步还没有任何地方导入新副本。
+
+**提交 A2a、A2b —— 源码导入改指向副本（只改导入）**
+
+16 个源码文件，按目录拆成两个提交（每个不超过 15 个文件）。能用 World 门面的改用门面（`src/world/life.ts`、`photos.ts`、`reflection.ts` 已有的导出），不再扩大对接管目录的直接依赖：
+
+- A2a（第一层）：`src/world/life.ts:1-5`、`src/world/photos.ts:1`、`src/world/reflection.ts:2`、`src/world/usage.ts:1,2,4`（门面本身改指向 `./life/<名>.js`）；`src/core/tables/companion-ports.ts:3`、`src/core/companion-foundation.ts:4`、`src/core/record-paths.ts:3`、`src/core/records.ts:3-4`、`src/core/album-tools.ts:9`；`src/memory/records/journal.ts:2`。
+- A2b（第二层）：`src/living/economy/adoption.ts:4`、`src/living/plan/home-store.ts:2-4`、`src/living/plan/plugin.ts:5,16,17,46`、`src/living/plan/library.ts:1`、`src/living/plan/plan.ts:3`。
+
+**提交 A3 —— 脚本和测试导入改指向副本（只改导入）**
+
+- 3 个脚本：`scripts/checks/lib/c4-scenario-life.mjs:11`、`scripts/lib/check-life-review.mjs:7`、`scripts/fixtures/synthetic-companion.mjs:18`。
+- 9 个测试：`tests/behavior-list/entries-lifecycle.test.mjs:16`、`tests/behavior-list/companion-preset.test.mjs:158,185,317`、`tests/room-migration/harness.mjs:3`、`tests/core/usage-coverage.test.ts:5-6`、`tests/living/living-lifecycle.test.mjs:14`、`tests/life/life-fact-runtime.test.mjs:6-7`、`tests/life/life-source-adapter.test.mjs:9`、`tests/life/life-review-runtime.test.mjs:1,7-10`、`tests/regressions/audit-r2-life-files.test.mjs:6`。
+- 和构建后插件交互的 `.mjs` 测试、脚本一律从 `dist/src/world/life/` 导入：`lifeStore.js` 用模块级 `WeakMap` 记录读到的字段（`vendor/dsh-world/lib/life/lifeStore.js:12-22,153-190`），一份模块读出的对象交给另一份写回，删字段可能不生效。
+- C4 的 `c4-scenario-life.mjs` 按安装包实际有的路径选（旧包 `vendor/dsh-world/lib/life/`，新包 `dist/src/world/life/`），写法与记录库搬家的 `c4-data.mjs` 一致。
+
+**第一段完成标准**：行为清单全绿，`tests/behavior-list/*.test.mjs` 只有导入行变化；`grep -rnE "#dsh-world/life/|vendor/dsh-world/lib/life/" src scripts tests` 只剩 C4 旧包分支和说明注释；运行时只有 vendor 的 `worldSwitch`、`persona`、`console/snapshot` 仍加载 vendor 的 `life/`，它们和 Her World 的 Life 之间不互传 `lifeStore` 读出的对象（执行时核对并写进执行结果）。
+
+### B1 —— 闹钟工具在提交点复核顺序号（改逻辑）
+
+- 两条注册路径都要接：
+  - 当面路径 `src/living/plan/plugin.ts:114-127`：入口取到的注意力凭证带进排队的 `validate`，提交点再调 `attention.stale(token)`。
+  - 生活 home 路径在接管后的 `src/world/life/runtime.js:998-1010`：运行时的 `deps` 新增可选的 `validatePlanChange(agent)`，在队列内的 `validate` 里调用（`runtime.js:363,385` 是队列内执行点）；Her World 在 `plugin.ts` 创建运行时的地方（`:308-366`）传入，同样捕获入口凭证、提交点复核。
+- 写法复用 `src/living/plan/plan-tools.ts:131-145` 的 `checkFresh`；保留现有的取消信号和归档检查。
+- 行为清单新增两条（编号取 `tests/behavior-list/index.json` 现有 SEQ 之后的空号，`SEQ-8` 已占用）：当面、生活 home 各一条，`plan_next` 排在主人队列里时主人生效一次操作 → 不写入、回复过期提示。复用 `tests/behavior-list/attention-sequence.test.mjs:53,65-67` 的夹具。
+- `docs/architecture.md` 10.8「入口放行后……仍可能执行」一句改为现状。
+
+### 第二段：回顾驱动（方向，执行前修订）
+
+已定的方向（主人在拍板点 4–7 确认）：
+
+- 新增 Living 拥有的 Core 记录 kind `life-review`（物理容器 Core records，`containerOwner: core`，按 R5 登记原位例外，参照 `arch/storage.json:21,28`）。键必须区分存储身份和日期（参照 `companion-life-home` 以 `storageId` 隔离、每次访问复核 `HomeBinding` 的做法，`src/core/workspace.ts:144-173,339-347`），不能只用日期。
+- 运行时保留投递机制（问候、闹钟、回顾的先后，home 会话，主人打断，`wakes.jsonl`），发起、快照、完成判定交给第二层的回顾驱动（新增 `src/living/plan/review-driver.ts`），经 `deps` 注入，第一层不反向依赖 Life。
+- 快照：`self.history/<日期>.md` 不存在时才写，写入要原子（临时文件加改名，不留半份），已存在时返回原路径，让回顾提示词照旧引用；路径检查复用 `companionWritingFile`。
+- 压缩：以宿主落下的压缩事务为完成证据（复用 `src/memory/batch.ts` 的 `committedSummary`、`settleMaterial` 核对方式），不以批任务返回 `true` 为准（`batch.ts:313,351-356` 没有摘要也可能返回 `true`）；Memory 关闭或没有可压缩内容时记「跳过」。
+- 降级：旧版按设置时间继续以后的回顾；再升级时以日记文件是否存在为准归并凭证、旧字段和原生日志，已写好的标为完成，不重复补写。
+
+第二段修订时必须逐条定清（来自挑刺，见本方案的审查记录）：
+
+1. 运行时里所有读写 `review`、`pendingReviews`、`reviewWake`、`delivering.job.review` 的位置，含 `neverRan`、`putBack`、`confirmed`、主人补写结算、打断标记、启动故障恢复（`runtime.js:207-243,285-328,556-594,607-714,1047-1094,1117-1143`），以及 Her World 侧的 `recoveringAtStartup`（`plugin.ts:309-319`）、`lifeTransactionsBusy`（`:563-576`）、当面文件守卫（`:97-105`）、home 交接（`src/core/companion-foundation.ts:99-107`）。
+2. 旧数据接管、切换唯一写者、清旧字段放在同一个可续做的启动步骤里，SQLite 和 `life.json` 两个落盘点之间每个退出点怎么续做。
+3. 凭证状态和日记结果分开定义：日记结果只有 `written | existing | missing`（`review-completion.ts:9-34`），异常由运行时转为 `unknown`（`runtime.js:619-622`）。
+4. 重试口径：技术补救 60 秒、取消、主人打断、无法判定各自的处理（`runtime.js:637-686`）。
+5. C4：迁移场景改为旧包造数据、新包验证接管，覆盖「降级期间写好了日记」「降级期间只留下待办」两条；`0.13.0-rc.1` 进入相邻版本验收口径。
+6. 要同步改的测试和脚本：`scripts/lib/check-life-review.mjs:90-113`（现在手动调用 `keepSelfCopy` 并直接造旧积压）、`tests/behavior-list/companion-preset.test.mjs:208-241,325`、`entries-lifecycle.test.mjs:893-900`、`families.test.mjs:63-89`。行为断言和对应逻辑切换放在同一提交，防止删字段后可选链断言空通过。
+7. 提交拆分和每个提交的快测。
+
+### 允许修改（第一段和 B1）
+
+- A0：`scripts/arch/check.mjs`、`scripts/arch/lib/*.mjs`、`tests/arch/baseline-adopt.test.mjs`（新增）、`docs/decisions.md`、`AGENTS.md`（只改基线一行）
+- A1：`src/world/life/**`（新增）、`scripts/build/copy-taken-over.mjs`（新增）、`package.json`（只改 `scripts.build`）、`scripts/checks/check-runtime-package.mjs`、`THIRD_PARTY_NOTICES.md`、`arch/baseline/**`（只经 `--adopt`）
+- A2a、A2b、A3：上文列出的 16 个源码、3 个脚本、9 个测试文件里的导入行
+- B1：`src/living/plan/plugin.ts`、`src/world/life/runtime.js`、`src/world/life/runtime.d.ts`、`tests/behavior-list/attention-sequence.test.mjs`、`tests/behavior-list/index.json`、`docs/architecture.md`
+- 各提交：`dist/src/**`
+
+### 必须复用
+
+- `scripts/arch/lib/move.mjs` 的路径约束、`ratchet.mjs` 的整组比较。
+- World 门面 `src/world/life.ts`、`photos.ts`、`reflection.ts`、`usage.ts` 的现有导出。
+- `plan-tools.ts` 的 `checkFresh`、`host.native.attention`。
+
+### 不做
+
+- 不改 vendor 里的任何文件，包括 `vendor/dsh-world/lib/life/` 和 `vendor/dsh-world/origin.json`。
+- 不改 `package.json` 的 `exports`、`files`、`imports`（高风险）；`dist/src` 已在 `files` 里（`package.json:37`）。
+- 不消除接管带进来的 22 条 R8 重复（只减不增，以后改到相关代码时顺手收）。
+- 第一段和 B1 不动回顾逻辑、`life.json` 格式和任何持久数据。
+
+### 提交阈值
+
+A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 行的上限。本方案预先声明 A1 例外：复制进来的上游原件按「抄录」同类处理，逐字节一致由 `--adopt` 核对；A1 里非复制的改动（构建脚本、包检查、`origin.json`、署名、基线）单独计数，仍不超过 15 个文件、600 行。其余提交不超过上限，超过就停下回报。
+
+## 特殊情况
+
+- **两份 `life/` 同时加载**：vendor 的 `worldSwitch`、`persona`、`console/snapshot` 经 World 服务加载 vendor 原件；Her World 的 Life、Core、Memory 用接管副本。`photos` 的数据库句柄、`alarmTimer` 的定时器都在各自的工厂实例里，不互相影响；`lifeStore` 的模块级 `WeakMap` 要求同一个对象由同一份模块读写，执行时核对没有跨份传递。
+- **打包**：`dist/src/world/life/` 由复制脚本产出；包检查同时核对 JS、手写声明和 `origin.json` 都在包里、能加载、能读到默认模板。
+- **降级往返**：第一段和 B1 不改任何持久数据，按往返条件不实做 C4，附代码证据（`git diff v0.12.0..HEAD` 不涉及存储格式；行为清单全绿）。第二段改了 `life.json`，C4 两条往返都实做。
+- **存储版本表**：不升。
+
+## 概念与扩展检查
+
+- 新工具能力：架构检查的 `--adopt`，只用在接管提交，写进决定和 `AGENTS.md`。
+- 新目录：`src/world/life/`，归第一层 `world` 模块；Core、Memory、Living 都允许依赖 `world`（`arch/layers.json:4-60`）。
+- B1 给运行时 `deps` 加一个可选钩子 `validatePlanChange`，不改层间接口。
+- 第二段的新概念「回顾凭证」在修订时登记。
+- 不新增词表、服务、事件、设置。
+
+## 拍板记录
+
+1. 接管怎么做、放哪里？ — 推荐：**原样复制到第一层 `src/world/life/`，vendor 不动**。放第二层会新增 18 条依赖方向违规；从 vendor 移走会让 vendor 里另外 7 个导入它的文件坏掉。决定：按推荐（主人 2026-11-30）。
+2. 接管带进来的 22 条重复定义怎么处理？ — 推荐：**给架构检查加 `--adopt`，接管提交里由工具核对逐字节一致后收进基线**，写进决定和 `AGENTS.md`。另两种做法：手改基线（违反现行规则）；搬家时顺手消掉重复（搬家就不再是只搬家）。决定：按推荐（主人 2026-11-30）。
+3. 闹钟工具的排队窗口怎么堵？ — 推荐：**两条注册路径都在提交点复核顺序号**，当面路径改 `plugin.ts`，生活 home 路径给接管后的运行时加一个可选钩子。决定：按推荐（主人 2026-11-30）。
+4. 怎么停上游自己发起回顾？ — 推荐：**接管后直接改运行时向回顾驱动要任务**，不用「回顾时间设成无效值」的绕法。决定：按推荐（主人 2026-11-30）。
+5. 自述快照怎么处理？ — 推荐：**回顾驱动每天只写一次，已有就不覆盖**。回顾提示词会引用这份快照，完全不写会让她回顾时看不到当天开始前的自述。决定：按推荐（主人 2026-11-30）。
+6. 降级到 0.12.0 期间的回顾，接受什么口径？ — 推荐：**接受「旧版继续以后的回顾，只在新版凭证里记着、还没投递的日期，旧版找不回」**；再升级时按日记文件是否存在归并，不重复补写。要做到降级期间也一天不漏，就得让新版继续维护旧字段，等于两个写者，违背「只有一个写者」。决定：按推荐（主人 2026-11-30）。
+7. 换绑到 B 再换回 A，A 没写完的回顾日怎么办？ — 推荐：**旧的投递作废，换回后对没写完的日期重新投递一次**。旧任务不重新获得权限（场景 16），但那一天是 A 自己的日记，不该丢。决定：按推荐（主人 2026-11-30）。
+8. 怎么执行？ — 推荐：**先合并记录库搬家；然后第一段和 B1 交给 Codex，在 `codex/review-driver`（从合并后的 main 切出）上执行，Claude 验收；之后由 Codex 摸清接管后运行时的回顾状态流转，Claude 修订第二段，再请你确认。** 整个单位做完才发 `0.13.0-rc.2`；记录库搬家先单独发 `0.13.0-rc.1`。决定：按推荐（主人 2026-11-30）。
+
+## 验收
+
+第一段和 B1：
+
+- 快测：
+  - A0：`node --test tests/arch/baseline-adopt.test.mjs tests/arch/baseline-move.test.mjs tests/arch/ratchet.test.mjs`、`pnpm run check:arch`。
+  - A1 起每个提交后：`pnpm run build`、`pnpm run check:arch`，然后 `node --test tests/life/life-review-runtime.test.mjs tests/life/life-fact-runtime.test.mjs tests/living/living-lifecycle.test.mjs tests/regressions/audit-r2-life-files.test.mjs tests/life/life-source-adapter.test.mjs`。
+  - B1：上面这些，加 `node --test tests/behavior-list/attention-sequence.test.mjs`。
+- 合并前：
+  - `pnpm run build && pnpm run test:behavior-list` 全绿；第一段的 `tests/behavior-list/*.test.mjs` 只有导入行变化。
+  - 包检查：构建 → `pnpm pack --pack-destination <临时目录>` → `pnpm run check:package <本次 .tgz>`（归档是位置参数，`scripts/checks/check-runtime-package.mjs:13-14`）。
+  - `pnpm run test:native-life`。
+  - 代码证据：`git diff v0.12.0..HEAD` 不涉及持久格式。
+- 手动：无（第一段和 B1 没有可见变化，随第二段一起发 rc）。
+
+第二段的验收在修订时补全；手动验收届时核对隔离工作区里的 `self.history/<日期>.md` 文件（Console 没有自述历史页）。
+
+## 执行结果
+
+## 审查结论
