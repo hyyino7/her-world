@@ -15,6 +15,9 @@ const fixturePointer = join(tmpdir(), `her-world-c9-${userInfo().uid}-${digest(r
 const days = [...new Set(samples.map(sample => sample.day))];
 const identity = {companionId: 'c9-fixture', ownerActorId: 'c9-owner', scopeId: 'c9-owner', bankId: 'c9-bank'};
 const sourceId = sample => `${sample.speaker === '我' ? 'result:native' : 'native-input'}:${digest(['c9-attribution', sample.id])}`;
+const memoryDb = root => join(root, '.chatpet/data/memory/data/memory.db');
+const runPointer = ({root, session}) => fake ? fixturePointer
+  : join(tmpdir(), `her-world-c9-${userInfo().uid}-${digest([root, session]).slice(7)}.json`);
 
 function workspace() {
   if (!fake) {
@@ -67,6 +70,18 @@ function seedCore({root, session, bankId}) {
   } finally { store.close(); }
 }
 
+function priorAuthoredIds(root, bankId) {
+  if (!existsSync(memoryDb(root))) return [];
+  const db = new DatabaseSync(memoryDb(root), {readOnly: true});
+  try {
+    return db.prepare(`
+      SELECT id FROM memories
+      WHERE json_extract(metadata_json, '$.pet_author') = 'companion'
+        AND json_extract(metadata_json, '$.pet_scope.workspaceId') = ?
+    `).all(bankId).map(row => row.id);
+  } finally { db.close(); }
+}
+
 async function fakeReview(root, {rows, scope}) {
   const memory = new MemoryConnection({python: resolve('.venv/bin/python'), dataDir: join(root, '.chatpet/data/memory')});
   try {
@@ -78,28 +93,40 @@ async function fakeReview(root, {rows, scope}) {
         roots: row.rootSourceIds.map(id => ({id, revision: '1'})), occasion: row.occasion,
         occurred_at: row.recordedAt, conversation_context: true};
       await memory.call('observe', source, scope.bankId);
+    }
+    const quote = index => ({ref: digest(rows[index].sourceId).slice(7, 15), text: samples[index].text});
+    const remember = (operation_id, subject, mode, indices) => memory.call('propose', {
+      operation_id, content: `我记下：${indices.map(index => samples[index].text).join('')}`,
+      kind: vocabulary.kinds['事实'], subject, mode, sources: [], evidence_quotes: indices.map(quote),
+    }, scope.bankId);
+    await remember('C9-38-上次回顾', samples[37].subject, samples[37].mode, [37]);
+    const previousMemoryIds = priorAuthoredIds(root, scope.bankId);
+    await remember('C9-40-另一条', samples[39].subject, samples[39].mode, [39]);
+    for (const [index, sample] of samples.entries()) {
       // The scripted model supplies these choices. Exercise unknown, incorrect and omitted answers too.
       if (index === 37) continue;
       const subject = index === 38 ? '未知' : index === 39 ? '合成人物甲' : sample.subject;
-      const mode = index === 39 ? '转述' : sample.mode;
-      await memory.call('propose', {operation_id: sample.id, content: `我记下：${sample.text}`,
-        kind: vocabulary.kinds['事实'], subject, mode, sources: [],
-        evidence_quotes: [{ref: digest(row.sourceId).slice(7, 15), text: sample.text}]}, scope.bankId);
+      const mode = index === 1 ? '提问' : index === 39 ? '转述' : sample.mode;
+      await remember(sample.id, subject, mode, index === 1 ? [1, 5] : [index]);
     }
+    return previousMemoryIds;
   } finally { await memory.close(); }
 }
 
-function score({root, bankId}) {
+function score(target) {
+  let {root, bankId} = target;
   if (!bankId) {
     const core = new DatabaseSync(join(root, '.chatpet/data/core/core.sqlite'), {readOnly: true});
     try { bankId = JSON.parse(core.prepare("SELECT value FROM meta WHERE key='workspace.storage-id'").get()?.value ?? 'null'); }
     finally { core.close(); }
   }
-  assert.ok(bankId, '隔离工作区的 Bank 身份无法核对。');
-  const db = new DatabaseSync(join(root, '.chatpet/data/memory/data/memory.db'), {readOnly: true});
+  const pointer = runPointer(target);
+  const prepared = existsSync(pointer) ? JSON.parse(readFileSync(pointer, 'utf8')) : null;
+  assert.ok(bankId && prepared?.bankId === bankId, '隔离工作区的 Bank 身份无法核对。');
+  const previousMemoryIds = new Set(prepared.previousMemoryIds);
+  const db = new DatabaseSync(memoryDb(root), {readOnly: true});
   const answers = new Map(samples.map(sample => [sourceId(sample), sample]));
-  let correct = 0, incorrect = 0, incorrectMode = 0, unknown = 0;
-  const answered = new Set(), counted = new Set();
+  const verdicts = new Map();
   try {
     const rows = db.prepare(`
       SELECT memory.id, json_extract(quote.value, '$.source.id') AS source,
@@ -116,18 +143,23 @@ function score({root, bankId}) {
         AND json_extract(quote.value, '$.source.id') IN (${samples.map(() => '?').join(',')})
     `).iterate(vocabulary.kinds['事实'], bankId, ...answers.keys());
     for (const row of rows) {
-      const key = JSON.stringify([row.id, row.source]);
-      if (counted.has(key)) continue;
-      counted.add(key);
-      answered.add(row.source);
+      if (previousMemoryIds.has(row.id)) continue;
       const expected = answers.get(row.source);
-      if (!row.subject || row.subject === '未知' || !row.mode) unknown++;
-      else if (row.subject !== expected.subject) incorrect++;
-      else if (row.mode !== expected.mode) incorrectMode++;
-      else correct++;
+      const verdict = verdicts.get(row.source) ?? {incorrect: false, unknown: false, incorrectMode: false};
+      if (!row.subject || row.subject === '未知') verdict.unknown = true;
+      else if (row.subject !== expected.subject) verdict.incorrect = true;
+      verdict.incorrectMode ||= row.mode !== expected.mode;
+      verdicts.set(row.source, verdict);
     }
   } finally { db.close(); }
-  const skipped = samples.length - answered.size, count = correct + incorrect + incorrectMode + unknown;
+  let correct = 0, incorrect = 0, incorrectMode = 0, unknown = 0;
+  for (const verdict of verdicts.values()) {
+    if (verdict.incorrect) incorrect++;
+    else if (verdict.unknown) unknown++;
+    else correct++;
+    if (verdict.incorrectMode) incorrectMode++;
+  }
+  const count = verdicts.size, skipped = samples.length - count;
   const accuracy = count ? correct / count : null;
   return {'有标准答案的已记条数': count, '归对': correct, '归错人': incorrect, '记错方式': incorrectMode, '记成未知': unknown,
     '没记': skipped, '准确率': accuracy, '结果': count < 20 ? '待验' : accuracy >= 0.9 ? '通过' : '未通过'};
@@ -138,17 +170,20 @@ assert.ok(samples.length >= 40 && days.length === 5 && new Set(samples.map(row =
 const target = workspace();
 if (operation === 'prepare') {
   const seeded = seedCore(target);
-  if (fake) {
-    await fakeReview(target.root, seeded);
-    writeFileSync(fixturePointer, JSON.stringify(target), {mode: 0o600});
-  }
+  const bankId = seeded.scope.bankId;
+  const previousMemoryIds = fake ? await fakeReview(target.root, seeded) : priorAuthoredIds(target.root, bankId);
+  writeFileSync(runPointer(target), JSON.stringify({root: target.root, session: target.session, bankId, previousMemoryIds}), {mode: 0o600});
   console.log(JSON.stringify({'模式': fake ? '假模型' : '合成原话已写入', '原话条数': samples.length, '回顾日期': days}));
 } else {
   const result = score(target);
   if (fake) {
-    assert.deepEqual([result['归对'], result['归错人'], result['记错方式'], result['记成未知'], result['没记']], [37, 1, 0, 1, 1]);
-    rmSync(target.root, {recursive: true});
-    rmSync(fixturePointer);
+    try {
+      assert.deepEqual(result, {'有标准答案的已记条数': 39, '归对': 37, '归错人': 1, '记错方式': 3, '记成未知': 1,
+        '没记': 1, '准确率': 37 / 39, '结果': '通过'});
+    } finally {
+      rmSync(target.root, {recursive: true});
+      rmSync(fixturePointer);
+    }
   }
   console.log(JSON.stringify(result));
 }
