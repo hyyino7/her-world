@@ -91,7 +91,7 @@ export class NativeMemory {
     this.assertBinding(binding);
     return { id: row.memory.id, content: row.memory.content, dialogue: (row.conversation ?? []).map(({ role, text }) => ({
       role: role === 'user_statement' ? 'user' : role === 'agent_inference' ? 'assistant' : 'source', text,
-    })) };
+    })), ...(row.evidence_quotes?.length ? { evidenceQuotes: row.evidence_quotes.map(({speaker, text}) => ({speaker, text})) } : {}) };
   }
   async browse(input: MemoryBrowseQuery, expected: NativeMemoryBinding | {workspaceId: string; path: string; storageId: string},
     sessions: () => readonly string[] | undefined) {
@@ -259,7 +259,7 @@ export class NativeMemory {
   }
   async detail(memoryId: string, binding: NativeMemoryBinding): Promise<{ text: string; sources: string[] }> {
     this.assertBinding(binding);
-    const result = await this.connection.call<{ dependencies: Dependencies }>('read', { memory_id: memoryId },binding.storageId);
+    const result = await this.connection.call<RecalledMemory>('read', { memory_id: memoryId },binding.storageId);
     this.assertBinding(binding);
     check(await this.connection.validate(result.dependencies,binding.storageId) === 'eligible', 'Memory detail is stale');
     this.assertBinding(binding);await this.materialize(result.dependencies.sources,binding);
@@ -267,7 +267,10 @@ export class NativeMemory {
     // does not build another eligibility graph over those provider records.
     const sources = [...new Set(result.dependencies.sources.map(source => source.id))];
     await this.capture(sources,binding);this.assertBinding(binding);
-    return { text: canonical(result), sources };
+    const {evidence_quotes: quotes, ...detail} = result;
+    if (detail.memory.metadata?.pet_version !== undefined) detail.memory.version = detail.memory.metadata.pet_version;
+    return { text: canonical(quotes?.length ? {...detail,
+      原话引文: quotes.map(({ref, speaker, text}) => `#${ref} ${speaker}：「${text}」`)} : detail), sources };
   }
   async close(): Promise<void> { this.closed=true;this.deferredStatements.clear();this.contextBySession.clear();await this.connection.close(); }
 }

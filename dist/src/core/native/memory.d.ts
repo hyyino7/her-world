@@ -36,6 +36,10 @@ export declare class NativeMemory {
         limit: number;
     }>;
     readForOwner(workspaceId: string, memoryId: string): Promise<{
+        evidenceQuotes?: {
+            speaker: string;
+            text: string;
+        }[] | undefined;
         id: string;
         content: string;
         dialogue: {

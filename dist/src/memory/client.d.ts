@@ -32,6 +32,7 @@ export interface RecalledMemory {
         epistemic?: string;
         metadata?: {
             epistemic?: string;
+            pet_version?: number;
         };
     };
     dependencies: Dependencies;
@@ -39,6 +40,12 @@ export interface RecalledMemory {
         sourceId: string;
         text: string;
         role?: string;
+    }[];
+    evidence_quotes?: {
+        sourceId: string;
+        text: string;
+        speaker: string;
+        ref: string;
     }[];
 }
 /** One selected provider/client artifact, not a replacement REST or process host. */

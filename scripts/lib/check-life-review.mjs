@@ -33,10 +33,10 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
     if (!remembered) { remembered = true; yield* call('pet_memory_remember', {content: shop, evidence_quotes:[shop]}); }
     else yield* say('I noted the lighthouse.');
   });
-  const archiveSession = await talk(shop);
+  await talk(shop);
   setProgram(async function*() { yield* say('Fixture response.'); });
   host.native.setMemoryEnabledForNewSessions(false);
-  const privateSession = await talk(privateText);
+  await talk(privateText);
   host.native.setMemoryEnabledForNewSessions(true);
   const settings=await life.snapshot(workspaceId);
   if(!settings.preferences.review)await life.settings(workspaceId,settings.preferences,{...settings.preferences,review:'23:00'});
@@ -54,8 +54,8 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
   let step = 0, reviewPage;
   setProgram(async function*(options) {
     if (step++ === 0) {
-      assert.ok(textOf(options).includes('先用 read_review_dialogue 读 '+day), 'Original review directs the agent to the current eligible dialogue');
-      yield* call('read_review_dialogue', {day});
+      assert.ok(textOf(options).includes('先用 pet_memory_browse 读 '+day), '回顾从当前可核对的原话开始');
+      yield* call('pet_memory_browse', {day});
       return;
     }
     const last = options.messages.filter(m=>m.role==='tool').at(-1);
@@ -66,9 +66,9 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
     }
     assert.ok(last && !last.isError, JSON.stringify(last));
     if (step===2) {
-      reviewPage = JSON.parse(last.content.filter(b=>b.type==='text').map(b=>b.text).join(''));
-      assert.ok(reviewPage.items.some(row=>row.role==='user' && row.text===shop && row.sessionId===archiveSession));
-      assert.ok(!reviewPage.items.some(row=>row.sessionId===privateSession || row.role==='user' && row.text.includes('【我的时间】')));
+      reviewPage = last.content.filter(b=>b.type==='text').map(b=>b.text).join('').split('\n');
+      assert.ok(reviewPage.some(row=>row.endsWith('主人：'+shop)));
+      assert.ok(!reviewPage.some(row=>row.includes(privateText) || row.includes('主人：【我的时间】')));
       yield* call('write', {file_path: join(directory,'self.md'), content: self});
     } else if (step===3) {
       yield* call('write', {file_path: join(directory,'diary',day+'.md'), content: 'Today I noticed the lighthouse.'});
@@ -82,7 +82,7 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
   await life.control(workspaceId, true);
   await life.runtime.deliver();
   await until(() => step>=6 && ctx.agents.get(homeId)?.status==='idle', 'native review with dialogue and writing');
-  assert.ok(reviewPage?.items.length);
+  assert.ok(reviewPage?.some(line => line.startsWith('#')));
   assert.equal(existsSync(join(root,'outside-review-scope.md')),false);
   assert.equal(readFileSync(join(directory,'self.md'),'utf8').trim(), self);
   assert.ok(await readCompanionWriting(host,scope(),'diary/'+day+'.md'));
@@ -135,7 +135,8 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
   assert.equal((await readCompanionWriting(host,scope(),'self.history/'+day+'.md'))?.trim(),self);
   await host.native.memory.connection.call('withdraw', {memory_id:fact.memory.id, expected_version:corrected.version});
   const withdrawn = await host.native.memory.dialogueForDay(workspaceId,workspace.sessionIds,{day,timeZone:life.timeZone});
-  assert.ok(!withdrawn.items.some(row=>row.text===revision));
+  assert.ok(withdrawn.items.some(row=>row.text===revision), '撤回单条记忆后独立原话仍能读取');
+  await assert.rejects(host.native.memory.connection.call('read', {memory_id:fact.memory.id}), {status:409});
   setProgram(async function*(options) {
     assert.ok(textOf(options).includes(self), 'Bank withdrawal preserves independent original self-description');
     yield* say('I can continue.');
@@ -144,6 +145,6 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
   await talk('Hello from a fresh chat.');
   assert.equal(existsSync(join(directory,'conversations',day+'.jsonl')),false);
   await life.control(workspaceId, false);
-  console.log(JSON.stringify({ok:true, review:'native', dialogueLines:reviewPage.items.length, privateExcluded:true,
+  console.log(JSON.stringify({ok:true, review:'native', dialogueLines:reviewPage.filter(line=>line.startsWith('#')).length, privateExcluded:true,
     ordinarySelf:true, nativeReadWrite:true, ownerBackfill:true, historicalOverwriteDenied:true, outsideScopeDenied:true, withdrawalPreservedOriginalWriting:true, paidCalls:0}));
 }
