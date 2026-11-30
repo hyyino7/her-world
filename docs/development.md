@@ -83,6 +83,19 @@ node scripts/migrate/inventory.mjs --installation /tmp/her-world-synthetic/insta
 
 新装、搬家、离线修复与同机备份恢复见[可搬迁存储](portability.md)。升级和换回 0.5.0 的隔离流程见[安装与更新](github-updates.md#dsh-installation-and-updates)。
 
+### Room 隔离副本盘点
+
+先按[日常快测](#日常快测)构建。主人停掉隔离副本的写入者后执行以下命令，使用副本自己的安装回执、Core 绑定和 DSH 工作区注册表。三处实际使用的路径都指向副本内的数据。
+
+```sh
+node scripts/migrate/room-inventory.mjs \
+  --copy /path/to/isolated-copy \
+  --installation /path/to/isolated-copy/installation.json \
+  --report /path/to/private/room-inventory.json
+```
+
+终端只给通过与否和原因码，把这两项交给 Claude。明细只写到主人本机指定的新文件，省略 `--report` 可只看终端。发现越界路径、绑定不符或写入者仍在运行时，整次拒绝。边界核对通过后，单文件损坏会报原因码并继续盘点其余文件，指定了报告时保留可读取的明细。
+
 ## 全量验证与发布
 
 ```sh
