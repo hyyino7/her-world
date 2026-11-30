@@ -715,12 +715,14 @@ class MemoryPort:
                 key = row["metadata"]["pet_person_key"]
                 if name and name not in key:
                     continue
-                allowed = self.validate(scope, **self.memory_dependencies(row))["decision"] == "eligible"
-                directory = row["content"] if allowed else ""
+                decision = self.validate(scope, **self.memory_dependencies(row))["decision"]
+                directory = row["content"] if decision == "eligible" else ""
                 version = row["metadata"].get("pet_version", row["version"])
                 lines.append(f"{key}｜目录：{directory}｜id={row['id']} version={version}")
-                if not allowed:
+                if decision == "ineligible":
                     lines.append("  需要看看：依据的原话已经撤回或改过")
+                elif decision == "unknown":
+                    lines.append("  暂时核对不了：依据的原话现在查不到，先别改，下次再看")
                 if not row["content"].strip():
                     lines.append("  需要看看：卡上还没有目录")
                 for other in sorted(names - {key}):

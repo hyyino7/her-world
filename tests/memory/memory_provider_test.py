@@ -123,6 +123,29 @@ class ProviderConformance(unittest.TestCase):
         self.assertEqual(self.port.source_decision(raw["id"]), "eligible")
         self.assertEqual(self.port.read(self.scope, memory_id=corrected["id"])["evidence_quotes"][0]["text"], "更准确的记录")
 
+    def test_written_people_distinguishes_unavailable_from_withdrawn_evidence(self):
+        unknown, _ = self.source("card-unknown", "我提过小周。")
+        withdrawn, _ = self.source("card-withdrawn", "我提过小王。")
+        eligible, _ = self.source("card-eligible", "我提过小郑。")
+        pending = self.authored("小周的目录", unknown, "小周", kind="person", subject="小周")
+        revoked = self.authored("小王的目录", withdrawn, "小王", kind="person", subject="小王")
+        for dep, person, text in [(unknown, "小李", "小周"), (withdrawn, "小孙", "小王"), (eligible, "小郑", "小郑")]:
+            self.authored(person, dep, text, kind="fact", subject=person, mode="我推断")
+        with self.ctx.db.transaction() as conn:
+            conn.execute("DELETE FROM idempotency_keys WHERE key=?", (f"pet:observation:{unknown['id']}",))
+        projection = self.port.consolidate_context(self.port.source(withdrawn["id"])["id"])
+        self.port.withdraw(self.scope, memory_id=projection, expected_version=self.ctx.service.get_memory(projection)["version"])
+        self.assertEqual(self.port.written_people(self.scope, name="小周"), [
+            f"小周｜目录：｜id={pending['id']} version=1",
+            "  暂时核对不了：依据的原话现在查不到，先别改，下次再看",
+        ])
+        self.assertEqual(self.port.written_people(self.scope, name="小王"), [
+            f"小王｜目录：｜id={revoked['id']} version=1",
+            "  需要看看：依据的原话已经撤回或改过",
+        ])
+        self.assertEqual([line for line in self.port.written_people(self.scope) if "还没有人物卡" in line],
+            ["小郑：有事实提到，但还没有人物卡"])
+
     def test_legacy_withdrawn_excerpt_still_disqualifies_the_raw_root(self):
         raw, _ = self.source("downgrade-original", "纸灯在左，木盒在右")
         first = self.authored("纸灯", raw, "纸灯在左", kind="fact", subject="主人")
