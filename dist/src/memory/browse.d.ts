@@ -30,6 +30,26 @@ interface BrowseReader {
     validate(items: readonly ValidationItem[]): Promise<Record<string, Decision>>;
     episodes(): Promise<WrittenEpisode[]>;
 }
+export interface DialogueQuery {
+    day?: string;
+    timeZone: string;
+    query?: string;
+    offset?: number;
+}
+export interface DialogueLine {
+    id: string;
+    sessionId: string;
+    time: string;
+    role: 'user' | 'assistant';
+    text: string;
+}
+/** The owner's existing archive search still uses a text query and character
+ * offsets. It shares the original admission check with the companion's browse. */
+export declare function searchArchiveDialogue(runtime: CoreRuntime, bank: string, sessionIds: readonly string[], input: DialogueQuery, validate: (ids: string[]) => Promise<Decision>, captureQueued: (ids: string[]) => Promise<void>): Promise<{
+    items: DialogueLine[];
+    nextOffset: number | undefined;
+    coverage: "partial" | "eligible";
+}>;
 /** Read admitted originals from Core. The owning Bank checks the candidates
  * and rechecks the exact page immediately before any source text is released. */
 export declare function browseMemory(runtime: CoreRuntime, bank: string, input: MemoryBrowseQuery, timeZone: string, reader: BrowseReader): Promise<string>;

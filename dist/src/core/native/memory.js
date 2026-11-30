@@ -1,9 +1,8 @@
 import { MemoryConnection } from '../../memory/client.js';
 import { canonical, check, digest, reject } from '../storage.js';
 import { finalReply } from '../upstream/messages.js';
-import { readReviewDialogue } from '../review-dialogue.js';
 import { preferences } from '../preferences.js';
-import { browseMemory, unavailableBrowse } from '../../memory/browse.js';
+import { browseMemory, searchArchiveDialogue, unavailableBrowse } from '../../memory/browse.js';
 /** Core-owned durable acknowledgement/source join. Provider owns all decisions. */
 export class NativeMemory {
     runtime;
@@ -95,12 +94,6 @@ export class NativeMemory {
                 role: role === 'user_statement' ? 'user' : role === 'agent_inference' ? 'assistant' : 'source', text,
             })) };
     }
-    async dialogueForDay(workspaceId, sessionIds, input) {
-        const { bankId, binding } = await this.ownerBank(workspaceId);
-        const page = await readReviewDialogue(this.runtime, bankId, sessionIds, input, async (ids) => { this.assertBinding(binding); const decision = await this.connection.validate({ sources: ids.map(id => ({ id, revision: '1' })), memories: [] }, bankId); this.assertBinding(binding); return decision; }, ids => this.capture(ids, binding));
-        this.assertBinding(binding);
-        return page;
-    }
     async browse(input, expected, sessions) {
         const binding = this.binding(expected), bank = binding.storageId, connection = this.connection;
         try {
@@ -119,6 +112,17 @@ export class NativeMemory {
         });
         this.assertBinding(binding);
         return result;
+    }
+    async dialogueForDay(workspaceId, sessionIds, input) {
+        const { bankId, binding } = await this.ownerBank(workspaceId);
+        const page = await searchArchiveDialogue(this.runtime, bankId, sessionIds, input, async (ids) => {
+            this.assertBinding(binding);
+            const decision = await this.connection.validate({ sources: ids.map(id => ({ id, revision: '1' })), memories: [] }, bankId);
+            this.assertBinding(binding);
+            return decision;
+        }, ids => this.capture(ids, binding));
+        this.assertBinding(binding);
+        return page;
     }
     async materialize(sources, binding) {
         this.assertBinding(binding);

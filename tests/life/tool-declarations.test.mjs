@@ -15,16 +15,16 @@ import {createLifeSourceAdapter} from '../../dist/src/living/plan/tool-policy.js
 import {fixture,signal} from '../behavior-list/fixture.mjs';
 import {policyHost} from '../behavior-list/policy-host.mjs';
 
-// Captured from lifeToolAllowed before the tool declaration migration.
+// The two sources share the Memory tools; only review gets guarded files.
 const ordinary = [
   'cancel_alarm', 'check_alarm', 'forget_photo', 'keep_photo', 'life_activity_control',
   'life_plan_keep', 'life_plan_read', 'life_plan_update', 'life_read_confirm', 'life_read_segment',
-  'list_photos', 'pet_economy_state', 'pet_emotion_update', 'pet_memory_read', 'pet_memory_recall',
-  'pet_memory_remember', 'plan_next', 'reach_out', 'read_review_dialogue', 'room_garden', 'room_state',
+  'list_photos', 'pet_economy_state', 'pet_emotion_update', 'pet_memory_browse', 'pet_memory_people', 'pet_memory_read',
+  'pet_memory_recall', 'pet_memory_remember', 'plan_next', 'reach_out', 'room_garden', 'room_state',
 ];
 const review = [...ordinary, 'read', 'write'].sort();
 
-test('module registrations derive exactly the original ordinary Life and review allowlists', async t => {
+test('module registrations derive the ordinary Life and review allowlists', async t => {
   const {host} = await fixture(t, {policy:true, memory:true, room:true, emotion:true});
   const {toolTable} = host.native;
   const {branches} = createLifeSourceAdapter({}, host, () => false);

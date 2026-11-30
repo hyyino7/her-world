@@ -4,9 +4,9 @@ import { MemoryConnection, type Dependencies, type MemoryConfig, type RecalledMe
 import { canonical, check, digest, reject } from '../storage.js';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
 import { finalReply } from '../upstream/messages.js';
-import { readReviewDialogue, type DialogueQuery } from '../review-dialogue.js';
 import { preferences } from '../preferences.js';
-import { browseMemory, unavailableBrowse, type MemoryBrowseQuery, type WrittenEpisode } from '../../memory/browse.js';
+import { browseMemory, searchArchiveDialogue, unavailableBrowse, type DialogueQuery, type MemoryBrowseQuery,
+  type WrittenEpisode } from '../../memory/browse.js';
 
 /** One asynchronous Memory operation, using the existing configuration revision.
  * This is an ephemeral scope snapshot, not another conversation execution. */
@@ -93,14 +93,6 @@ export class NativeMemory {
       role: role === 'user_statement' ? 'user' : role === 'agent_inference' ? 'assistant' : 'source', text,
     })) };
   }
-  async dialogueForDay(workspaceId: string, sessionIds: readonly string[], input: DialogueQuery) {
-    const { bankId, binding } = await this.ownerBank(workspaceId);
-    const page = await readReviewDialogue(this.runtime, bankId, sessionIds, input,
-      async ids => {this.assertBinding(binding);const decision=await this.connection.validate({sources: ids.map(id => ({id, revision: '1'})), memories: []}, bankId);this.assertBinding(binding);return decision;},
-      ids => this.capture(ids,binding));
-    this.assertBinding(binding);
-    return page;
-  }
   async browse(input: MemoryBrowseQuery, expected: NativeMemoryBinding | {workspaceId: string; path: string; storageId: string},
     sessions: () => readonly string[] | undefined) {
     const binding = this.binding(expected), bank = binding.storageId, connection = this.connection;
@@ -115,6 +107,18 @@ export class NativeMemory {
     });
     this.assertBinding(binding);
     return result;
+  }
+  async dialogueForDay(workspaceId: string, sessionIds: readonly string[], input: DialogueQuery) {
+    const {bankId, binding} = await this.ownerBank(workspaceId);
+    const page = await searchArchiveDialogue(this.runtime, bankId, sessionIds, input,
+      async ids => {
+        this.assertBinding(binding);
+        const decision = await this.connection.validate({sources: ids.map(id => ({id, revision: '1'})), memories: []}, bankId);
+        this.assertBinding(binding);
+        return decision;
+      }, ids => this.capture(ids, binding));
+    this.assertBinding(binding);
+    return page;
   }
   private async materialize(sources: Dependencies['sources'], binding: NativeMemoryBinding): Promise<void> {
     this.assertBinding(binding);

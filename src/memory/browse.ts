@@ -1,4 +1,5 @@
 import { localDayStart } from '#dsh-world/memoryStore';
+import { normalizeFind, normalizeRead } from '#dsh-world/memory';
 import { formatLocalTime } from '#dsh-world/timeContext';
 import { evidenceOccasions, type EvidenceOccasion, type EvidenceSource } from '../contracts/common.js';
 import type { CoreRuntime } from '../core/runtime.js';
@@ -62,6 +63,63 @@ function positionOf(cursor: string | undefined, fingerprint: string): Position |
 
 const unavailableOccasion = (value?: EvidenceOccasion) => value === evidenceOccasions.tv || value === evidenceOccasions.envelope;
 
+function* admittedDialogue(runtime: CoreRuntime, bank: string, sessionIds: readonly string[]) {
+  const store = runtime.store;
+  for (const sessionId of new Set(sessionIds)) {
+    if (store.get<{workspaceId: string}>('memory-session', sessionId)?.workspaceId !== bank) continue;
+    for (const id of store.get<string[]>('native-session-sources', sessionId) ?? []) {
+      const source = store.get<EvidenceSource>('source', id);
+      if (!source || (source.origin !== 'owner_statement' && source.origin !== 'model_interpretation')) continue;
+      const work = store.get<{workspaceId: string; state: string}>('memory-source-work', id);
+      if (work?.workspaceId !== bank) continue;
+      yield {id, sessionId, source, state: store.get('memory-ack', id) ? 'acknowledged' : work.state};
+    }
+  }
+}
+
+export interface DialogueQuery { day?: string; timeZone: string; query?: string; offset?: number }
+export interface DialogueLine { id: string; sessionId: string; time: string; role: 'user' | 'assistant'; text: string }
+
+/** The owner's existing archive search still uses a text query and character
+ * offsets. It shares the original admission check with the companion's browse. */
+export async function searchArchiveDialogue(runtime: CoreRuntime, bank: string, sessionIds: readonly string[],
+  input: DialogueQuery, validate: (ids: string[]) => Promise<Decision>, captureQueued: (ids: string[]) => Promise<void>) {
+  const {query, limit: rows} = normalizeFind({query: input.query}, input.timeZone);
+  const {offset, limit: chars} = normalizeRead({ref: 'dialogue', offset: input.offset});
+  if (input.day !== undefined) check(localDayStart(input.day, input.timeZone), 'Invalid local day');
+  const candidates: DialogueLine[] = [], queued: string[] = [];
+  let coverage: 'eligible' | 'partial' = 'eligible';
+  for (const {id, sessionId, source, state} of admittedDialogue(runtime, bank, sessionIds)) {
+    const time = formatLocalTime(new Date(source.recordedAt), input.timeZone);
+    if ((input.day && time.slice(0, 10) !== input.day) || (query && !source.text.includes(query))) continue;
+    if (state === 'queued') queued.push(id);
+    else if (state !== 'acknowledged') { coverage = 'partial'; continue; }
+    candidates.push({id, sessionId, time: source.recordedAt, role: source.origin === 'owner_statement' ? 'user' : 'assistant', text: source.text});
+  }
+  if (queued.length) await captureQueued(queued);
+  candidates.sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+  const items: DialogueLine[] = [];
+  let position = 0, length = 0, nextOffset: number | undefined;
+  for (const line of candidates) {
+    const decision = await validate([line.id]);
+    if (decision !== 'eligible') {
+      if (decision === 'unknown') coverage = 'partial';
+      continue;
+    }
+    const points = clip(line.text);
+    if (offset >= position + points.length) { position += points.length; continue; }
+    const start = Math.max(0, offset - position);
+    if (items.length === rows || length === chars) { nextOffset = position + start; break; }
+    const end = Math.min(points.length, start + chars - length);
+    items.push({...line, time: formatLocalTime(new Date(line.time), input.timeZone), text: points.slice(start, end).join('')});
+    length += end - start;
+    if (end < points.length) { nextOffset = position + end; break; }
+    position += points.length;
+  }
+  check(await validate(items.map(line => line.id)) === 'eligible', 'Dialogue sources changed during the read');
+  return {items, nextOffset, coverage};
+}
+
 function references(ids: Iterable<string>) {
   const hashes = [...new Set(ids)].map(id => [id, digest(id).slice(7)] as const).sort((a, b) => a[1].localeCompare(b[1], 'en'));
   const refs = new Map<string, string>();
@@ -94,28 +152,23 @@ export async function browseMemory(runtime: CoreRuntime, bank: string, input: Me
     const refs = references(runtime.store.all<{workspaceId: string; sourceId: string}>('memory-source-work')
       .filter(work => work.workspaceId === bank).map(work => work.sourceId));
     const queued = new Set<string>(), seen = new Set<string>();
-    for (const sessionId of new Set(active)) {
-      if (runtime.store.get<{workspaceId: string}>('memory-session', sessionId)?.workspaceId !== bank) continue;
-      for (const id of runtime.store.get<string[]>('native-session-sources', sessionId) ?? []) {
-        if (seen.has(id) || !refs.has(id)) continue;
-        seen.add(id);
-        const source = runtime.store.get<EvidenceSource>('source', id);
-        if (!source || unavailableOccasion(source.occasion) || !source.text.trim()) continue;
-        const speaking = source.origin === 'owner_statement' ? browseSpeakers[0]
-          : source.origin === 'model_interpretation' ? browseSpeakers[1] : undefined;
-        if (!speaking) continue;
-        const at = Date.parse(source.recordedAt);
-        const row = {id, at, until: at, text: source.text, occasion: source.occasion ?? evidenceOccasions.unknown,
-          speaker: speaking, ref: refs.get(id), sessionId, dependencies: {sources: [{id, revision: '1'}], memories: []}};
-        if (!matches(row)) continue;
-        if (!source.occasion && speaking === browseSpeakers[1] && !source.rootSourceIds.some(root =>
-          runtime.store.get<EvidenceSource>('source', root)?.origin === 'owner_statement')) {
-          withheld = true;
-          continue;
-        }
-        if (!runtime.store.get('memory-ack', id)) queued.add(id);
-        candidates.push(row);
+    for (const {id, sessionId, source, state} of admittedDialogue(runtime, bank, active)) {
+      if (seen.has(id) || !refs.has(id)) continue;
+      seen.add(id);
+      if (unavailableOccasion(source.occasion) || !source.text.trim()) continue;
+      const speaking = source.origin === 'owner_statement' ? browseSpeakers[0] : browseSpeakers[1];
+      const at = Date.parse(source.recordedAt);
+      const row = {id, at, until: at, text: source.text, occasion: source.occasion ?? evidenceOccasions.unknown,
+        speaker: speaking, ref: refs.get(id), sessionId, dependencies: {sources: [{id, revision: '1'}], memories: []}};
+      if (!matches(row)) continue;
+      if (!source.occasion && speaking === browseSpeakers[1] && !source.rootSourceIds.some(root =>
+        runtime.store.get<EvidenceSource>('source', root)?.origin === 'owner_statement')) {
+        withheld = true;
+        continue;
       }
+      if (state === 'queued') queued.add(id);
+      else if (state !== 'acknowledged') { withheld = true; continue; }
+      candidates.push(row);
     }
     if (queued.size) try { await reader.capture([...queued]); } catch { withheld = true; }
   } else {

@@ -63,7 +63,7 @@ export async function checkCompanionRequests(confine=false) {
         const alarms=['plan_next','check_alarm','cancel_alarm'];
         const activeTools=id===companionPresets.face.id ? [...tools,...alarms] : [
           ...tools.filter(name=>!['pet_keep_photo','pet_list_photos','pet_forget_photo'].includes(name)),
-          ...alarms,'reach_out','keep_photo','list_photos','forget_photo','read_review_dialogue',
+          ...alarms,'reach_out','keep_photo','list_photos','forget_photo','pet_memory_browse','pet_memory_people',
         ];
         for(const post of running) {
           const request=body(post);

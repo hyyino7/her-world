@@ -4,7 +4,7 @@ import {mkdtempSync, realpathSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createCore} from '../../src/core/index.js';
-import {readReviewDialogue} from '../../src/core/review-dialogue.js';
+import {browseMemory} from '../../src/memory/browse.js';
 
 test('daily review selects observed turns after re-enabling an old Memory-off session, without backfilling originals', async () => {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'pet-review-enrollment-')));
@@ -18,14 +18,18 @@ test('daily review selects observed turns after re-enabling an old Memory-off se
       store.put('source', id, {sourceId: id, origin: 'owner_statement', actorId: 'owner', text: id,
         recordedAt: '2026-11-12T04:00:00.000Z', rootSourceIds: []});
       if (id !== 'off') {
-        store.put('memory-source-work', id, {workspaceId: id === 'foreign' ? 'another-bank' : 'bank', state: 'acknowledged'});
+        store.put('memory-source-work', id, {sourceId: id, workspaceId: id === 'foreign' ? 'another-bank' : 'bank', state: 'acknowledged'});
         store.put('memory-ack', id, {observationId: id});
       }
     }
-    const page = await readReviewDialogue(runtime, 'bank', ['retained-session'], {day: '2026-11-12', timeZone: 'Asia/Ho_Chi_Minh'},
-      async ids => ids.includes('withdrawn') ? 'ineligible' : 'eligible',
-      async () => {assert.fail('Already observed records need no recapture');});
-    assert.deepEqual(page.items.map(item => item.text), ['observed']);
+    const page = await browseMemory(runtime, 'bank', {day: '2026-11-12'}, 'Asia/Ho_Chi_Minh', {
+      sessions: () => ['retained-session'],
+      validate: async items => Object.fromEntries(items.map(({key}) => [key, key === 'withdrawn' ? 'ineligible' : 'eligible'])),
+      capture: async () => {assert.fail('Already observed records need no recapture');},
+      episodes: async () => [],
+    });
+    assert.match(page, /主人：observed/);
+    assert.doesNotMatch(page, /主人：(off|withdrawn|foreign)/);
     assert.equal(store.get('memory-source-work', 'off'), undefined, 'The off-period original remains outside Bank');
   } finally {await host.close(); rmSync(directory, {recursive: true, force: true});}
 });
