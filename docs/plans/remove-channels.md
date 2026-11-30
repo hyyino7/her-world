@@ -183,7 +183,13 @@
 
 ## 执行结果
 
-（执行后填写）
+- 状态：开工核对后暂停。第 1 至 6 步均未开始，无实现提交。本次仅记录执行结果。
+- 第 2 步的范围阻塞：`tests/behavior-list/companion-compaction.test.mjs:13,448,480,568,597,862,1038` 从将被删除的 `scripts/measure/lib/qq.mjs` 导入并使用通用轮询函数 `until`。该测试承载 C3、C12 的压缩与撤回行为，未列入允许修改范围。按原方案删除脚本后，整个文件会在导入时失败。需将该测试加入允许修改范围，随轮询函数一起迁移导入。
+- 第 4、5 步的构建冲突：第 4 步要删除的 `readRunningLifeHome`、`hasPendingReviewCompaction`、`channels` 出口位、`ownerReceiptsBusy` 端口、`attachGuest` 和 `channelTotals`，仍由第 5 步才删除的 `src/channels/plugin.ts:14,82,84,92,180`、`sessions.ts:191`、`guest.ts:21-22`、`messaging.ts:15,193` 直接引用。`tsconfig.build.json` 仍编译这些文件。建议让这些仍被引用的接口与渠道模块在第 5 步同一提交删除。
+- 已执行：`git status --short --branch` 核对当前分支及干净起点，`rg -n` 核对脚本和源码的引用。按验收命令执行 `grep -rn`，原始树共 471 行匹配，其中架构词表基线 351 行，其余 120 行。删除未开始，尚未核对最终残留。
+- 行为清单条目删除：无。搬家保留的断言：尚未搬家，均留在原处。
+- 未执行：依赖安装、构建、各步快测、架构与发行包检查、合并前行为清单和原生检查。停在开工核对。C4 和主人手动验收按方案留到阶段 2 合成候选。
+- 临时文案：无。
 
 ## 审查结论
 
