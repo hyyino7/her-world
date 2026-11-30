@@ -99,7 +99,6 @@
     "test:native-life": "pnpm run build && node scripts/checks/check-native-life.mjs",
     "test:native-room": "pnpm run build && node scripts/checks/check-native-room.mjs --photo",
     "check:room-nav": "node prototypes/room-navigation/check.mjs",
-    "test:native-channel-homes": "pnpm run build && node scripts/checks/check-native-channel-homes.mjs",
     "test:pet-platform-window": "pnpm run build && node scripts/checks/check-pet-platform-window.mjs",
     "test:native-services": "pnpm run build && node scripts/checks/check-native-services.mjs",
     "test:native-context": "pnpm run build && node scripts/checks/check-native-context.mjs",

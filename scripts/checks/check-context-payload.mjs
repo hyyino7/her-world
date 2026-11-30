@@ -11,7 +11,6 @@ import {presentFacts} from '../../dist/src/core/interaction-presentation.js';
 import {lifeHistoryCandidates,historicalStateOverview} from '../../dist/src/core/native/history-maintenance.js';
 import {CoreNative} from '../../dist/src/core/native/conversation.js';
 import {createLifeSourceAdapter} from '../../dist/src/living/plan/tool-policy.js';
-import {createChannelSourceAdapter} from '../../dist/src/channels/sessions.js';
 import {roomHistoryTools} from '../../dist/src/room/plugin.js';
 import {economyStateToolDeclaration} from '../../dist/src/living/economy/plugin.js';
 import {lifePlanReadToolDeclaration} from '../../dist/src/living/plan/plan-tools.js';
@@ -52,8 +51,6 @@ const maintained=new Map();
 const {sourceTable:sources,toolTable}=new CoreNative({});
 for(const declaration of [...roomHistoryTools,economyStateToolDeclaration,lifePlanReadToolDeclaration])toolTable.register(declaration);
 sources.register(createLifeSourceAdapter({},{},()=>false));
-const offline=()=>{throw Error('History analysis does not admit live channel input');};
-sources.register(createChannelSourceAdapter({guest:offline,ownerActorId:offline,admit:offline}));
 const classify=message=>sources.classify(message);
 for(let index=0;index<events.length;index++){
   if(events[index].type==='turn/end'&&events[index].data.reason.kind==='completed') {

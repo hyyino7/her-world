@@ -14,7 +14,6 @@ const worker = fileURLToPath(new URL('./lib/worker.mjs',import.meta.url));
 const json = (file,value) => writeFileSync(file,JSON.stringify(value,null,2)+'\n',{mode:0o600});
 const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex');
 export const cache = join(repo,'.cache/measure');
-const sequence = JSON.parse(readFileSync(new URL('./sequence.json',import.meta.url)));
 function pack(root, work, reference, tag) {
   const source = reference ? join(work,'reference') : repo;
   const env = {PATH:dirname(process.execPath)+':/usr/bin:/bin',HOME:work,TMPDIR:work,
@@ -57,7 +56,7 @@ export async function experiment(action, {reference = false,confine = false,tag,
       const id = String(++n).padStart(3,'0') + '-baseline';
       const dest = join(output,id), root = join(dir,'workspace'), home = join(dir,'dsh');
       mkdirSync(dest);
-      const capture = await captureServer({file:join(dest,'http.jsonl'),intervalMs:sequence.requestIntervalMs,reply:meta=>meta.reply});
+      const capture = await captureServer({file:join(dest,'http.jsonl'),intervalMs:250,reply:meta=>meta.reply});
       const cleanup = new AsyncDisposableStack();
       cleanup.defer(capture.close);
       try {

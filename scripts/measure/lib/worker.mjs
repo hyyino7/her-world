@@ -15,10 +15,9 @@ if (config.probe) {
   writeFileSync(join(dir,'probe.json'),JSON.stringify(probe));
   assert.ok(probe.denied,'无关回环端口没有被系统拒绝 '+probe.code);
 }
-const sequence = JSON.parse(readFileSync(new URL('../sequence.json',import.meta.url)));
-fixtureClock(dir,sequence.days[0]);
+fixtureClock(dir,'2026-11-26T09:00:00+07:00');
 const state = {id:config.id, blocked:[], step:{id:'startup',attempt:1},
-  reply:() => ({text:sequence.defaultReply})};
+  reply:() => ({text:'SYNTHETIC_我收到了。'})};
 const {openProfile} = await import('./profile.mjs');
 const profile = await openProfile({...config,root,dir,repo,state});
 if (config.resumeChecks) {
