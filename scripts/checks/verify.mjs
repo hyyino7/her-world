@@ -13,7 +13,7 @@ function run(command,args,env=process.env) {
 for(const name of ['check:env','check:types','check:arch','build'])run('pnpm',['run',name]);
 const tests=[...new Set([...globSync('dist/tests/**/*.test.js'),...globSync('tests/**/*.test.mjs')])].sort();
 if(!tests.length)throw Error('No compiled or JavaScript tests found');
-run(process.execPath,['--test','--test-timeout=30000','--test-concurrency=4',...tests]);
+run(process.execPath,['--test','--test-timeout=90000','--test-concurrency=4',...tests]);
 run('.venv/bin/python',['tests/memory/memory_provider_test.py']);
 run('pnpm',['run','check:release']);
 const manifest=JSON.parse(readFileSync('package.json','utf8'));

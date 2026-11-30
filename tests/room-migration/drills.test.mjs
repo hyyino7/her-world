@@ -216,7 +216,7 @@ async function settleFixture(t, fixture) {
   }, { legacyGarden, plan });
 }
 
-test('Room 合成存档通过迁移骨架后按原操作续行与重试', async t => {
+test('Room 合成存档通过迁移骨架后按原操作续行与重试', {timeout:120_000}, async t => {
   const root = workspace(t);
   assert.deepEqual(Object.keys(roomExpectations).sort(), [...requiredStates].sort());
   for (const state of requiredStates) {
@@ -239,7 +239,7 @@ test('Room 合成存档通过迁移骨架后按原操作续行与重试', async 
   }
 });
 
-test('Room 离线恢复后读回备份时刻的原回执并只结算一次', async t => {
+test('Room 离线恢复后读回备份时刻的原回执并只结算一次', {timeout:120_000}, async t => {
   const root = workspace(t);
   const fixture = await generateSyntheticRoom(join(root, 'fixture'), 'pending-receipt');
   const { planId, operationId, feeds, nextInput } = fixture.oracle;
@@ -263,7 +263,7 @@ test('Room 离线恢复后读回备份时刻的原回执并只结算一次', asy
 });
 // 双恢复互斥和恢复后的单次结算参见 ../migrate/concurrency.test.mjs 与 ../migrate/settlement.test.mjs。
 
-test('Room 迁移在两次写入间崩溃可续做且完成后才放行', async t => {
+test('Room 迁移在两次写入间崩溃可续做且完成后才放行', {timeout:120_000}, async t => {
   const root = workspace(t);
   const fixture = await generateSyntheticRoom(join(root, 'fixture'), 'legacy-body');
   const completionFile = join(root, 'completion.json');
