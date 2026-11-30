@@ -125,7 +125,7 @@ pnpm run check:downgrade --baseline v0.10.0 --candidate HEAD
 pnpm run check:downgrade
 ```
 
-`--baseline` 可重复，默认取主人日常机器和隔离机实际装着的版本，现在是本地标签 `v0.10.0` 和 `v0.10.1`，主人升级后改成新的版本（[决定](decisions.md#test-scope-solo)）。要测更老的版本时用 `--baseline v0.9.0`、`--baseline v0.6.0` 显式加上。`--candidate` 接受本地 git 引用或已冻结的 `.tgz`，默认 `HEAD`。git 输入按指定提交执行 `git archive` 和 `pnpm pack`。每条基准线独占一个临时 HOME、DSH_HOME 和工作区。包管理器通过本地 tgz 离线安装，Channels 的两个依赖取自已恢复的开发环境，宿主提供 DSH peers。默认宿主是 `/Applications/DeepSeek Harness.app`。运行另一份已安装的宿主时传 `--host "/绝对路径/DeepSeek Harness.app"`。每条命令只验证选中的宿主。发布只要求 rc.5 的报告；本机没有 rc.1 宿主，主人决定不跑 rc.1。
+`--baseline` 可重复，默认取主人日常机器和隔离机实际装着的版本，现在是本地标签 `v0.10.0` 和 `v0.10.1`，主人升级后改成新的版本（取舍见源码检出里 `docs/decisions.md` 的「测试按一个人用的项目定量」）。要测更老的版本时用 `--baseline v0.9.0`、`--baseline v0.6.0` 显式加上。`--candidate` 接受本地 git 引用或已冻结的 `.tgz`，默认 `HEAD`。git 输入按指定提交执行 `git archive` 和 `pnpm pack`。每条基准线独占一个临时 HOME、DSH_HOME 和工作区。包管理器通过本地 tgz 离线安装，Channels 的两个依赖取自已恢复的开发环境，宿主提供 DSH peers。默认宿主是 `/Applications/DeepSeek Harness.app`。运行另一份已安装的宿主时传 `--host "/绝对路径/DeepSeek Harness.app"`。每条命令只验证选中的宿主。发布只要求 rc.5 的报告；本机没有 rc.1 宿主，主人决定不跑 rc.1。
 
 rc.5 的原生附件库首次保存电视帧时会逐级打开父目录并执行 `fsync`，因此 C4 仅为合成 `DSH_HOME` 的每一级祖先目录节点增加 `literal` 只读权限，根目录 `/` 已由共用策略放行。
 
