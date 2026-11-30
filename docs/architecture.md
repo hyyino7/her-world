@@ -550,7 +550,7 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 
 - **召回**按照 5.9.2 的首步和请求写入顺序准备。压缩成功结束只标记召回状态，下一个符合条件的首步再查询并替换（`core/native/agent.ts:294`、`core/native/recall.ts:22-25`）。
 - **动态段退休**：环境、事实、情绪状态、经济这些尾部动态段，只保留最新一份，旧快照在打开的请求里替换掉（`core/native/prompt.ts:27-63`，`core/native/agent.ts:173-185` 调用）；已废弃的旧段名也在这里清掉（`core/native/prompt.ts:14-15,68-86`）。
-- **压缩**：Memory 开启时，按设置的轮数或闲置分钟数做一次原生压缩，摘要核验观察来源、Bank 和撤回状态后才写进 Memory（`memory/batch.ts:19-28,90-101,49-81`）；Memory 关闭时不记批次（`:20`）。预设自带的 DSH 压缩另算，不归 Her World 管。
+- **压缩**：Memory 开启时，按设置的轮数或闲置分钟数触发后台整理，两次之间受最短间隔约束；Memory 关闭时不记批次。「当面」先生成材料、下一轮首步落下并保留最近 K 轮，「生活」走 `compactNow`，摘要按实际来源核验后才写进 Memory，见[伙伴压缩](#companion-compaction)。标准预设自带的 DSH 压缩另算，不归 Her World 管。
 
 | 会话身份 | 会话策略（现状） | 组装方案（现状） | 测试 |
 | --- | --- | --- | --- |
@@ -961,9 +961,9 @@ Life 和 Channels 经 `companionPorts` 各自确认旧 home 的生活事务及 Q
 
 **当面的落盘替换。** 后台用 `runMaintenance` 冻结[最近 K 轮](product.md#数值表)以前的区间，释放维护锁后生成材料。Memory 先记待落盘，再用材料 ID 幂等写入 Bank，取得条目 ID 后标为就绪。来源空或被撤回则记 `withheld`。每会话同时只有一份活动材料，跨触发复用延后。
 
-Memory 经 `companionPorts` 登记 `readyCompactionMaterial` 和 `reportCompactionLanding`。下一轮首步复核来源、绑定、节点序号和投影摘要值后，Core 用 `compactRegion` 落下材料。宿主写出同一事务的摘要和相邻精确替换，即可在日志刷盘后记已落并扣减覆盖的轮数。只有事务号或只有摘要时恢复为就绪。区间发生变化的材料标为丢弃，已写入 Bank 的条目继续按来源校验。等待材料期间可以照常聊。
+Memory 经 `companionPorts` 登记 `readyCompactionMaterial` 和 `reportCompactionLanding`。下一轮首步复核来源、绑定、节点序号和投影摘要值后，Core 用 `compactRegion` 落下材料。宿主写出同一事务的摘要和相邻精确替换，即可在日志刷盘后记已落并扣减覆盖的轮数，不要求成功的 `compaction/end`：替换事件一折叠，可见面就已换掉原节点（`DSH:dsh-session/src/surface.ts:538-552`）；rc.5 冷读只有摘要和替换、没有结束事件的日志前缀时照样接受，替换仍可见，宿主追加 `session/end-seed`。只有事务号或只有摘要时恢复为就绪。区间发生变化的材料标为丢弃，已写入 Bank 的条目继续按来源校验。等待材料期间可以照常聊。
 
-**请求前撤回。** 「当面」「生活」每次 `agent/request` 逐项复核可见检查点。失效或无法证明时，用空 `system/message` 替换该节点，沿用召回块撤下的事件形状。上下文组成面板会多估被撤下的长度，压力计价读取当前可见面。召回查询继续用自身的撤回守卫。已在会话中的原话、召回块、精读工具结果以及其他会话的复述按现有聊天历史处理。
+**请求前撤回。** 「当面」「生活」每次 `agent/request` 逐项复核可见检查点。失效或无法证明时，用空 `system/message` 替换该节点，沿用召回块撤下的事件形状。上下文组成面板会多估被撤下的长度，压力计价读取当前可见面。召回查询继续用自身的撤回守卫。已在会话中的原话、召回块、精读工具结果以及其他会话的复述按现有聊天历史处理。取舍和代价见[第二批的撤回边界](decisions.md#companion-compaction-withdrawal)。
 
 ### 10.6 特殊情况
 
@@ -977,6 +977,11 @@ Memory 经 `companionPorts` 登记 `readyCompactionMaterial` 和 `reportCompacti
 - **旧数据**：
   - 编程模板摘要和规则片段保留作证据，不参与回想；来源无法识别的，标为来源未知。
   - 旧 home 先按资格判定，再决定交接还是新建。
+- **伙伴压缩第二批的降级**：
+  - 退到 0.10.1 或 0.10.0：伙伴预设能打开。落下的材料是宿主标准的压缩事件，撤下是空 `system/message`，和召回撤下同形，旧版照常续聊。`companion-compaction-material`、`companion-compaction-sources` 旧版不读不删。旧版后台整理从下一次压缩起照旧走 `compactNow`。未落下的材料升回后先核对区间，没变就落，变了就丢弃。在旧版里撤回的情况见[撤回边界](decisions.md#companion-compaction-withdrawal)的最后一条。
+  - 退到 0.6.0：两份伙伴预设打不开；旧 home、Room、Desktop 按各自的原会话 ID 续聊，日志保留，升回能读。
+  - 记忆库新摘要多了 `material_id`、来源更窄。0.10.1 按模板筛选，0.10.0、0.6.0 按 `pet_summary` 选候选再验范围、来源和资格，三个旧版都能容纳。
+  - 换包往返的检查见 [C4](development.md#c4-插件降级往返)。
 - **主人没选伙伴预设**：普通 DSH 助手，不进记忆；设置页提示在伙伴工作区新建对话时选「当面」。
 - **打包**：从 npm 原包安装（`scripts/install-dsh.mjs:259-262`）后，预设和压缩依赖都能解析。
 
