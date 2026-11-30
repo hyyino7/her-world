@@ -637,6 +637,7 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 
 #### 5.9.2 请求与召回的现行接点
 
+- 首步先补采其他待办，整库扫描暂缓本轮排队的主人发言，召回完成后在同一绑定下定向采集这些发言，再把采集前取得的召回块送入模型（`src/core/native/agent.ts:280–335`、`src/core/native/memory.ts:177–197`）。
 - `agent/pre-step` 首步按当轮输入查询并在等待后复核作用域，召回插在新输入前，旧召回由 `agent/request` 在打开的请求里替换为空消息，锁定版 DSH 在模型消息中省略空系统消息。旧 Life 工具结果在空闲时准备，下次请求用位置替换和 `compaction/prune` 瘦身，保留原事件和工具配对。未知来源、回顾、接管、未完成轮次和最新轮次受保护（`src/core/native/agent.ts:125–139,173–185,264–309`、`src/core/native/recall.ts:26–44`、`src/core/native/history-maintenance.ts:35–58,66–115`、`tests/core/history-maintenance.test.ts:124–155`、`node_modules/@deepseek-ai/dsh-llm/lib/index.js:81–94`、`node_modules/@deepseek-ai/dsh-session/lib/index.js:206–229`）。
 - Life 与回顾权限名单不同，入队时安装限制，主人接管可解除。首步会返回 `startsRequestSeries:true`，固定提示词变化也会标记新请求系列。工具变化经 DSH 按路由投影，新系列与工具变化的线上差异须分别测量（`src/living/plan/tool-policy.ts:11–33,49–73`、`src/core/native/agent.ts:104–115,246–253,287–289`、`src/core/native/prompt.ts:128,143–149`、`node_modules/@deepseek-ai/dsh-llm/lib/index.js:2332–2350`）。
 - Memory 批处理核验摘要来源、Bank 和撤回状态后才接纳摘要，原生检查点仍留在会话日志。主动召回工具返回文本，撤回工具针对后续 Bank 召回。Bank 返回结构化条目及版本，Core 当前缓存投影文本并返回来源 ID；观察含 `actor_id`、`source_kind`，召回投影提供 `speakers`、`source_roles` 和归因证据。`native-visible-memories` 与 `native-visible-sources` 用来排除检查点内已可见的记忆及来源（`src/memory/batch.ts:32–81`、`src/core/native/conversation.ts:297–315,416–423`、`src/core/native/memory.ts:119–133,161–164,216–222`、`src/memory/client.ts:11–17`、`src/memory/provider.py:565–603`）。

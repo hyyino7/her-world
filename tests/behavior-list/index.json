@@ -2284,6 +2284,60 @@
       "name": "C3 rc.5 两份预设隔离执行五条压缩路径并完整提交事务",
       "l1Stage": "阶段 1",
       "families": []
+    },
+    {
+      "id": "OLD-MEMORY-01",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/old-session-memory.test.mjs",
+      "name": "旧标准会话升级后，新当面首轮带关键词",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "OLD-MEMORY-02",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/old-session-memory.test.mjs",
+      "name": "旧标准会话升级后，新当面首轮不带关键词",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "OLD-MEMORY-03",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/old-session-memory.test.mjs",
+      "name": "超出 recent 窗口后，带关键词的首轮仍应召回早期猫名",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "OLD-MEMORY-04",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/old-session-memory.test.mjs",
+      "name": "未完成的旧轮留有 queued 主人补充，新当面首步补采并召回",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "OLD-MEMORY-05",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/old-session-memory.test.mjs",
+      "name": "决定 7：升级后普通旧会话的新事实留在原生日志，不能进入伙伴记忆",
+      "l1Stage": "阶段 1",
+      "families": []
+    },
+    {
+      "id": "OLD-MEMORY-06",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/old-session-memory.test.mjs",
+      "name": "新当面首步暂缓本轮问题，另一会话可补采旧待办，取消或换绑可释放",
+      "l1Stage": "阶段 1",
+      "families": []
     }
   ]
 }

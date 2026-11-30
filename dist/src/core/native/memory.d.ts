@@ -15,6 +15,7 @@ export declare class NativeMemory {
     readonly runtime: CoreRuntime;
     readonly connection: MemoryConnection;
     private readonly contextBySession;
+    private readonly deferredStatements;
     private closed;
     lastError?: string;
     clear(sessionId: string): void;
@@ -50,6 +51,11 @@ export declare class NativeMemory {
     private materialize;
     private contextFor;
     capture(sourceIds: readonly string[], binding: NativeMemoryBinding): Promise<void>;
+    /** Only native turn admission may hold queued inputs across the first recall. */
+    static deferStatements(memory: NativeMemory, storageId: string, inputs: readonly string[]): {
+        sourceIds: string[];
+        release: () => void;
+    } | undefined;
     prepare(sessionId: string, expected?: {
         workspaceId: string;
         path: string;

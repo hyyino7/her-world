@@ -11,6 +11,8 @@ import { nativeResult } from './result.js';
 import type { PetCoreHost } from '../index.js';
 import { registerWorldPrompt, retireLegacyPrompt, retireDynamicContext } from './prompt.js';
 import { WorldRecall } from './recall.js';
+import { NativeMemory } from './memory.js';
+import { Rejection } from '../storage.js';
 import type { PetWorld } from '../../world/service.js';
 import {matchesNativeScope,type NativeScope,type NativeSourceSelection} from './conversation.js';
 import {installCompanionFoundation} from '../companion-foundation.js';
@@ -237,6 +239,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     let saved=turns.get(payload.agent.id);
     const first=!saved || saved.turn!==payload.turn;
     let stepInputs: ReturnType<typeof selectStepSources>;
+    let firstInputs: string[] = [];
     if(first) {
       const accepted=selectStepSources(payload.agent,payload.messages);
       if(!accepted?.length)return {kind:'reject'};
@@ -257,7 +260,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
         await ctx.get('petTranscripts')?.restore();
         if(!currentTurn(payload.agent.id,saved))return {kind:'reject'};
       }
-      host.native.observeInputs(payload.agent.id,payload.turn,accepted.map(({message})=>message),scope);
+      firstInputs=host.native.observeInputs(payload.agent.id,payload.turn,accepted.map(({message})=>message),scope);
     }
     if(!sameNativeScope(payload.agent.id,saved!.scope)||!currentExtensions(saved!))return {kind:'reject'};
     if(!first) {
@@ -274,32 +277,49 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
         releaseLifePolicy(payload.agent);
       }
     }
-    if(saved!.background) {
-      if(!currentTurn(payload.agent.id,saved!))return {kind:'reject'};
-      await host.native.begin(payload.agent.id,payload.turn,payload.messages,payload.signal,{
-        cancel:()=>payload.agent.cancel({kind:'user'}),
-      });
-      if(!currentTurn(payload.agent.id,saved!))return {kind:'reject'};
-    }
+    const memory = first ? host.native.memoryFor(payload.agent.id) : undefined;
+    const deferred = memory && NativeMemory.deferStatements(memory, scope.storageId, firstInputs);
+    const canContinue = () => !payload.signal.aborted && currentTurn(payload.agent.id,saved!);
     let text='';
     let checkMemory: (()=>void)|undefined;
-    if(first) {
-      const memory=host.native.memoryFor(payload.agent.id);
+    try {
+      if(saved!.background) {
+        if(first ? !canContinue() : !currentTurn(payload.agent.id,saved!))return {kind:'reject'};
+        await host.native.begin(payload.agent.id,payload.turn,payload.messages,payload.signal,{
+          cancel:()=>payload.agent.cancel({kind:'user'}),
+        });
+        if(first ? !canContinue() : !currentTurn(payload.agent.id,saved!))return {kind:'reject'};
+      }
       if(memory)try {
         const binding=await memory.prepare(payload.agent.id,saved!.scope);
-        if(!currentTurn(payload.agent.id,saved!))return {kind:'reject'};
+        if(!canContinue())return {kind:'reject'};
         await syncArchives();
-        if(!currentTurn(payload.agent.id,saved!))return {kind:'reject'};
+        if(!canContinue())return {kind:'reject'};
         host.native.useTranscript(payload.agent.id,[...payload.agent.session.surface.nodes],payload.agent.session.snapshotEvents());
         const query=payload.messages.flatMap(message=>message.content.flatMap(part=>part.type==='text'?[part.text]:[])).join('\n');
         await memory.recall(payload.agent.id,query,true,binding);
-        if(!currentTurn(payload.agent.id,saved!))return {kind:'reject'};
-        text=memory.context(payload.agent.id);
+        if(!canContinue())return {kind:'reject'};
+        memory.assertBinding(binding);
+        const recalled = memory.context(payload.agent.id);
+        if (deferred) {
+          try { await memory.capture(deferred.sourceIds, binding); }
+          catch (error) {
+            const code = error instanceof Rejection ? error.detail.code
+              : error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+            if (code === 'STALE_BINDING') throw error;
+            memory.unavailable(error);
+            ctx.logger('chatpet-memory').warn('Conversation retained; Memory write pending',error);
+          }
+          memory.assertBinding(binding);
+        }
+        text=recalled;
         checkMemory=()=>memory.assertBinding(binding);
       }catch(error){memory.clear(payload.agent.id);memory.unavailable(error);ctx.logger('chatpet-memory').warn('Memory unavailable; native chat continues',error);}
-      else host.native.memory?.clear(payload.agent.id);
+      else if(first)host.native.memory?.clear(payload.agent.id);
+    } finally {
+      deferred?.release();
     }
-    if(payload.signal.aborted)return {kind:'reject'};
+    if(first ? !canContinue() : payload.signal.aborted)return {kind:'reject'};
     const finishEntry=host.native.usageEvidence.beginStep(payload.agent.id,stepInputs ?? [],payload.signal);
     let entered=false;
     try {
