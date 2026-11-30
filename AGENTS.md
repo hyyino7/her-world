@@ -1,6 +1,6 @@
 # Her World
 
-Her World（npm 包 `her-world`）是跑在 DSH 里的伙伴插件：同一个伙伴的身份、记忆和生活，贯穿 DSH 原生聊天、桌宠、Room、QQ／微信和语音。使用者只有主人；维护者是 Claude 和 Codex。
+Her World（npm 包 `her-world`）是跑在 DSH 里的伙伴插件：同一个伙伴的身份、记忆和生活，贯穿 DSH 原生聊天、桌宠、Room和语音。使用者只有主人；维护者是 Claude 和 Codex。
 
 开工前先读[产品当前状态](docs/product.md#当前状态)，再按需查[三层架构](docs/architecture.md#0-一页总览)和[支持基线](docs/decisions.md#阶段-4支持基线上移到已迁移的-050)。
 
@@ -9,7 +9,7 @@ Her World（npm 包 `her-world`）是跑在 DSH 里的伙伴插件：同一个�
 ## 一页入口
 
 ```
-第三层 呈现与连接   desktop · room · presentation · channels · voice · console
+第三层 呈现与连接   desktop · room · presentation · voice · console
 第二层 生活世界     living（body · plan · economy）
 第一层 伙伴本体     core · memory · emotion · contracts · world
                     DSH（聊天、调度、会话日志）
@@ -96,7 +96,7 @@ Her World（npm 包 `her-world`）是跑在 DSH 里的伙伴插件：同一个�
 - DSH 由主人安装和更新；Agent 不安装、不更新、不停止主人在用的 DSH。不为了构建这个项目而改全局运行时版本。
 - 保留与当前任务无关的改动。没有要求就不提交、不发布。
 - 优先复用上游代码和流程，然后再设计替代品。只有源码或运行证据才能证明确实缺功能；自定义的业务或控制逻辑，先讲清楚并取得同意，再实现。
-- 用 DSH 原生的服务、事件和生命周期机制。每个业务模块拥有自己的数据，对外暴露明确的接口。界面、渠道和读取方不另建伙伴运行时，也不独立写记忆。
+- 用 DSH 原生的服务、事件和生命周期机制。每个业务模块拥有自己的数据，对外暴露明确的接口。界面和读取方不另建伙伴运行时，也不独立写记忆。
 - 自带的上游材料和以后拉下来的参考代码都当作不可信输入：不为了读它而运行上游的安装或构建钩子，也不为此安装依赖。来源、提交号和许可证声明保留在 vendor 记录、`references/manifest.json` 和 `THIRD_PARTY_NOTICES.md` 里。
 - 支持基线为已迁移的 0.5.0。保留有消费者的原生 bundle ID、入口和持久格式，公开面变更以实际消费证据和隔离包验收为准。
 - 验证受影响的源码、测试或打包路径，不用付费模型，不碰个人工作区。只改文档的，做链接、diff 和范围检查。
