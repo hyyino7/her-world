@@ -278,4 +278,13 @@
 
 ## 执行结果
 
+- 起点 `ab1e4d4`，分支 `codex/truth-switch`。起点工作树干净。
+- 环境恢复通过：`mise install`、`uv venv --managed-python`、`uv pip install --python .venv/bin/python -r vendor/mnemosyne/requirements-test.lock`、`pnpm install --frozen-lockfile --ignore-scripts`。
+- 起点 `pnpm run build` 通过，构建后工作树干净。
+- 停在 T1 建表前。T1 开头和执行要求写六张表，紧接着逐名定义七张：`pet_record`、`pet_record_version`、`pet_record_request`、`pet_record_export`、`pet_record_migration`、`pet_record_notice`、`pet_record_draft`。经逐项计数确认；`pet_record_notice` 和 `pet_record_draft` 是同一项目符号下的两个表名。
+- 建议确认以七个具名表为准，将总数更正为七。这样 T6 的一次性提示和冲突草稿各有方案指定的表。若总数必须为六，需要先明确合并哪两项及合并后的持久格式。
+- T1–T9 待执行，无实现提交。T9 的现有条目和 TS 场景均待处理。
+- 验收未运行：各提交后的快测（含 Python 适配层和架构检查）、最终行为清单、`test:native-life`、C5 直换旧包矩阵、打包与包检查。
+- 未验证：第二段全部、C4、真实副本、L3、主人验收。
+
 ## 审查结论
