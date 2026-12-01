@@ -280,6 +280,14 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
 - `pnpm run test:native-life` 本次跳过，main 的 `agent-preset/not-found` 夹具缺口仍使原生 home 创建和闹钟接线待验。L3、真实模型和主人验收未做。架构措辞及 `worldSwitch.js` 与副本 `alarm.js` 的一致性按原分工留待 Claude。临时产品文案无。
 - 合并前单独修复原生夹具：Life 和 Room 共用「当面」「生活」预设的挂载、解析和宿主模块加载；Life 初始化临时宿主配置，回顾场景改用「当面」采集原话，并核对纠正和撤回保留独立原话。`pnpm run test:native-life` 通过（含闹钟、原生历史和回顾）；`node scripts/checks/check-native-room.mjs` 通过，`pnpm run test:native-room` 的拍照需独立 Electron 窗口进程，待验。`node --test tests/behavior-list/attention-sequence.test.mjs` 21 项通过。
 
+**第二段 B2–B7：开工核对后停止。**
+
+- 分支 `codex/review-driver`，起点 `3f45c9f`，开工时工作区干净。B2–B7 均未提交。
+- B2（本方案第 118 行）引用的 `src/world/life/runtime.js:145` 是 `say()`，`queued()` 实际在第 155 行。`reconcile()` 第 272–283 行查过原生日志后，即使消息不在队列，只要会话仍在运行也保留回执。方案列出的三种去向未说明 `sayOwn` 遇到这一状态时如何处理。
+- B4（本方案第 136–145 行）要求记录 `day` 和 `messageId`。`src/world/life/runtime.js:665–671` 无参调用 `afterReview`，`src/living/plan/plugin.ts:357–360` 和 `src/core/native/conversation.ts:169–174` 只转交会话 ID。方案未指定两个字段的取值路径，直接扩展 Core 回调会涉及「允许修改」之外的文件。
+- `git status --short --branch`、`git log -1 --oneline` 和 `nl -ba` 源码核对完成。按停止条件，仅记录本段结果。B2 修前失败测试、B5 凌晨日期复现、逐提交快测和最终构建、架构、行为清单、原生、打包检查均未运行。
+- C4 场景和实机往返、L3、主人验收均未验证。临时产品文案无。
+
 ## 审查结论
 
 第一段（A0–A3）和 B1 两层审查（Codex 只读审查，Claude 核实，2026-12-01）。
