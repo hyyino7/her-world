@@ -430,6 +430,30 @@
 - 七个修复提交的构建均通过，架构检查通过，新增违规 0。
 - 最终验收中，构建 1 通过、0 失败，行为清单索引 11 通过、0 失败，L1/L2 行为 274 通过、0 失败，真源切换专测 31 通过、0 失败，原生 Life 3 通过、0 失败，C5 直接换旧包（含 0.6.0 正式原包）52 通过、0 失败。
 
+### 第二段
+
+- 验证源为 `codex/truth-switch` 的 `d29b4ff`。起点 `74aaf17` 的 `pnpm run build` 通过。
+- 高风险文件范围：`scripts/install-dsh.mjs` 只加 S3 的离开、接入与搬迁来源 Bank 核对，在设备运行时、备份、搬迁之前及实际换包之前各执行一次。不改修复配置路径。 `scripts/lib/offline-backup.mjs` 只在 `protectedCoreKinds` 加一项 `memory-withdrawal-log`。
+- `a4979fe` S1：共用记录导出判定，逐份核对换包条件。`718f4cd` S1：串行准备换包，等在途写入后再核对。
+- `9716425` S2：在 Console 提供准备换包和五种核对结果。`b444e87` S2：用共用核对状态直接呈现结果，保留单一词表。
+- `fbc6b70` S3：换包前核对要离开和接入的 Bank，状态不明停止换包。`13e6755` S3：演练换包核对对象与拒绝原因，验证包内加载。`606795b` S3：恢复来源的 Bank 读不出时返回换包原因码。
+- `20be1a4` S4：在同一 Bank 事务记录撤回结果和授权范围。`1c595e8` S4：主人撤回先记意图，再以 Bank 回执结清。
+- `672775e` S5：按受保护的撤回范围补做前身和墓碑。`bdaeaf5` S5：撤回补做完成前关闭资格输出，保留日记和原生聊天。`7c2f79c` S5：恢复旧备份时保留现行撤回凭据。
+- `c177d4e` S6：复用隔离阶段驱动，准备按归档生成回执和恢复。`7886831` S6：按旧包矩阵验证备份恢复、换包阻断和撤回补做。`1203799` S6：恢复演练绑定隔离宿主实际使用的会话目录。
+- `017b944` S7：C4 回顾播种按运行中包选择日记写入入口。
+- `cf0efa5` S8：用隔离进程核对副本迁移、旧包读取与再次升级。`917862a` S8：核对真实旧包读回并验证合成哨兵无输出。`48ae55b` S8：写明换包、旧备份恢复和隔离副本的操作方式。`d29b4ff` S8：核验隔离安装清单和包内文件，拒绝跨副本链接。
+- `pnpm run build && pnpm run test:behavior-list` 通过，索引 11 项，L1/L2 行为 283 项，失败 0。首轮因并行构建清空 `dist/` 作废，最终串行重跑。
+- `pnpm run test:native-life` 3 项通过。 `.venv/bin/python tests/memory/memory_provider_test.py` 41 项通过。 `pnpm run check:arch` 通过，新增违规 0。
+- 快测：`node --test tests/behavior-list/truth-switch.test.mjs` 33 项，`node --test tests/behavior-list/room-cross-surface.test.mjs` 7 项。`node --test tests/behavior-list/setup-config.test.mjs tests/core/core-install-config.test.mjs tests/regressions/audit-r3-portable-memory.test.mjs` 48 项。`node --test tests/behavior-list/truth-switch-withdrawal.test.mjs tests/memory/native-memory-flow.test.mjs` 7 项，均全绿。
+- 额外快测 `node --test tests/infrastructure/offline-backup.test.mjs` 13 通过、1 失败（原预算提醒），`node --test tests/core/capabilities.test.mjs` 两条旧能力清单断言失败。三条在 `74aaf17` 的临时归档复现。
+- 下列 `$V060` 为 `/Users/hy-yin/Developer/Projects/Dafeiyu-World/.cache/official-v060/her-world-0.6.0.tgz`。
+- `pnpm run check:truth-switch --official-v060 "$V060"`。直接换旧包按 v0.12.0、v0.13.0-rc.1、v0.13.0-rc.2、v0.6.0 正式原包各 13 通过，合计 52/0。恢复旧备份同四个基准各 1 项旧包启动通过、1 项生成回执环境失败，均为 `ENV_DSH_RUNNING`。实际恢复未开始，日常 DSH 仍在运行。证据 `/private/var/folders/3y/j8zdfcfs23n4dy7fxyhhc_ph0000gn/T/her-world-c5-9oBhGS/result.json`。
+- `pnpm run check:downgrade --baseline v0.13.0-rc.2 --baseline v0.6.0 --official-v060 "$V060" --candidate HEAD`。v0.13.0-rc.2 通过 104 项，v0.6.0 通过 111 项含正式原包指纹核对，失败 0。C4/C5 的 DSH rc.1 未适用。C4 证据 `.cache/downgrade-roundtrip/run-R9yH9n/result.json`。
+- `node --test tests/migrate/records-checkpoint.test.mjs` 通过。仅用合成副本，3 份迁入、3 份导出，旧包读回和再升级一致。输出、stderr、日志无哨兵。拒绝已切换副本和指向副本外的安装清单。
+- `pnpm pack --pack-destination .cache/truth-switch-pack.M8P6rE`、`pnpm run check:package .cache/truth-switch-pack.M8P6rE/her-world-0.13.0-rc.1.tgz` 通过，包内 1017 项。包内 setup 实际加载相对路径 `dist/src/memory/records/export-check.js`。
+- 源码取舍：状态 RPC 用显式缺席回执确认查无操作号，旧工具继续返回 `pending/settled`。旧备份恢复到尚未迁移的 Bank 时，旧包改动进入 T3 首版，核对只导入一次。C5 的放行验证用核对后才触发的解释器准备失败阻止注册表换包。
+- 审查结论原样保留。各提交按阈值核过。待验证：C5 恢复旧备份及其 setup 实机演练、实际发布上一版与主人提供的真实副本检查点、L3、主人验收。
+
 ## 审查结论
 
 第一段（`ab1e4d4..466fb3c` 的代码提交）两层审查：Codex 只读审查，Claude 逐条读代码核实，另用临时探针测试复现了第 2 条（探针未提交）。结论：**有 6 条必须修，返工后复查；拍板点 1 已按推荐确认，作为第 7 条一并返工。**
