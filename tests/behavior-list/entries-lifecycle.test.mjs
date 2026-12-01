@@ -328,7 +328,7 @@ async function reviewFixture(t, runReview) {
     const input = call.messages.find(message=>message.source.kind==='dsh-world-life');
     if (input?.source.purpose==='review') {
       const path = join(f.repo,'.chatpet','diary',input.source.reviewDay+'.md');
-      await runReview(f,call,path);
+      await runReview(f,call,path,input.source.reviewDay);
     } else if (input && !('facts' in input.source)) {
       await submitPlan(call,[]);
     }
@@ -871,9 +871,9 @@ if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1]))
   for (const [key,states] of [['body',[false,true,true]],['economy',[true,true,false]]]) {
     test(`卸载 ${key} 后 Life 回顾仍调度并写入原日期日记`,async t=>{
       const written = [];
-      const f = await reviewFixture(t,async (_f,call,path)=>{
-        await call.tool('write',{file_path:path,content:'Scripted diary.'});
-        written.push({call,path});
+      const f = await reviewFixture(t,async (_f,call,path,day)=>{
+        assert.match(await call.tool('pet_diary_write',{day,text:'Scripted diary.'}),/已保存/);
+        written.push({path,day});
       });
       await f.unload(key);
       f.states(states);
@@ -893,9 +893,10 @@ if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1]))
       t.mock.timers.tick(1000);
       const call = await eventually(()=>f.calls.find(call=>call.messages.some(message=>message.source.purpose==='review')),'Life 回顾已调度');
       await call.agent.whenIdle();
-      const [{path}] = written;
+      const [{path,day}] = written;
       assert.equal(path,join(f.repo,'.chatpet','diary','2026-11-15.md'));
       assert.equal(readFileSync(path,'utf8'),'Scripted diary.');
+      assert.equal((await f.core.records.forWorkspace(f.id).read({record:'diary',key:day})).text,'Scripted diary.');
       assert.ok(!(await f.life.snapshot(f.id)).life.pendingReviews?.some(row=>row.day==='2026-11-15'));
       assert.equal(f.saved(call.agent.id).events.filter(event=>event.type==='turn/end').at(-1).data.reason.kind,'completed');
       f.states(states);
@@ -904,13 +905,13 @@ if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1]))
 
   test('暂停 Life 取消回顾轮次但同一回顾的文件授权仍可复核',async t=>{
     const entered = Promise.withResolvers(), release = Promise.withResolvers();
-    const f = await reviewFixture(t,async (_f,call,path)=>{
-      entered.resolve({call,path});
+    const f = await reviewFixture(t,async (_f,call,path,day)=>{
+      entered.resolve({call,path,day});
       await release.promise;
     });
     t.mock.timers.tick(1000);
     await eventually(()=>f.calls.some(call=>call.messages.some(message=>message.source.purpose==='review')),'回顾已准入');
-    const {call,path} = await entered.promise;
+    const {call,path,day} = await entered.promise;
     try {
       await f.life.control(f.id,false);
       f.states([true,true,true]);
@@ -919,10 +920,11 @@ if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1]))
       assert.equal(f.core.native.sourceTable.admit({sessionId:call.agent.id,message:call.messages[0]}).kind,'rejected');
       // Native cancellation blocks dispatch. A separate signal isolates the
       // already admitted review's file grant from that cancellation.
-      await assert.rejects(call.tool('write',{file_path:path,content:'Cancelled write'}),error=>error===call.signal.reason);
+      await assert.rejects(call.tool('pet_diary_write',{day,text:'Cancelled write'}),error=>error===call.signal.reason);
       await assert.rejects(call.tool('read',{file_path:path}),error=>error===call.signal.reason);
       assert.equal(existsSync(path),false);
-      await call.tool('write',{file_path:path,content:'Still authorized'},signal());
+      assert.match(await call.tool('pet_diary_write',{day,text:'Still authorized'},signal()),/已保存/);
+      assert.equal((await f.core.records.forWorkspace(f.id).read({record:'diary',key:day})).text,'Still authorized');
       assert.equal(await call.tool('read',{file_path:path},signal()),'Still authorized');
     } finally { release.resolve(); }
     await call.agent.whenIdle();
@@ -947,7 +949,9 @@ if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1]))
       const at = new Date(Number(day.slice(0,4)),10,Number(day.slice(-2)),12).toISOString();
       assert.ok(store.appendActivity({time:at,sessionId:'home',callId:day,tool:'read',summary:'Saved activity '+day,outside:false}));
     }
-    writeFileSync(join(f.repo,'.chatpet','diary',diaryDay+'.md'),'Saved diary.');
+    const saved = await records.forWorkspace(f.id).write({record:'diary',key:diaryDay,source:'owner',
+      openDays:[diaryDay],requestId:'diary-before-life-unload',bytes:Buffer.from('Saved diary.')});
+    assert.equal(saved.status,'written');
     const checkActivity = async () => {
       assert.deepEqual(await records.library(f.id,'dates'),[diaryDay,activityDay]);
       const journal = await records.library(f.id,'journal',diaryDay);

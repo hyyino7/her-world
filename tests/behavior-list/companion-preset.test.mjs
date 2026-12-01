@@ -341,19 +341,21 @@ test('C1 当面文件工具保护已合上的日记，今天和待补写日期�
   await f.enable();
   const turn=await f.begin(await f.create('diary-face'));
   const path=day=>'.chatpet/diary/'+day+'.md';
-  const closed=path('2026-11-10'), missing=path('2026-11-11');
-  writeFileSync(join(f.repo,closed),'合成原页');
+  const closed='2026-11-10', missing='2026-11-11';
+  writeFileSync(join(f.repo,path(closed)),'合成原页');
   const raw=createLifeStore(join(f.repo,'.chatpet/data/life'),'UTC');
   raw.update(state=>{state.pendingReviews=[{day:'2026-11-11',at:new Date().toISOString(),attempts:0}];});
   for (const name of ['write','edit']) {
-    await assert.rejects(f.tool(turn,name,{file_path:closed,content:'合成改写'}),/日记已经合上/);
-    assert.equal(readFileSync(join(f.repo,closed),'utf8'),'合成原页');
+    await assert.rejects(f.tool(turn,name,{file_path:path(closed),content:'合成改写'}),/记忆库导出的副本/);
   }
-  for (const file_path of [path('2026-11-15'),missing]) {
-    await f.tool(turn,'write',{file_path,content:'合成新页'});
-    assert.equal(readFileSync(join(f.repo,file_path),'utf8'),'合成新页');
+  const write=(day,text)=>f.tool(turn,'pet_diary_write',{day,text});
+  assert.match(await write(closed,'合成改写'),/已经合上/);
+  assert.equal(readFileSync(join(f.repo,path(closed)),'utf8'),'合成原页');
+  for (const day of ['2026-11-15',missing]) {
+    assert.match(await write(day,'合成新页'),/已保存/);
+    assert.equal(readFileSync(join(f.repo,path(day)),'utf8'),'合成新页');
   }
-  await assert.rejects(f.tool(turn,'write',{file_path:missing,content:'重复补写'}),/日记已经合上/);
+  assert.match(await write(missing,'重复补写'),/已经合上/);
   await f.end(turn);
 });
 

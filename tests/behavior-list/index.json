@@ -88,6 +88,15 @@
       "families": []
     },
     {
+      "id": "REC-1-BANK",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/records-move.test.mjs",
+      "name": "Console 保存自述后重启逐字读回并拒绝旧版本保存（有记忆库）",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
       "id": "SEQ-1",
       "categories": [],
       "level": "L1",
