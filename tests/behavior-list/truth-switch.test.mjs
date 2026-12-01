@@ -438,3 +438,15 @@ test('TS-22 日记、自述和快照不进入召回、翻看与撤回候选', as
   await f.end(turn);
   for(const key of [self,diary(),snapshot])await checkRecord(f,records,key,'1',bytes(marker));
 });
+
+test('TS-24 初始化补回缺失的自述后，从记录库恢复原字节', async t => {
+  const f=await setup(t,{console:true}), records=await ready(f);
+  f.workspace.status=async()=>existsSync(f.workspace.path) ? 'ok' : 'missing-dir';
+  await write(records,self,contents,'0','missing-self');
+  unlinkSync(file(f));
+  assert.equal(f.host.workspace.status().state,'unavailable');
+  const preferences=value(await f.host.services.preferences.read(f.host.operator.request('records-initialize'),{}));
+  const result=await f.settings('initialize',{expectedPreferencesRevision:preferences.revision});
+  assert.equal(value(result).state,'ready');
+  await checkRecord(f,await ready(f),self,'1',contents);
+});

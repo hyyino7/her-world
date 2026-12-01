@@ -248,6 +248,17 @@
       "families": []
     },
     {
+      "id": "TS-24",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-24 初始化补回缺失的自述后，从记录库恢复原字节",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
       "id": "C6-1",
       "categories": [],
       "level": "L1",
