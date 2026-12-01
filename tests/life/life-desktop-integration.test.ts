@@ -8,6 +8,7 @@ import type {CompanionBehavior} from '../../src/living/body/plugin.js';
 import type {PetCoreHost} from '../../src/core/index.js';
 import {DEFAULT_COMPANION_SETTINGS} from '../../src/core/companion-settings.js';
 import {CompanionRecordLibrary} from '../../src/core/records.js';
+import {CompanionPorts} from '../../src/core/tables/companion-ports.js';
 import {CompanionLife} from '../../src/living/plan/plugin.js';
 import {DesktopFeatures} from '../../src/desktop/features.js';
 import {mountLivingArea} from '../../src/living/index.js';
@@ -27,7 +28,10 @@ async function fixture(t:TestContext,enabled:boolean,sleeping=false) {
   const events=new Map<string,Set<(...args:any[])=>unknown>>();
   const emit=(name:string,...args:any[])=>{for(const fn of events.get(name)??[])fn(...args);};
   let calls=0,nativeOpens=0,features!:DesktopFeatures,life!:CompanionLife;
-  const host={native:{context:()=>({identity:'Fixture companion'}),attention:{markOwnerEffect(){}}},records:{getLibrary:()=>new CompanionRecordLibrary(root,'UTC')},
+  const companionPorts=new CompanionPorts();
+  companionPorts.register('recordsReady',()=>true);
+  const host={native:{companionPorts,context:()=>({identity:'Fixture companion'}),attention:{markOwnerEffect(){}}},
+    records:{getLibrary:()=>new CompanionRecordLibrary(root,'UTC')},
     workspace:{status:()=>({state:'ready',target}),storageId:()=> 'fixture-storage',companionSettings:()=>settings,
       homeScope(){return {workspaceId:target.id,path:target.path,storageId:this.storageId(),bootId:'fixture-boot',generation:0};},
       readCompanionHome:()=>undefined,
