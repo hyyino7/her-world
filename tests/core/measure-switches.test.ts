@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {companionPresets} from '../../src/core/companion-presets.js';
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test, {type TestContext} from 'node:test';
@@ -9,7 +9,9 @@ import type {Context} from '@deepseek-ai/cordis';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
 import {Session, SessionId} from '@deepseek-ai/dsh-session';
 import type {PetCoreHost} from '../../src/core/index.js';
+import {CoreRecords} from '../../src/core/records.js';
 import type {CoreRuntime} from '../../src/core/runtime.js';
+import type {CoreWorkspace, HomeBinding} from '../../src/core/workspace.js';
 import {apply} from '../../src/core/native/agent.js';
 import {CoreNative} from '../../src/core/native/conversation.js';
 import {measureSwitches} from '../../src/core/native/measure.js';
@@ -83,13 +85,18 @@ async function runHistory(t: TestContext, off: string, upstreamSeries = false) {
   });
   const events = new Map<string, Function[]>();
   let masked = false;
-  const status = {state: 'ready', target: {id: 'world', path: '/fixture'}};
-  const host = {native, workspace: {currentPreset: () => session.header.agentPreset, status: () => status, storageId: () => 'bank'}} as unknown as PetCoreHost;
+  const status = {state: 'ready', target: {id: 'world', path: env.DSH_HOME}};
+  const binding: HomeBinding = {workspaceId: status.target.id, path: status.target.path, storageId: 'bank', bootId: 'fixture', generation: 0};
+  mkdirSync(join(binding.path, '.chatpet', 'diary'), {recursive: true});
+  const workspace = {currentPreset: () => session.header.agentPreset, status: () => status, storageId: () => binding.storageId,
+    homeScope: () => binding, runtime: {config: {dataDir: join(binding.path, 'core')}}} as unknown as CoreWorkspace;
+  const records = new CoreRecords(workspace, native);
+  const host = {native, workspace, records} as unknown as PetCoreHost;
   const tools = {definitions: () => [{name: 'bash'}], register() {}, guard: () => () => {},
     restrict() { masked = true; return () => { masked = false; }; }};
   const ctx = {on(name: string, fn: Function) {
     events.set(name, [...events.get(name) ?? [], fn]); return () => {};
-  }, effect: (fn: Function) => fn(), tools, agents: new Map(), logger: () => ({warn() {}}),
+  }, effect: (fn: Function) => fn(), emit() {}, tools, agents: new Map(), logger: () => ({warn() {}}),
   get: (name: string) => name === 'tokenMeter' ? {estimateMessage: () => 10} : undefined} as unknown as Context;
   const agent = {id: session.id, session, ctx: {tools}, status: 'idle', inbox: {nextTurn: [], nextStep: []},
     runMaintenance: (fn: Function) => fn(new AbortController().signal)} as unknown as Agent;
@@ -98,7 +105,8 @@ async function runHistory(t: TestContext, off: string, upstreamSeries = false) {
   registerLifeToolPolicy(ctx, native.toolTable);
   const adapter = createLifeSourceAdapter(ctx, host, () => true);
   native.sourceTable.register(adapter);
-  t.after(apply(ctx, host, {sessionStatus: () => status} as any));
+  const stop = apply(ctx, host, {sessionStatus: () => status} as any);
+  t.after(async () => { await stop(); await records.close(); });
   const hook = (name: string) => events.get(name)!.at(-1)!;
   let decision;
   for (let turn = 1; turn <= 3; turn++) {
@@ -126,6 +134,7 @@ async function runHistory(t: TestContext, off: string, upstreamSeries = false) {
     await hook('session/event')(session, event);
     await new Promise(resolve => setImmediate(resolve));
   }
+  assert.equal(records.forWorkspace(binding.workspaceId).ready, true);
   const visible = session.surface.nodes.map(seq => session.eventAt(seq));
   const allowed = adapter.branches.life!.toolPolicy!.allows!({name: 'bash'} as any, {} as any, {} as any);
   return {series: decision.startsRequestSeries, masked, allowed, projections: session.snapshotEvents().filter(e => String(e.type) === 'compaction/prune').length,
