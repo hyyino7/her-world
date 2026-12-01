@@ -8,6 +8,7 @@ import type { LifeHost } from './host.ts';
 import type { LifeStore } from './lifeStore.ts';
 import type { Notifier } from './notify.ts';
 import type { PhotoStore } from './photos.ts';
+import type {AppointmentReference} from '../../memory/appointment-reminders.js';
 import type { Alarm, LifeOptions, Review, FactRef } from './types.ts';
 export interface LifeDeps {
     ctx: Context;
@@ -25,10 +26,15 @@ export interface LifeDeps {
     /** Current home ledger total. Unavailable leaves today's spend and reminder untouched. */
     spentToday?: (homeSessionId: string, day: string) => {yuan: number} | {unavailable: true};
     /** Called after verified diary completion when reviewDiaryStatus is provided; legacy hosts receive it on review delivery. */
-    afterReview?: () => void;
+    afterReview?: (day?: string) => void;
     /** Opt-in native write receipt verification; existing old diaries are retained. */
     reviewDiaryStatus?: (day:string,session:Agent['session'],messageId:string) => 'written'|'existing'|'missing';
     selfSnapshot?: (day: string) => string | undefined | Promise<string | undefined>;
+    faceBusyUntil?: () => number | undefined;
+    appointments?: {
+        due(): Promise<(AppointmentReference & {text: string})[]>;
+        delivered(sessionId:string, appointment:AppointmentReference): void;
+    };
     /** Read-only facts appended after the user's alarm template is rendered. */
     alarmContext?: (now: Date) => string | undefined;
     photos?: () => PhotoStore;

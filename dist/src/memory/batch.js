@@ -108,11 +108,11 @@ export function installMemoryBatch(ctx, host) {
         host.native.memory?.unavailable(error);
         ctx.logger('chatpet-memory').warn(message, error);
     }
-    const requests = host.native.registerReviewCompaction(id => {
+    const requests = host.native.registerReviewCompaction((id, day) => {
         const session = ctx.agents.get(id)?.session;
         if (!session || !host.native.memoryFor(id))
             return;
-        const request = { version: 1, sessionId: id, requestedAt: new Date().toISOString(), afterSeq: session.seq - 1 };
+        const request = { version: 1, sessionId: id, requestedAt: new Date().toISOString(), afterSeq: session.seq - 1, ...(day === undefined ? {} : { day }) };
         try {
             store.put(reviewRequestKind, id, request);
         }
@@ -361,8 +361,27 @@ export function installMemoryBatch(ctx, host) {
             pending = row.summary ?? { seq: recovered.seq, content: companionSummaryText(recovered.data.summary),
                 sources: legacySources(), turns: companion ? recoveredTurns(agent.session, events, recovered, row) : row.turns };
         }
+        const reviewDay = !recovered && preset === companionPresets.life.id ? request?.day : undefined;
         if (!pending && compaction) {
-            const result = await compaction.compactNow(agent, signal);
+            if (reviewDay) {
+                if (!compaction.useReplacement)
+                    throw Error('生活回顾整理缺少伙伴压缩引擎');
+                compaction.useReplacement(agent.session, `${reviewDay} 的回顾已经做完，之前的生活经过不再留在这里，那天的事和感受已经写进日记，想回看时可以用翻看工具找。`);
+            }
+            let result;
+            try {
+                result = await compaction.compactNow(agent, signal);
+            }
+            catch (error) {
+                if (!reviewDay || !(error instanceof Error) || error.name !== 'ManualCompactionError' ||
+                    !(error.cause instanceof Error) || !error.cause.message.startsWith('summary is not smaller than the shadowed content'))
+                    throw error;
+                result = null;
+            }
+            finally {
+                if (reviewDay)
+                    compaction.useReplacement?.(agent.session);
+            }
             if (!matches(row) || signal.aborted)
                 return false;
             memory.assertBinding(binding);
@@ -374,13 +393,18 @@ export function installMemoryBatch(ctx, host) {
                 pending = { seq: result.summarySeq,
                     content: companionSummaryText(result.summary),
                     sources: legacySources(), turns: row.turns };
-                const latest = store.get('memory-batch', row.sessionId);
-                store.put('memory-batch', row.sessionId, { ...latest, summary: pending });
+                if (!reviewDay) {
+                    const latest = store.require('memory-batch', row.sessionId);
+                    store.put('memory-batch', row.sessionId, { ...latest, summary: pending });
+                }
             }
         }
         const consumedTurns = pending?.turns ?? row.turns;
         let lastSummary, summaryMemory;
-        if (pending) {
+        if (reviewDay) {
+            lastSummary = { seq: pending?.seq ?? request.afterSeq, state: 'withheld', reason: 'review_reset', at: Date.now() };
+        }
+        else if (pending) {
             const checkpoint = pending.seq;
             let withheld = null;
             memory.assertBinding(binding);

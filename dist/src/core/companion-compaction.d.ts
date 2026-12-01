@@ -42,6 +42,8 @@ export declare function companionSummaryText(parts: readonly ContentBlock[]): st
 export declare function readCompanionTemplate(store: CoreStore, sessionId: string, compactionId: string, content: string): "companion-1" | undefined;
 export declare class CompanionCompactionEngine extends BasicCompactionEngine {
     private readonly landing;
+    private readonly replacement;
+    useReplacement(session: Session, text?: string): void;
     compactIfNeeded(agent: Agent, trigger: Parameters<BasicCompactionEngine['compactIfNeeded']>[1], signal: AbortSignal): Promise<CompactionResult>;
     private firstStep;
     private landMaterial;
@@ -60,6 +62,7 @@ export declare class CompanionCompactionEngine extends BasicCompactionEngine {
         model: string;
     }>;
     private recordSummary;
+    private summaryTarget;
     private generateSummary;
 }
 export {};

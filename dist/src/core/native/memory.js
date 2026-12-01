@@ -1,10 +1,34 @@
+import { formatLocalTime } from '#dsh-world/timeContext';
+import { dayMs, relativeTime } from './recall.js';
 import { MemoryConnection } from '../../memory/client.js';
 import { canonical, check, digest, reject } from '../storage.js';
 import { finalReply } from '../upstream/messages.js';
 import { sameHomeBinding } from '../home-binding.js';
 import { preferences } from '../preferences.js';
+import { appointmentSettled, appointmentTime, recordAppointment } from '../../memory/appointment-reminders.js';
+import { recordDiaryDates } from '../../memory/records/journal.js';
 import { replayWithdrawalLog, takeWithdrawalMessages } from '../../memory/withdrawal-log.js';
-import { browseMemory, searchArchiveDialogue, unavailableBrowse } from '../../memory/browse.js';
+import { browseMemory, memoryNotFound, searchArchiveDialogue, unavailableBrowse } from '../../memory/browse.js';
+export function formatOpening(projection, ownerAt, now, zone, name, missed = []) {
+    const { people, notes, dialogue } = projection ?? { people: [], notes: [], dialogue: [] };
+    const time = (at) => formatLocalTime(new Date(at), zone).slice(0, 16).replace('T', ' ');
+    const lines = ['【开场】'];
+    if (ownerAt !== undefined && now - ownerAt > dayMs)
+        lines.push(`上次和主人说话是${relativeTime(ownerAt, now, zone)}。`);
+    if (people.length)
+        lines.push('人物：', ...people.map(row => `- ${row.name}：${row.directory}`));
+    if (missed.length)
+        lines.push('错过的约定：', ...missed.map(row => `- ${row.text}（约在 ${appointmentTime(row.when, zone)}）`));
+    if (notes.length)
+        lines.push('我最近记下的：', ...notes.map(row => `- ${time(row.at)} ${row.text}`));
+    if (dialogue.length)
+        lines.push(`最近的对话（${time(dialogue[0].at)} 到 ${time(dialogue.at(-1).at)}，更早的不在这里）：`, ...dialogue.map(row => `${time(row.at)} ${row.role === 'user' ? '主人' : name}（${row.occasion}）：${row.text}`));
+    lines.push('这里没有的，用回想和翻看工具去更早的记忆里找；没找到不代表没发生过。');
+    const rows = [...people, ...missed, ...notes, ...dialogue];
+    const unique = (key) => [...new Map(rows.flatMap(row => row.dependencies[key])
+            .map(dep => [JSON.stringify([dep.id, dep.revision]), dep])).values()];
+    return { text: lines.join('\n'), dependencies: { sources: unique('sources'), memories: unique('memories') } };
+}
 /** Core-owned durable acknowledgement/source join. Provider owns all decisions. */
 export class NativeMemory {
     runtime;
@@ -39,24 +63,6 @@ export class NativeMemory {
         catch {
             return '';
         }
-    }
-    async verifyRecall(sessionId, bankId) {
-        const epoch = this.connection.eligibilityEpoch(bankId);
-        if (!epoch)
-            return false;
-        const saved = this.contextBySession.get(sessionId);
-        if (!saved)
-            return true;
-        try {
-            this.assertBinding(saved.binding);
-        }
-        catch {
-            return false;
-        }
-        if (saved.epoch !== epoch || saved.binding.storageId !== bankId)
-            return false;
-        return await this.connection.validate(saved.dependencies, bankId) === 'eligible' &&
-            this.connection.eligibilityEpoch(bankId) === epoch && this.contextBySession.get(sessionId) === saved;
     }
     binding(expected) {
         const status = this.runtime.files?.status(), workspace = status?.state === 'ready' ? status.target : undefined;
@@ -141,7 +147,7 @@ export class NativeMemory {
                 role: role === 'user_statement' ? 'user' : role === 'agent_inference' ? 'assistant' : 'source', text,
             })), ...(row.evidence_quotes?.length ? { evidenceQuotes: row.evidence_quotes.map(({ speaker, text }) => ({ speaker, text })) } : {}) };
     }
-    async browse(input, expected, sessions) {
+    async browse(input, expected, sessions, diaries) {
         const binding = this.binding(expected), bank = binding.storageId, connection = this.connection;
         try {
             await this.connect({ id: binding.workspaceId, path: binding.path }, binding);
@@ -158,6 +164,11 @@ export class NativeMemory {
             capture: ids => this.capture(ids, binding),
             async validate(items) { return connection.validateEach(items, bank); },
             episodes: () => connection.call('written_episodes', {}, bank),
+            diaryDates: diaries && (() => recordDiaryDates(diaries())),
+            diary: diaries && (async (day) => {
+                const entry = await diaries().read({ record: 'diary', key: day });
+                return entry?.textError ?? entry?.text ?? undefined;
+            }),
         });
         this.assertBinding(binding);
         return result;
@@ -316,6 +327,31 @@ export class NativeMemory {
         this.assertBinding(binding);
         this.runtime.store.put('memory-session', sessionId, { workspaceId: bankId, path, archived: true });
     }
+    async opening(binding) {
+        this.assertBinding(binding);
+        const { memoryOpeningNotes, memoryOpeningTurns } = this.runtime.files.companionSettings();
+        const projection = await this.connection.call('opening', { notes: memoryOpeningNotes, turns: memoryOpeningTurns }, binding.storageId);
+        this.assertBinding(binding);
+        return projection;
+    }
+    async dueAppointments(binding, at = Date.now()) {
+        this.assertBinding(binding);
+        const rows = await this.connection.call('due_appointments', { before: new Date(at).toISOString() }, binding.storageId);
+        this.assertBinding(binding);
+        const timely = [], missed = [];
+        for (const appointment of rows) {
+            if (this.appointmentSettled(appointment))
+                continue;
+            (at - Date.parse(appointment.when) > dayMs ? missed : timely).push(appointment);
+        }
+        return { timely, missed };
+    }
+    appointmentSettled(appointment) {
+        return appointmentSettled(this.runtime.store, appointment);
+    }
+    recordAppointment(appointment, state) {
+        recordAppointment(this.runtime.store, appointment, state);
+    }
     async recall(sessionId, query, includeRecent, binding) {
         this.assertBinding(binding);
         this.clear(sessionId);
@@ -327,7 +363,7 @@ export class NativeMemory {
         this.assertBinding(binding);
         check(epoch && this.connection.eligibilityEpoch(binding.storageId) === epoch, 'Memory recall changed before publication');
         const dependencies = { sources, memories: projected.records.flatMap(record => record.dependencies.memories) };
-        this.contextBySession.set(sessionId, { text: projected.text, binding, epoch: epoch, dependencies });
+        this.contextBySession.set(sessionId, { text: projected.records.length ? projected.text : memoryNotFound, binding, epoch: epoch, dependencies });
         return sources.map(source => source.id);
     }
     async detail(memoryId, binding) {

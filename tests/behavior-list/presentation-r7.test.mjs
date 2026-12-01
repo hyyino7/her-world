@@ -61,10 +61,14 @@ test('五个外围入口全关时原生聊天、Memory、身体与钱包仍可�
   f.states([true,true,true]);
 
   const second=await f.agent('owner-b');
+  f.model=async call=>{
+    assert.ok((await call.tool('pet_memory_recall',{query:fact.result.summary})).includes(fact.result.summary),
+      '另一会话通过回想工具取得已确认的事实');
+    return 'Ordinary reply';
+  };
   await chat(f,'What just happened?',false,second.id);
-  assert.ok(memory.context(second.id).includes(fact.result.summary),'另一会话从真实 Memory 召回已确认的事实');
   const events=f.saved(second.id).events;
-  assert.ok(events.some(event=>event.type==='user/message'&&event.data.source.kind==='chatpet-recall'&&
+  assert.ok(!events.some(event=>event.type==='user/message'&&event.data.source.kind==='chatpet-recall'&&
     event.data.content.some(part=>part.type==='text'&&part.text.includes(fact.result.summary))));
   assert.ok(!interactionFacts(events).some(row=>row.id===fact.id),'召回没有借用待送达队列');
   const {balance}=await f.economy.snapshot(f.id);

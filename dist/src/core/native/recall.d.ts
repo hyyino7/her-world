@@ -1,20 +1,50 @@
-import type { Session, UserMessage } from '@deepseek-ai/dsh-session';
+import type { Session } from '@deepseek-ai/dsh-session';
+import type { Decision, Dependencies, ValidationItem } from '../../memory/client.js';
+type Opening = {
+    kind: 'chatpet-recall';
+    form: 'opening';
+    bank: string;
+    dependencies: Dependencies;
+};
 declare module '@deepseek-ai/dsh-llm' {
     interface MessageSourceMap {
-        'chatpet-recall': {
+        'chatpet-recall': Opening | {
             kind: 'chatpet-recall';
             form: 'recall';
             bank: string;
         };
+        'chatpet-hint': {
+            kind: 'chatpet-hint';
+        };
     }
 }
-/** dsh-world 0.7.4 runtime.ts: select once per native turn or after compaction, admit
- * ahead of new input, and retire old recall nodes only inside an open step.
- * The authoritative material here is the existing scoped Mnemosyne projection. */
+export declare const dayMs: number;
+export declare const memoryHint: () => {
+    source: {
+        kind: "chatpet-hint";
+    };
+    content: {
+        type: "text";
+        text: string;
+    }[];
+} & Pick<import("@deepseek-ai/dsh-llm").UserMessage, "id" | "role">;
+export declare function relativeTime(at: number, now: number, zone: string): string;
 export declare class WorldRecall {
-    private readonly sessions;
-    refresh(session: Session, bank: string, firstStep: boolean): boolean;
+    private readonly compactedSessions;
+    refresh(session: Session, bank: string, lastRequest: number | undefined, idleMs: number, now: number): boolean;
     compacted(session: Session): void;
-    prepare(session: Session, text: string, available?: boolean): UserMessage | undefined;
-    request(session: Session, turn: number, step: number, admitted: boolean, retainHistory?: boolean): void;
+    prepare(session: Session, bank: string, text: string, dependencies: Dependencies): {
+        source: {
+            kind: "chatpet-recall";
+            form: "opening";
+            bank: string;
+            dependencies: Dependencies;
+        };
+        content: {
+            type: "text";
+            text: string;
+        }[];
+    } & Pick<import("@deepseek-ai/dsh-llm").UserMessage, "id" | "role">;
+    request(session: Session, turn: number, step: number, bank: string | undefined, validate: (items: ValidationItem[]) => Promise<Record<string, Decision>>, isCurrent: () => boolean): Promise<void>;
 }
+export {};

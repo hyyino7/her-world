@@ -23,6 +23,7 @@ interface Ports {
     lifeOwnsAlbum(sessionId: string): boolean;
     watchingTelevision(sessionId: string): boolean;
     isRunningLifeHome(sessionId: string): boolean;
+    faceBusyUntil(): number | undefined;
     lifeTransactionsBusy(scope: HomeBinding): boolean;
     applyHomeArrival(scope: HomeBinding, sessionId: string): boolean;
     recordsReady(scope: HomeBinding): boolean;

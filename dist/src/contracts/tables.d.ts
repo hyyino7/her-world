@@ -30,7 +30,7 @@ export declare const COMPANION_TOOL_SOURCES: readonly ["owner", "life", "review"
 export interface CompanionToolSourceMap extends Record<typeof COMPANION_TOOL_SOURCES[number], true> {
 }
 export type CompanionToolSource = Extract<keyof CompanionToolSourceMap, string>;
-export declare const NATIVE_HISTORY_CONTEXT_SOURCES: readonly ["runtime-context", "chatpet-recall", "compact-checkpoint"];
+export declare const NATIVE_HISTORY_CONTEXT_SOURCES: readonly ["runtime-context", "chatpet-recall", "chatpet-hint", "compact-checkpoint"];
 type BuiltinNativeSourceKind = typeof NATIVE_HISTORY_CONTEXT_SOURCES[number] | 'user' | 'dsh-world-life' | 'chatpet-room-tv';
 /** Extension kinds come from the producer's DSH MessageSourceMap declaration. */
 export type NativeSourceKind = BuiltinNativeSourceKind | UserMessage['source']['kind'];

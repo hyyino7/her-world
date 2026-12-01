@@ -7,6 +7,168 @@
   },
   "entries": [
     {
+      "id": "MA-B9",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B9 动静和上次主人发言只逐条读取会话末尾",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-B4",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B4 重启后续聊复用仍可见的开场",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-B7",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B7 久别取本次输入之前的主人原话",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-D2",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-D2 约定经原生消息确认后，重启和同一时刻的正文改写都只提醒一次",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-D3",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-D3 生活暂停时错过的约定在下一次开场实际请求后记一次",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-D4",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-D4 已取消的约定不会投进生活",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-D1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-D1 当面进行中和结束五分钟内保留生活闹钟，随后只投一次",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-C1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-C1 从 Bank 按日期翻日记，从新到旧每页一篇",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-C2",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-C2 回想、翻看和人物工具零命中都有定稿提示",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-A1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-A1 回顾整理使用原生压缩并结清一次",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "MA-A2",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-A2 回顾整理使用原生压缩并结清一次",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "MA-A3",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-A3 回顾整理使用原生压缩并结清一次",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "MA-B1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B1 开场附最近自写记忆和原话，第二轮只追加提醒",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-B2",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B2 伙伴会话压缩结束后追加开场，区间外的旧块仍可见",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-B3",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B3 上次模型请求超过一天才刷新开场",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-B5",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B5 撤回 Bank 原话后冷读开场只遮住依赖失效的块",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-B6",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B6 别处原话只报条数和说话人，按场合翻过后清零",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-B8",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B8 生活开场没有每轮提醒，主人输入前的提醒不会成为原话",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
       "id": "TS-1",
       "categories": [],
       "level": "L1",
@@ -2542,7 +2704,7 @@
       "categories": [],
       "level": "L1",
       "file": "tests/behavior-list/measure-switches.test.mjs",
-      "name": "未启用测量时，请求保留本轮召回并退休旧召回和旧状态",
+      "name": "未启用测量时，请求保留有效开场并退休旧动态状态",
       "l1Stage": "阶段 4",
       "families": []
     },
@@ -2760,7 +2922,7 @@
       "categories": [],
       "level": "L1",
       "file": "tests/behavior-list/old-session-memory.test.mjs",
-      "name": "超出 recent 窗口后，带关键词的首轮仍应召回早期猫名",
+      "name": "超出开场窗口后，用翻看工具找回早期猫名",
       "l1Stage": "阶段 1",
       "families": []
     },

@@ -19,12 +19,14 @@ import { stepCost } from "./pricing.js";
 import { exampleTime, readAlarmMessages } from "./messages.js";
 import { createToolRegistry } from "./toolRegistry.js";
 import { alarmDescriptions, lifeTools } from "./tools.js";
+import {appointmentTime} from '../../memory/appointment-reminders.js';
 import { photoTools } from "./photoTools.js";
 /** How long a word may sit in her home without its turn starting a step before the console says so. */
 const STALL_MINUTES = 5;
 // Transport limits and debounce, not a life cadence or a fact-retention policy.
 const FACT_BATCH_LIMIT = 16;
 const FACT_COALESCE_MS = 400;
+const APPOINTMENT_POLL_MS = 60_000;
 const sourceDigest = source => createHash('sha256').update(JSON.stringify(source)).digest('hex');
 const withValue = (key, value) => (value === undefined ? {} : { [key]: value });
 /**
@@ -81,6 +83,10 @@ export function createLifeRuntime(deps) {
     let delivery;
     let factDiscovery;
     let factNoticeTimer;
+    let appointments = [];
+    let appointmentDiscovery;
+    let appointmentTimer;
+    let appointmentReceiptAt;
     let planningTurn;
     function currentTurn(session, endSeq = session.seq - 1) {
         for (let seq = endSeq; seq >= 0; seq--) {
@@ -176,6 +182,23 @@ export function createLifeRuntime(deps) {
         const pending = state.delivering;
         if (!pending)
             return;
+        if ('appointment' in pending.job) {
+            try {
+                if (!deps.appointments) throw new Error('约定提醒暂不可用');
+                deps.appointments.delivered(pending.sessionId, pending.job.appointment);
+                settle();
+                store.write(state);
+                appointmentReceiptAt = undefined;
+                faults.clear('delivery');
+                timer.reset();
+            } catch (error) {
+                state.delivering = pending;
+                appointmentReceiptAt = clock().getTime() + APPOINTMENT_POLL_MS;
+                faults.set('delivery', `约定提醒的投递待确认：${errorText(error)}`);
+                timer.arm();
+            }
+            return;
+        }
         if ('facts' in pending.job) {
             // Commit consumption before acknowledging the domain. If this write
             // fails, the native message remains the reconciliation evidence.
@@ -241,6 +264,8 @@ export function createLifeRuntime(deps) {
         }
         else if ('facts' in job)
             state.factBatch = job.facts;
+        else if ('appointment' in job)
+            appointmentReceiptAt = undefined;
         else
             state.greeting ??= job.greeting;
         record(() => store.write(state));
@@ -282,8 +307,13 @@ export function createLifeRuntime(deps) {
                 return confirmed();
             }
         }
-        if (queued(agent, pending.messageId) || agent.status === 'running')
+        if (queued(agent, pending.messageId) || agent.status === 'running') {
+            if ('appointment' in pending.job) {
+                appointmentReceiptAt = clock().getTime() + APPOINTMENT_POLL_MS;
+                timer.arm();
+            }
             return watchStall(pending);
+        }
         neverRan('上次那一轮没开始就中断了');
     }
     /** Written before the steer, so a crash right after it still finds the word; unsaved, it is still sent and watched. */
@@ -294,11 +324,11 @@ export function createLifeRuntime(deps) {
         // its bounded correction count. An independent event is a new chance.
         const correction = requirePlanningDecision && recovery?.status === 'retrying'
             && 'alarm' in job && job.alarm.source === 'plan' && recovery.retryAt === job.alarm.at;
-        const factJob = 'facts' in job;
+        const independent = 'facts' in job || 'appointment' in job;
         const reviewJob = source === 'review' && !!deps.reviewDiaryStatus;
-        if (!factJob && requirePlanningDecision && recovery && !correction) clearPlanningRecovery();
+        if (!independent && requirePlanningDecision && recovery && !correction) clearPlanningRecovery();
         const pending = { messageId: message.id, sessionId: agent.id, sentAt: now.toISOString(), what, scheduledAt, source, job,
-            ...(!factJob && !reviewJob && requirePlanningDecision ? { planRevision: planRevision(), decisionRevision: decisionRevision() }
+            ...(!independent && !reviewJob && requirePlanningDecision ? { planRevision: planRevision(), decisionRevision: decisionRevision() }
                 : source === 'plan' && hasCurrentPlan() ? { planRevision: state.planRevision } : {}),
             ...(correction ? { recoveryMessageId: recovery.messageId, recoveryAttempts: recovery.attempts } : {}) };
         state.delivering = pending;
@@ -312,6 +342,8 @@ export function createLifeRuntime(deps) {
         refreshState();
         if (state.delivering && 'facts' in state.delivering.job)
             return {kind:'fact-reconcile',at:state.delivering.sentAt};
+        if (state.delivering && 'appointment' in state.delivering.job)
+            return {kind:'appointment-reconcile', at:new Date(appointmentReceiptAt ?? (Date.parse(state.delivering.sentAt) + APPOINTMENT_POLL_MS)).toISOString()};
         if (state.factAcknowledgement) return {kind:'fact-ack', at:state.factAcknowledgement.at, facts:state.factAcknowledgement};
         if (state.factBatch) return {kind:'facts', at:state.factBatch.at, facts:state.factBatch};
         // An admitted native turn owns its receipt until the queued decision
@@ -325,11 +357,31 @@ export function createLifeRuntime(deps) {
             return {kind:'review',at:retry.retryAt,review:{at:retry.at,day:retry.day},retry:true};
         if (greeting)
             return { kind: 'greeting', at: greeting.at, greeting };
+        const appointment = appointments[0];
+        if (appointment && (!review || Date.parse(appointment.when) <= Date.parse(review.at)) &&
+            (!alarm || Date.parse(appointment.when) <= Date.parse(alarm.at)))
+            return {kind:'appointment', at:appointment.when, appointment};
         if (review && (!alarm || Date.parse(review.at) <= Date.parse(alarm.at)))
             return { kind: 'review', at: review.at, review };
         return alarm && { kind: 'alarm', at: alarm.at, alarm };
     }
-    const timer = createAlarmTimer({ clock, timers, dueAlarm: () => nextJob()?.at, fire: () => void deliver() });
+    const reconciles = job => job.kind === 'fact-reconcile' || job.kind === 'appointment-reconcile';
+    const settlesDelivery = job => job.kind === 'fact-ack' || reconciles(job);
+    function busyRecheckAt(job) {
+        if (!job || settlesDelivery(job)) return;
+        const now = clock().getTime(), busy = deps.faceBusyUntil?.();
+        if (busy > now) return busy === Infinity ? now + 60_000 : busy;
+    }
+    const timer = createAlarmTimer({clock, timers, dueAlarm: () => nextJob()?.at,
+        busyRecheckAt: () => {
+            const job = nextJob();
+            return job && Date.parse(job.at) <= clock().getTime() ? busyRecheckAt(job) : undefined;
+        }, fire: () => void deliver()});
+    function deferForFace() {
+        if (!(deps.faceBusyUntil?.() > clock().getTime())) return false;
+        timer.arm();
+        return true;
+    }
     const morning = (now) => ({ at: nextLocalTime(now, wake(), timeZone).toISOString(), note: '', setAt: now.toISOString(), source: 'fallback' });
     /** A new alarm replaces a failing one, so its backoff and fault go with it. Saved or not, it is armed. */
     function setAlarm(alarm) {
@@ -454,11 +506,58 @@ export function createLifeRuntime(deps) {
     // Delivery: one at a time, the next only once the last started a step; a failure backs off, and a newer alarm keeps its own time.
     function deliver() {
         const job = nextJob();
-        if (stopped || !job || state.delivering && job.kind !== 'fact-reconcile')
+        if (stopped || !job || state.delivering && !reconciles(job))
             return delivery ?? Promise.resolve();
-        return delivery ??= (job.kind === 'fact-reconcile' ? home.open().then(agent => { if (!stopped) return reconcile(agent); }).catch(error => { faults.set('facts',errorText(error));timer.failed(); })
+        if (!settlesDelivery(job) && deferForFace()) return delivery ?? Promise.resolve();
+        return delivery ??= (reconciles(job) ? home.open().then(agent => { if (!stopped) return reconcile(agent); }).catch(error => { faults.set('delivery',errorText(error));timer.failed(); })
             : job.kind === 'fact-ack' ? acknowledgeFacts(job.facts) : job.kind === 'facts' ? sendFacts(job.facts)
+            : job.kind === 'appointment' ? sendAppointment(job.appointment)
             : job.kind === 'alarm' ? send(job.alarm) : job.kind === 'review' ? lookBack(job.review, job.retry) : greet(job.greeting)).finally(() => { delivery = undefined; });
+    }
+    function discoverAppointments() {
+        if (stopped || !deps.appointments || appointmentDiscovery) return;
+        appointmentDiscovery = deps.appointments.due().then(rows => {
+            if (stopped) return;
+            appointments = rows;
+            timer.arm();
+        }).catch(error => {
+            if (!stopped) ctx.logger.warn(error);
+        }).finally(() => {
+            appointmentDiscovery = undefined;
+            if (!stopped) appointmentTimer = timers.set(discoverAppointments, APPOINTMENT_POLL_MS);
+        });
+    }
+    async function sendAppointment(candidate) {
+        let agent, messageId, steering = false;
+        try {
+            agent = await home.open();
+            if (stopped || deferForFace()) return;
+            const rows = await deps.appointments.due();
+            if (stopped || deferForFace()) return;
+            const {rootId, when} = candidate;
+            const appointment = rows.find(row => row.rootId === rootId && row.when === when);
+            appointments = rows.filter(row => row !== appointment);
+            if (!appointment) { timer.arm(); return; }
+            refreshState();
+            if (state.delivering) return;
+            const message = lifeMessage(`约定到点了：${appointment.text}（约在 ${appointmentTime(when, timeZone)}）。`);
+            messageId = message.id;
+            expect(agent, message, '约定提醒', when, 'appointment', {appointment:{rootId, when}}, clock());
+            steering = true;
+            await say(agent, message);
+            if (!stopped) timer.arm();
+        } catch (error) {
+            if (stopped) return;
+            refreshState();
+            if (state.delivering?.messageId === messageId && messageId) {
+                if (steering) await reconcile(agent);
+                else settle();
+            }
+            if (!steering && !appointments.some(row => row.rootId === candidate.rootId && row.when === candidate.when))
+                appointments.unshift(candidate);
+            faults.set('delivery', `约定提醒等待重试：${errorText(error)}`);
+            timer.failed();
+        }
     }
     /** A native step acknowledgement is separate from understanding or replying. */
     async function acknowledgeFacts(batch) {
@@ -526,11 +625,11 @@ export function createLifeRuntime(deps) {
         try {
             if (!deps.facts) throw new Error('互动事实所属组件暂不可用');
             agent = await home.open();
-            if (stopped) return;
+            if (stopped || deferForFace()) return;
             refreshState();
             if (state.factBatch?.messageId !== batch.messageId || state.delivering) return;
             const material = await deps.facts.read(batch.refs);
-            if (stopped || host.isArchived(agent.id) || !includes(agent.session)) return;
+            if (stopped || host.isArchived(agent.id) || !includes(agent.session) || deferForFace()) return;
             refreshState();
             if (state.factBatch?.messageId !== batch.messageId || state.delivering) return;
             const source = {kind:'dsh-world-life',facts:material.facts};
@@ -557,16 +656,15 @@ export function createLifeRuntime(deps) {
      * A message of the plugin's own counts once its turn starts a step.
      * Put it back only when it is known not to have reached a native step.
      */
-    async function sayOwn(what, source, scheduledAt, job, take, putBack, text, delivered) {
+    async function sayOwn(what, source, scheduledAt, job, take, putBack, text, delivered, prepare) {
         let agent, messageId;
         let steering = false;
         try {
             agent = await home.open();
-            if (stopped)
-                return;
-            const prepared = take();
-            if (prepared) await prepared;
-            if (stopped) return;
+            if (stopped || deferForFace()) return;
+            if (prepare) await prepare();
+            if (stopped || deferForFace()) return;
+            take();
             const now = clock();
             const message = createUserMessage({source:{kind:'dsh-world-life',purpose:source,
                 ...('review' in job ? {reviewDay:job.review.day} : {})},content:[{type:'text',text:text(now)}]});
@@ -702,7 +800,7 @@ export function createLifeRuntime(deps) {
             if (state.pendingReviews[0]) state.pendingReviews[0].retryAt = new Date(clock().getTime()+60_000).toISOString();
             faults.clear('review');
             store.write(state);
-            deps.afterReview?.();
+            deps.afterReview?.(wake.day);
         } else {
             const why = wake.ownerInterrupted ? 'owner-interrupted' : reason ?? end?.data.reason.kind ?? 'interrupted';
             item.failure = `日记 ${item.day} 尚无成功写入回执（${why}）；保留补写任务`;
@@ -725,21 +823,23 @@ export function createLifeRuntime(deps) {
             // A new daily opportunity also carries older unfinished dates.
             review = retry ? item : state.pendingReviews[0];
         }
-        const take = async () => {
-            // Startup recovery still needs retryAt while resolving the old home.
-            if (deps.reviewDiaryStatus) delete review.retryAt;
-            reviewing = review.day;
+        const prepare = async () => {
             try {
                 snapshot = await deps.selfSnapshot?.(review.day);
                 faults.clear('snapshot');
             } catch (error) { faults.set('snapshot', `我是谁没能留底：${errorText(error)}`); ctx.logger.error(error); }
+        };
+        const take = () => {
+            // Startup recovery still needs retryAt while resolving the old home.
+            if (deps.reviewDiaryStatus) delete review.retryAt;
+            reviewing = review.day;
             advanceReviewSchedule();
         };
         const existing = (dir) => { const file = join(options.worldDir, dir, `${review.day}.jsonl`); return existsSync(file) ? file : undefined; };
         return sayOwn('每日回顾', 'review', review.at, { review }, take, why => putBackReview(review, why), now => reviewText(review, now, {
             ...withValue('conversations', existing('conversations')), ...withValue('activity', existing('activity')), ...withValue('snapshot', snapshot),
             diaryDir: options.diaryDir, selfFile: options.selfFile,
-        }, timeZone, wake(), alarmMessages(), templateValues()), deps.reviewDiaryStatus ? undefined : () => deps.afterReview?.());
+        }, timeZone, wake(), alarmMessages(), templateValues()), deps.reviewDiaryStatus ? undefined : () => deps.afterReview?.(), prepare);
     }
     async function send(alarm) {
         let planRevision;
@@ -748,8 +848,7 @@ export function createLifeRuntime(deps) {
             // Resolve (or rebuild) the home first: a rebuilt home must still see this alarm as pending.
             const agent = await home.open();
             refreshState();
-            if (stopped)
-                return;
+            if (stopped || deferForFace()) return;
             if (state.alarm !== alarm) {
                 timer.arm();
                 return;
@@ -1106,7 +1205,8 @@ export function createLifeRuntime(deps) {
                     confirmed();
                 else if (event.type === 'turn/end') {
                     const agent = ctx.agents.get(session.id);
-                    if (!agent || !queued(agent, pending.messageId))
+                    if ('appointment' in pending.job && appointmentReceiptAt !== undefined) timer.arm();
+                    else if (!agent || !queued(agent, pending.messageId))
                         neverRan(`那一轮没开始就结束了（${event.data.reason.kind}）`);
                 }
             }
@@ -1191,12 +1291,14 @@ export function createLifeRuntime(deps) {
         }
         timer.arm();
         notifyFacts();
+        discoverAppointments();
     }
     function stop() {
         if (stopped)
             return;
         stopped = true;
         timer.stop();
+        if (appointmentTimer !== undefined) timers.clear(appointmentTimer);
         if (factNoticeTimer !== undefined) {timers.clear(factNoticeTimer);factNoticeTimer = undefined;}
         if (stallTimer !== undefined) {
             timers.clear(stallTimer);
@@ -1215,8 +1317,8 @@ export function createLifeRuntime(deps) {
         snapshot: () => { refreshState(); planningFault(); return { homeSessionId: state.homeSessionId, alarm: state.alarm, review: state.review, pendingReviews: state.pendingReviews, spend: state.spend,
             currentPlan: state.currentPlan, planRevision: state.planRevision, planningRecovery: currentRecovery(), faults: faults.list() }; },
         /** Resolves once no alarm delivery is in flight (its durability flush can outlast the turn it starts). */
-        settled: async () => { while (delivery || factDiscovery)
-            await Promise.all([delivery,factDiscovery]); },
+        settled: async () => { while (delivery || factDiscovery || appointmentDiscovery)
+            await Promise.all([delivery,factDiscovery,appointmentDiscovery]); },
         home: () => home.open(),
         /** Whether this session is her home now; the world prompt gives the home its world line. */
         isHome: (sessionId) => { refreshState(); return !stopped && sessionId === state.homeSessionId; },

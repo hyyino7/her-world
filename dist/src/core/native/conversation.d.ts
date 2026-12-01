@@ -12,7 +12,7 @@ import { VoiceTable } from '../tables/voice.js';
 import { UsageEvidence } from '../usage/evidence.js';
 import { ConsoleTable } from '../tables/console.js';
 import { type Attention } from '../attention.js';
-import type { RecordKind } from '../../memory/records/store.js';
+import type { MemoryRecords, RecordKind } from '../../memory/records/store.js';
 export declare const OWNER_LIFE_TOOL_SOURCES: readonly ("life" | "owner" | "review")[];
 export interface NativeScope extends CompanionBinding {
     guest: boolean;
@@ -50,6 +50,7 @@ export declare class CoreNative {
     memory?: NativeMemory;
     private memoryEnabled;
     readonly toolTable: CompanionToolTable;
+    browseDiaryRecords?: (scope: NativeScope) => MemoryRecords;
     browseSessions?: (scope: NativeScope) => readonly string[] | undefined;
     readonly sourceTable: SourceAdapterTable<NativeSourceContext>;
     readonly companionPorts: CompanionPorts;
@@ -61,6 +62,8 @@ export declare class CoreNative {
     private readonly reviewCompaction;
     resolveNativeScope?: (sessionId: string) => NativeScope | undefined;
     private readonly turns;
+    private readonly activityReads;
+    forgetActivity(sessionId: string): void;
     private readonly preparedFactInputs;
     nativeScopeFor(sessionId: string): NativeScope | undefined;
     isGuest(sessionId: string): boolean;
@@ -72,13 +75,24 @@ export declare class CoreNative {
     setMemoryEnabledForNewSessions(enabled: boolean): void;
     memoryEnabledForNewSessions(): boolean;
     memoryFor(_sessionId: string): NativeMemory | undefined;
-    registerReviewCompaction(request: (sessionId: string) => void): import("../../contracts/tables.js").TableRegistration;
-    requestReviewCompaction(sessionId: string): void;
+    registerReviewCompaction(request: (sessionId: string, day?: string) => void): import("../../contracts/tables.js").TableRegistration;
+    requestReviewCompaction(sessionId: string, day?: string): void;
+    private appointmentHome;
+    dueAppointments(): Promise<{
+        timely: import("./memory.js").Appointment[];
+        missed: import("./memory.js").Appointment[];
+    }>;
+    appointmentDelivered(rootId: string, when: string): void;
     /** Native DSH owns the turn. Core retains only input references and selected policy metadata. */
     observeInputs(sessionId: string, turn: number, messages: readonly UserMessage[], scope?: NativeScope, companionPreset?: boolean, freshInbox?: ReadonlySet<string>): string[];
     /** Called only by scoped native input/prompt adapters, never a model tool. */
     clearPreparedFacts(sessionId: string): void;
     observeFacts(sessionId: string, facts: readonly CompanionFact[], scope?: NativeScope): string[];
+    private workspaceDialogue;
+    private sessionDialogue;
+    lastOwnerDialogue(scope: NativeScope, exclude: readonly string[]): number | undefined;
+    activityContext(sessionId: string, scope: NativeScope, zone: string): string;
+    private markActivityRead;
     finishTurn(sessionId: string, turn: number, result: NativeRunResult): Promise<void>;
     private readonly active;
     private closing;

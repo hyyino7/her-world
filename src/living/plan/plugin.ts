@@ -363,13 +363,22 @@ export class CompanionLife {
         if(!active() || !member(session.id))throw Error('Review workspace or home changed');
         return reviewDiaryStatus(host.records.forWorkspace(bound.id),bound.scope.storageId,day,session,messageId);
       },
-      afterReview: () => {
+      afterReview: day => {
         if(!active() || !this.preferences.compactAfterReview || !this.running())return;
         const id = host.workspace.readCompanionHome(bound.scope)?.sessionId;
-        if (id) host.native.requestReviewCompaction(id);
+        if (id) host.native.requestReviewCompaction(id, day);
       },
       inWorkspace: id => canWrite()
         && eligible(id) && !host.native.isGuest(id),
+      appointments: host.native.memory && {
+        due: async () => active() ? (await host.native.dueAppointments()).timely : [],
+        delivered: (sessionId, appointment) => {
+          if (!active() || host.workspace.readCompanionHome(bound.scope)?.sessionId !== sessionId)
+            throw Error('约定提醒的生活会话已变化');
+          host.native.appointmentDelivered(appointment.rootId, appointment.when);
+        },
+      },
+      faceBusyUntil: () => host.native.companionPorts.get('faceBusyUntil')?.(),
       alarmContext: () => [this.living.get('body')?.promptLine(bound.id),bound.plan.summary()].filter(Boolean).join('\n'),
       hasCurrentPlan: () => !!bound.plan.read().plan,
       requirePlanningDecision: true,

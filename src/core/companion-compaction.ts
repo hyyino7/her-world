@@ -113,6 +113,13 @@ const instruction = `现在请把上面的对话整理成一份接续记录，�
 export class CompanionCompactionEngine extends BasicCompactionEngine {
   private readonly landing = new WeakMap<Session, {material: ReadyCompaction; compactionId?: string}>();
 
+  private readonly replacement = new WeakMap<Session, string>();
+
+  useReplacement(session: Session, text?: string) {
+    if (text === undefined) this.replacement.delete(session);
+    else this.replacement.set(session, text);
+  }
+
   override async compactIfNeeded(agent: Agent, trigger: Parameters<BasicCompactionEngine['compactIfNeeded']>[1], signal: AbortSignal): Promise<CompactionResult> {
     let landed;
     if (trigger === 'pressure' && !signal.aborted && this.firstStep(agent.session)) {
@@ -178,6 +185,16 @@ export class CompanionCompactionEngine extends BasicCompactionEngine {
     const world = this.ctx.get('petWorld');
     const binding = core?.workspace.homeScope();
     if (!core || !binding || world?.sessionStatus(agent.session)?.state !== 'ready') throw Error('伙伴压缩缺少有效的工作区绑定');
+    const replacement = this.replacement.get(agent.session);
+    if (replacement !== undefined) {
+      this.replacement.delete(agent.session);
+      signal?.throwIfAborted();
+      const {provider, model} = this.summaryTarget(agent);
+      const summary: ContentBlock[] = [{type: 'text', text: replacement}];
+      this.recordSummary(core.workspace.runtime.store, agent.session, compactionId, summary, binding.storageId, [],
+        summarizationNodes(agent.session, input.messages));
+      return {summary, provider, model};
+    }
     const attempt = this.landing.get(agent.session);
     if (attempt && attempt.compactionId === undefined) {
       signal?.throwIfAborted();
@@ -205,8 +222,7 @@ export class CompanionCompactionEngine extends BasicCompactionEngine {
     });
   }
 
-  private async generateSummary(input: SummaryInput, agent: Agent, signal?: AbortSignal,
-    latest = agent.session.requestHeader()?.config) {
+  private summaryTarget(agent: Agent, latest = agent.session.requestHeader()?.config) {
     const fallback = agent.options.provider && agent.options.model
       ? {provider: agent.options.provider, model: agent.options.model} : undefined;
     const route = latest?.provider && latest.model ? latest : fallback;
@@ -217,7 +233,13 @@ export class CompanionCompactionEngine extends BasicCompactionEngine {
     const model = override?.summarizationModel ?? this.config.summarizationModel;
     const target = provider ? {provider, model} : latest ?? fallback;
     if (!target) throw Error('No provider/model available for summarization');
-    const maxTokens = override?.maxTokens ?? this.config.maxTokens;
+    return {...target, maxTokens: override?.maxTokens ?? this.config.maxTokens};
+  }
+
+  private async generateSummary(input: SummaryInput, agent: Agent, signal?: AbortSignal,
+    latest = agent.session.requestHeader()?.config) {
+    const target = this.summaryTarget(agent, latest);
+    const {maxTokens} = target;
     const options: GenerateOptions = {
       provider: target.provider, model: target.model, maxTokens, sessionId: agent.session.id,
       purpose: 'compaction', toolHistory: agent.session.toolHistory(),

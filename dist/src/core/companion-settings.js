@@ -25,6 +25,9 @@ export const DEFAULT_COMPANION_SETTINGS = Object.freeze({
     memorySummaryTurns: 10,
     memorySummaryIdleMinutes: 10,
     memorySummaryMinimumMinutes: 5,
+    memoryIdleRefreshHours: 24,
+    memoryOpeningTurns: 20,
+    memoryOpeningNotes: 40,
     memoryRecallCount: 20,
     memoryRecallBlockChars: 2400,
     offlineBodyHours: 4,
@@ -44,6 +47,7 @@ const RANGES = {
     stickerProbabilityPercent: [0, 100], recentActionCount: [0, 500], recentActionMinutes: [0, 10080],
     recentMoodCount: [0, 100], recentMoodHours: [0, 720], memorySummaryTurns: [1, 200],
     memorySummaryIdleMinutes: [1, 1440], memorySummaryMinimumMinutes: [0, 1440], memoryRecallCount: [1, 50],
+    memoryIdleRefreshHours: [1, 720], memoryOpeningTurns: [0, 100], memoryOpeningNotes: [0, 100],
     memoryRecallBlockChars: [128, 4000],
     offlineBodyHours: [0, 168], offlineNeedCeilingPercent: [0, 100], offlineEnergyFloorPercent: [0, 100],
 };

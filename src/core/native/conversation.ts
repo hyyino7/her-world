@@ -16,12 +16,15 @@ import { VoiceTable } from '../tables/voice.js';
 import { UsageEvidence } from '../usage/evidence.js';
 import { ConsoleTable } from '../tables/console.js';
 import { CompanionAttention, type Attention, type AttentionToken } from '../attention.js';
+import {sameHomeBinding} from '../home-binding.js';
 import type { HomeBinding } from '../workspace.js';
-import type {RecordKind} from '../../memory/records/store.js';
+import type {MemoryRecords, RecordKind} from '../../memory/records/store.js';
+import type {AppointmentReference} from '../../memory/appointment-reminders.js';
 import {requestWithdrawal} from '../../memory/withdrawal-log.js';
 import vocabulary from '../../memory/kinds.json' with { type: 'json' };
-import { browseKinds, browseOccasions, browseSpeakers } from '../../memory/browse.js';
+import { browseKinds, browseOccasions, browseSpeakers, memoryNotFound, unavailableBrowse } from '../../memory/browse.js';
 
+import {relativeTime} from './recall.js';
 import {measureSwitches} from './measure.js';
 
 export const OWNER_LIFE_TOOL_SOURCES = Object.freeze(COMPANION_TOOL_SOURCES.filter(
@@ -132,6 +135,7 @@ export class CoreNative {
   memory?: NativeMemory;
   private memoryEnabled = true;
   readonly toolTable = new CompanionToolTable();
+  browseDiaryRecords?: (scope: NativeScope) => MemoryRecords;
   browseSessions?: (scope: NativeScope) => readonly string[] | undefined;
   readonly sourceTable = new SourceAdapterTable<NativeSourceContext>(this.toolTable);
   readonly companionPorts = new CompanionPorts();
@@ -142,10 +146,14 @@ export class CoreNative {
   warnAttentionUnavailable = () => console.warn('Companion attention sequence unavailable');
   private readonly playbackProviders = new RegistrationTable<ResolvePlaybackEvidence>();
   private readonly reviewCompaction = new RegistrationTable<{
-    request(sessionId: string): void;
+    request(sessionId: string, day?: string): void;
   }>();
   resolveNativeScope?: (sessionId: string) => NativeScope | undefined;
   private readonly turns = new Map<string, NativeTurn>();
+  private readonly activityReads = new Map<string, {scope: NativeScope; positions: Map<EvidenceOccasion, {
+    at: number; seen: Set<string>;
+  }>}>();
+  forgetActivity(sessionId: string) { this.activityReads.delete(sessionId); }
   private readonly preparedFactInputs=new Map<string,{scope:NativeScope;ids:string[]}>();
   nativeScopeFor(sessionId: string): NativeScope | undefined { return this.resolveNativeScope?.(sessionId); }
   isGuest(sessionId: string): boolean { return this.sourceTable.isGuest(sessionId); }
@@ -189,11 +197,34 @@ export class CoreNative {
     // The current component switch applies at the next turn, including retained chats.
     return this.memoryEnabled ? this.memory : undefined;
   }
-  registerReviewCompaction(request: (sessionId: string) => void) {
+  registerReviewCompaction(request: (sessionId: string, day?: string) => void) {
     return this.reviewCompaction.register('review', {request});
   }
-  requestReviewCompaction(sessionId: string): void {
-    this.reviewCompaction.get('review')?.value.request(sessionId);
+  requestReviewCompaction(sessionId: string, day?: string): void {
+    this.reviewCompaction.get('review')?.value.request(sessionId, day);
+  }
+  private appointmentHome() {
+    const workspace = this.runtime.files, scope = workspace?.homeScope();
+    const id = scope && workspace?.readCompanionHome(scope)?.sessionId;
+    const memory = id && this.memoryFor(id);
+    if (scope && id && memory && matchesNativeScope(this.nativeScopeFor(id), {...scope, guest:false}))
+      return {id, scope, memory};
+  }
+  async dueAppointments() {
+    const home = this.appointmentHome();
+    if (!home) return {timely: [], missed: []};
+    const {id, scope, memory} = home;
+    const binding = await memory.prepare(id, scope);
+    const due = await memory.dueAppointments(binding);
+    const current = this.appointmentHome();
+    return current?.id === id && current.memory === memory && sameHomeBinding(current.scope, scope)
+      ? due : {timely: [], missed: []};
+  }
+  appointmentDelivered(rootId: string, when: string) {
+    const home = this.appointmentHome();
+    check(home, '约定提醒的生活会话或记忆库暂不可用');
+    const appointment: AppointmentReference = {rootId, when};
+    home!.memory.recordAppointment(appointment, 'delivered');
   }
   /** Native DSH owns the turn. Core retains only input references and selected policy metadata. */
   observeInputs(sessionId: string, turn: number, messages: readonly UserMessage[], scope = this.current(sessionId),
@@ -288,6 +319,87 @@ export class CoreNative {
     const previous=this.runtime.store.get<string[]>('native-session-sources',sessionId) ?? [];
     this.runtime.store.put('native-session-sources',sessionId,[...new Set([...previous,...factIds])]);
     return factIds;
+  }
+  private *workspaceDialogue(scope: NativeScope, except?: string, oldest = -Infinity) {
+    for (const id of this.browseSessions?.(scope) ?? []) {
+      if (id !== except && !this.isGuest(id)) yield {id, rows: this.sessionDialogue(id, oldest)};
+    }
+  }
+  private *sessionDialogue(sessionId: string, oldest: number) {
+    const store = this.runtime.store;
+    const ids = store.get<string[]>('native-session-sources', sessionId) ?? [];
+    const locator = `dsh:${sessionId}:`;
+    for (let index = ids.length - 1; index >= 0; index--) {
+      const source = store.get<EvidenceSource>('source', ids[index]);
+      // Native dialogue is appended when observed. A shared fact may be attached
+      // to this session long after its original observation, so it cannot end the scan.
+      if (!source?.locator?.startsWith(locator) ||
+        (source.origin !== 'owner_statement' && source.origin !== 'model_interpretation')) continue;
+      const at = Date.parse(source.recordedAt);
+      if (at < oldest) break;
+      if (!Number.isFinite(at) || source.occasion === evidenceOccasions.tv || source.occasion === evidenceOccasions.envelope) continue;
+      yield {source, at};
+    }
+  }
+  lastOwnerDialogue(scope: NativeScope, exclude: readonly string[]): number | undefined {
+    const skipped = new Set(exclude);
+    let last: number | undefined;
+    for (const {rows} of this.workspaceDialogue(scope)) {
+      for (const {source, at} of rows) {
+        if (source.origin !== 'owner_statement' || skipped.has(source.sourceId)) continue;
+        if (last === undefined || at > last) last = at;
+        break;
+      }
+    }
+    return last;
+  }
+  activityContext(sessionId: string, scope: NativeScope, zone: string): string {
+    const now = Date.now(), view = this.activityReads.get(sessionId);
+    if (!view || !matchesNativeScope(view.scope, scope)) {
+      const positions = new Map<EvidenceOccasion, {at: number; seen: Set<string>}>();
+      for (const occasion of browseOccasions) positions.set(occasion, {at:now, seen:new Set()});
+      for (const {rows} of this.workspaceDialogue(scope, sessionId, now)) {
+        for (const {source, at} of rows) {
+          if (at === now && source.occasion) positions.get(source.occasion)?.seen.add(source.sourceId);
+        }
+      }
+      this.activityReads.set(sessionId, {scope, positions});
+      return '';
+    }
+    const oldest = Math.min(...Array.from(view.positions.values(), position => position.at));
+    const unread = new Map<EvidenceOccasion, {count: number; at: number; source: EvidenceSource; sessionId: string}>();
+    for (const {id, rows} of this.workspaceDialogue(scope, sessionId, oldest)) {
+      for (const {source, at} of rows) {
+        const occasion = source.occasion;
+        if (!occasion) continue;
+        const position = view.positions.get(occasion);
+        if (!position || at < position.at || at === position.at && position.seen.has(source.sourceId)) continue;
+        const group = unread.get(occasion);
+        if (!group || at > group.at || at === group.at && id !== group.sessionId) {
+          unread.set(occasion, {count:(group?.count ?? 0) + 1, at, source, sessionId:id});
+        } else {
+          group.count++;
+        }
+      }
+    }
+    const lines = browseOccasions.flatMap(occasion => {
+      const group = unread.get(occasion);
+      if (!group) return [];
+      const speaker = group.source.origin === 'owner_statement' ? '主人' : this.runtime.identity().displayName;
+      return [`- ${occasion} 有 ${group.count} 条我在这边没看到，最后是${speaker}（${relativeTime(group.at, now, zone)}）。要看就用 pet_memory_browse 按这个场合翻。`];
+    });
+    return lines.length ? ['别处的动静（只是让我知道，不是对我说的话，看不看由我决定）：', ...lines].join('\n') : '';
+  }
+  private markActivityRead(sessionId: string, scope: NativeScope, occasion: EvidenceOccasion) {
+    const view = this.activityReads.get(sessionId);
+    if (!view || !matchesNativeScope(view.scope, scope)) return;
+    const now = Date.now(), seen = new Set<string>();
+    for (const {rows} of this.workspaceDialogue(scope, sessionId, now)) {
+      for (const {source, at} of rows) {
+        if (source.occasion === occasion && at === now) seen.add(source.sourceId);
+      }
+    }
+    view.positions.set(occasion, {at:now, seen});
   }
   async finishTurn(sessionId: string, turn: number, result: NativeRunResult): Promise<void> {
     this.#attention.finishTurn(sessionId, turn);
@@ -425,8 +537,11 @@ export class CoreNative {
         const result = await memory.browse(args, scope, () => {
           this.current(actualSession, scope);
           return this.browseSessions?.(scope);
-        });
+        }, this.browseDiaryRecords && (() => this.browseDiaryRecords!(this.current(actualSession, scope))));
         this.current(actualSession, scope);
+        const occasion = browseOccasions.find(value => value === args.occasion);
+        if (occasion && (args.what === undefined || args.what === '原话') && result !== unavailableBrowse)
+          this.markActivityRead(actualSession, scope, occasion);
         return result;
       }
       const binding=await memory.prepare(actualSession,scope);
@@ -441,7 +556,7 @@ export class CoreNative {
       if (operation === 'written_people') {
         const rows = await memory.connection.call<string[]>(operation, args, binding.storageId);
         assertCurrent();
-        return rows.join('\n');
+        return rows.length ? rows.join('\n') : memoryNotFound;
       }
       const inputIds=this.runtime.store.get<string[]>('native-current-inputs',actualSession!) ?? [];
       await memory.capture(inputIds,binding);
@@ -498,7 +613,7 @@ export class CoreNative {
     return [
       { sources: OWNER_LIFE_TOOL_SOURCES, ...defineTool({
         name: 'pet_memory_browse',
-        description: '按日期、说话人和场合翻看原话，或翻看我写过的情节，按时间顺序分页返回，原话每行带引用号。要记下某件事时，引用号和逐字引文就从这里取。找不到某件事时也可以用它去找；没有结果不代表没发生过。',
+        description: '按日期、说话人和场合翻看原话，翻看我写过的情节，或翻看我的日记，按时间顺序分页返回，原话每行带引用号。要记下某件事时，引用号和逐字引文就从这里取。找不到某件事时也可以用它去找；没有结果不代表没发生过。',
         parameters: { what: {type: 'string', enum: browseKinds, default: browseKinds[0]},
           day: {type: 'string'}, from: {type: 'string'}, to: {type: 'string'}, cursor: {type: 'string'},
           speaker: {type: 'string', enum: browseSpeakers}, occasion: {type: 'string', enum: browseOccasions} },

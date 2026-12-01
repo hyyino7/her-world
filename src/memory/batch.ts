@@ -14,11 +14,11 @@ import type { PetCoreHost } from '../core/index.js';
 
 interface Summary { seq: number; content: string; sources: string[]; turns: number }
 interface Pending { summary?: Summary; retryAt?: number; failures?: number; sessionId: string; workspaceId: string; path: string; turns: number; lastActivity: number; lastAttempt: number; error?: string; lastSummary?: {seq:number;state:'joined'|'withheld';reason:string|null;at:number} }
-interface ReviewRequest {version: 1; sessionId: string; requestedAt: string; afterSeq: number}
+interface ReviewRequest {version: 1; sessionId: string; requestedAt: string; afterSeq: number; day?: string}
 const reviewRequestKind = 'review-compaction-request';
 type Events = ReturnType<Agent['session']['snapshotEvents']>;
 type Engine = {compactNow(agent: Agent, signal: AbortSignal): Promise<{summarySeq: number; summary: ContentBlock[]} | null>;
-  prepareMaterial?: CompanionCompactionEngine['prepareMaterial']};
+  useReplacement?: CompanionCompactionEngine['useReplacement']; prepareMaterial?: CompanionCompactionEngine['prepareMaterial']};
 type SummaryEvent = Extract<Events[number], {type: 'compaction/summary'}>;
 const retainedTurns = 4;
 interface Material extends ReadyCompaction {
@@ -129,10 +129,10 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
     host.native.memory?.unavailable(error);
     ctx.logger('chatpet-memory').warn(message, error);
   }
-  const requests = host.native.registerReviewCompaction(id => {
+  const requests = host.native.registerReviewCompaction((id, day) => {
     const session = ctx.agents.get(id as Agent['id'])?.session;
     if (!session || !host.native.memoryFor(id)) return;
-    const request: ReviewRequest = {version:1, sessionId:id, requestedAt:new Date().toISOString(), afterSeq:session.seq - 1};
+    const request: ReviewRequest = {version:1, sessionId:id, requestedAt:new Date().toISOString(), afterSeq:session.seq - 1, ...(day === undefined ? {} : {day})};
     try { store.put(reviewRequestKind, id, request); }
     catch (error) { reportStorageFault('Could not save review compaction request', error); }
   });
@@ -348,8 +348,22 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
       pending = row.summary ?? {seq: recovered.seq, content: companionSummaryText(recovered.data.summary),
         sources: legacySources(), turns: companion ? recoveredTurns(agent.session, events, recovered, row) : row.turns};
     }
+    const reviewDay = !recovered && preset === companionPresets.life.id ? request?.day : undefined;
     if (!pending && compaction) {
-      const result = await compaction.compactNow(agent, signal);
+      if (reviewDay) {
+        if (!compaction.useReplacement) throw Error('生活回顾整理缺少伙伴压缩引擎');
+        compaction.useReplacement(agent.session, `${reviewDay} 的回顾已经做完，之前的生活经过不再留在这里，那天的事和感受已经写进日记，想回看时可以用翻看工具找。`);
+      }
+      let result;
+      try {
+        result = await compaction.compactNow(agent, signal);
+      } catch (error) {
+        if (!reviewDay || !(error instanceof Error) || error.name !== 'ManualCompactionError' ||
+            !(error.cause instanceof Error) || !error.cause.message.startsWith('summary is not smaller than the shadowed content')) throw error;
+        result = null;
+      } finally {
+        if (reviewDay) compaction.useReplacement?.(agent.session);
+      }
       if (!matches(row) || signal.aborted) return false;
       memory.assertBinding(binding);
       empty = result === null;
@@ -359,13 +373,17 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
         pending = { seq: result.summarySeq,
           content: companionSummaryText(result.summary),
           sources: legacySources(), turns: row.turns };
-        const latest = store.get<Pending>('memory-batch', row.sessionId)!;
-        store.put('memory-batch', row.sessionId, {...latest, summary:pending});
+        if (!reviewDay) {
+          const latest = store.require<Pending>('memory-batch', row.sessionId);
+          store.put('memory-batch', row.sessionId, {...latest, summary:pending});
+        }
       }
     }
     const consumedTurns = pending?.turns ?? row.turns;
     let lastSummary: Pending['lastSummary'], summaryMemory: {seq:number;id:string} | undefined;
-    if (pending) {
+    if (reviewDay) {
+      lastSummary = {seq: pending?.seq ?? request!.afterSeq, state: 'withheld', reason: 'review_reset', at: Date.now()};
+    } else if (pending) {
       const checkpoint=pending.seq;
       let withheld:string|null=null;
       memory.assertBinding(binding);const bank=binding.storageId;

@@ -48,30 +48,20 @@ test('only an explicit nonempty selection in the marked run can disable rewrites
   assert.equal(warnings.length, 3);
 });
 
-test('recall retains same-bank history and still removes revoked or unavailable material', () => {
-  for (const keep of [false, true]) {
-    const session = Session.create(SessionId('recall'));
-    const recall = new WorldRecall();
-    let step = 0;
-    const insert = (bank: string, text: string, available = true) => {
-      recall.refresh(session, bank, true);
-      const message = recall.prepare(session, text, available);
-      if (message) session.append('user/message', message, {surfaceOp: 'append'});
-      recall.request(session, 1, ++step, true, keep);
-    };
-    const visible = () => session.surface.nodes.filter(seq => session.eventAt(seq)?.type === 'user/message');
-    insert('one', 'first'); insert('one', 'second');
-    assert.equal(visible().length, keep ? 2 : 1);
-    insert('two', 'new binding');
-    assert.equal(visible().length, 1);
-    insert('two', '');
-    assert.equal(visible().length, keep ? 1 : 0);
-    insert('two', '', false);
-    assert.equal(visible().length, 0);
-    insert('two', 'enabled');
-    recall.request(session, 1, ++step, false, keep);
-    assert.equal(visible().length, 0);
-  }
+test('opening retains eligible same-bank nodes and withdraws other bindings and unavailable evidence', async () => {
+  const session = Session.create(SessionId('recall'));
+  const recall = new WorldRecall();
+  session.append('turn/start', {turn:1});
+  session.append('step/start', {turn:1,step:1});
+  const insert = (bank: string, text: string) => session.append('user/message', recall.prepare(session, bank, text,
+    {sources:[{id:text,revision:'1'}],memories:[]}), {surfaceOp:'append'}).seq;
+  const visible = () => session.surface.nodes.filter(seq => session.eventAt(seq)?.type === 'user/message');
+  const first = insert('one', 'first'), second = insert('one', 'second'), foreign = insert('two', 'other binding');
+  await recall.request(session, 1, 1, 'one', async items => Object.fromEntries(items.map(item => [item.key,'eligible'])), () => true);
+  assert.deepEqual(visible(), [first, second]);
+  assert.ok(!visible().includes(foreign));
+  await recall.request(session, 1, 1, 'one', async () => ({[String(first)]:'ineligible',[String(second)]:'unknown'}), () => true);
+  assert.deepEqual(visible(), []);
 });
 
 async function runHistory(t: TestContext, off: string, upstreamSeries = false) {
@@ -89,7 +79,9 @@ async function runHistory(t: TestContext, off: string, upstreamSeries = false) {
   const binding: HomeBinding = {workspaceId: status.target.id, path: status.target.path, storageId: 'bank', bootId: 'fixture', generation: 0};
   mkdirSync(join(binding.path, '.chatpet', 'diary'), {recursive: true});
   const workspace = {currentPreset: () => session.header.agentPreset, status: () => status, storageId: () => binding.storageId,
-    homeScope: () => binding, runtime: {config: {dataDir: join(binding.path, 'core')}}} as unknown as CoreWorkspace;
+    homeScope: () => binding, companionSettings: () => ({memoryIdleRefreshHours:24}), runtime: {
+      config: {dataDir: join(binding.path, 'core')}, identity: () => ({displayName:'Fixture'}),
+    }} as unknown as CoreWorkspace;
   const records = new CoreRecords(workspace, native);
   const host = {native, workspace, records} as unknown as PetCoreHost;
   const tools = {definitions: () => [{name: 'bash'}], register() {}, guard: () => () => {},
@@ -116,6 +108,7 @@ async function runHistory(t: TestContext, off: string, upstreamSeries = false) {
     session.append('step/start', {turn, step: 1});
     const step = {agent, turn, step: 1, messages: [message], signal: new AbortController().signal};
     decision = await hook('agent/pre-step')(step, async () => ({kind: 'enter', messages: [], startsRequestSeries: upstreamSeries}));
+    for (const message of decision.messages) session.append('user/message', message, {surfaceOp:'append'});
     if (turn === 3) {
       for (const name of [ENVIRONMENT_CONTEXT, 'chatpet.identity']) {
         session.append('user/message', createUserMessage({source: {kind: 'runtime-context', form: 'snapshot',

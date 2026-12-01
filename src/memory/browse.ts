@@ -5,16 +5,17 @@ import type { AssistantMessage, UserMessage } from '@deepseek-ai/dsh-llm';
 import { evidenceOccasions, type EvidenceOccasion, type EvidenceSource } from '../contracts/common.js';
 import type { CoreRuntime } from '../core/runtime.js';
 import { check, digest } from '../core/storage.js';
+import {validDiaryDay} from '../world/life/diary.js';
 import type { Decision, Dependencies, ValidationItem } from './client.js';
 
 export const browseOccasions = [evidenceOccasions.face, evidenceOccasions.room, evidenceOccasions.desktop, evidenceOccasions.life] as const;
-export const browseKinds = ['原话', '情节'] as const;
+export const browseKinds = ['原话', '情节', '日记'] as const;
 export const browseSpeakers = ['主人', '我'] as const;
 const maxRows = 40;
 const maxChars = 4000;
-const empty = '这段时间里没有找到符合的内容。可以放宽时间或去掉条件再找；没找到不代表没发生过。';
+export const memoryNotFound = '没找到。可以换个说法，或者按人、按日期用 pet_memory_browse 翻原话和日记；没找到不代表没发生过。';
 const partial = '部分内容暂时无法校验，没有列出。';
-export const unavailableBrowse = `${empty}\n${partial}`;
+export const unavailableBrowse = `${memoryNotFound}\n${partial}`;
 
 export interface MemoryBrowseQuery {
   what?: string; day?: string; from?: string; to?: string; speaker?: string; occasion?: string; cursor?: string;
@@ -31,6 +32,8 @@ interface BrowseReader {
   capture(ids: string[]): Promise<void>;
   validate(items: readonly ValidationItem[]): Promise<Record<string, Decision>>;
   episodes(): Promise<WrittenEpisode[]>;
+  diaryDates?(): Promise<string[]>;
+  diary?(day: string): Promise<string | undefined>;
 }
 type Position = Pick<Row, 'at' | 'until' | 'id'>;
 const compare = (a: Position, b: Position) => a.at - b.at || a.until - b.until || a.id.localeCompare(b.id, 'en');
@@ -134,13 +137,42 @@ function references(ids: Iterable<string>) {
   return refs;
 }
 
+async function browseDiary(bank: string, {day, from, to, cursor}: MemoryBrowseQuery, reader: BrowseReader) {
+  check(day === undefined || from === undefined && to === undefined, '日期和起止时间只能选一种。');
+  for (const value of [day, from, to]) check(value === undefined || validDiaryDay(value), '请填写有效的日期（YYYY-MM-DD）。');
+  check(from === undefined || to === undefined || from <= to, '开始日期不能晚于结束日期。');
+  const fingerprint = digest([bank, browseKinds[2], day ?? '', from ?? '', to ?? '']);
+  let nextDay: string | undefined;
+  if (cursor !== undefined) {
+    let saved: {query: string; nextDay: string} | undefined;
+    try { saved = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')); } catch {}
+    check(saved?.query === fingerprint && validDiaryDay(saved.nextDay), '这个游标与当前翻看条件不匹配，请从第一页重新翻看。');
+    nextDay = saved.nextDay;
+  }
+  if (!reader.diaryDates || !reader.diary) return unavailableBrowse;
+  try {
+    const dates = (await reader.diaryDates()).filter(date => (!day || date === day) &&
+      (!from || date >= from) && (!to || date <= to) && (!nextDay || date <= nextDay)).sort().reverse();
+    for (const [index, date] of dates.entries()) {
+      const text = await reader.diary(date);
+      if (text === undefined) continue;
+      const next = dates[index + 1];
+      if (!next) return `${date} 的日记\n${text}\n（已到末尾）`;
+      const encoded = Buffer.from(JSON.stringify({query:fingerprint, nextDay:next})).toString('base64url');
+      return `${date} 的日记\n${text}\n（还有更多，cursor=${encoded}）`;
+    }
+    return memoryNotFound;
+  } catch { return unavailableBrowse; }
+}
+
 /** Read admitted originals from Core. The owning Bank checks the candidates
  * and rechecks the exact page immediately before any source text is released. */
 export async function browseMemory(runtime: CoreRuntime, bank: string, input: MemoryBrowseQuery, timeZone: string, reader: BrowseReader) {
   const {what = browseKinds[0], speaker, occasion, cursor} = input;
-  check(browseKinds.some(value => value === what), '请选择翻看原话或情节。');
+  check(browseKinds.some(value => value === what), '请选择翻看原话、情节或日记。');
   const originals = what === browseKinds[0];
   check(originals || (speaker === undefined && occasion === undefined), '说话人和场合只用于翻看原话。');
+  if (what === browseKinds[2]) return browseDiary(bank, input, reader);
   const {start, end} = windowOf(input, timeZone);
   const fingerprint = digest([bank, timeZone, what, String(start), String(end), speaker ?? '', occasion ?? '']);
   const after = positionOf(cursor, fingerprint);
@@ -213,11 +245,11 @@ export async function browseMemory(runtime: CoreRuntime, bank: string, input: Me
       : `[${time.slice(0, 10)} ${label}] 我写的情节：${text}（id=${row.id}）`];
   });
   const tail = survivors.at(-1);
-  if (!lines.length) lines.push(empty);
+  if (!lines.length) lines.push(memoryNotFound);
   if (more && tail) {
     const next = Buffer.from(JSON.stringify({at: tail.at, until: tail.until, id: tail.id, query: fingerprint})).toString('base64url');
     lines.push(`（还有更多，cursor=${next}）`);
-  } else if (lines[0] !== empty) lines.push('（已到末尾）');
+  } else if (lines[0] !== memoryNotFound) lines.push('（已到末尾）');
   if (withheld) lines.push(partial);
   return lines.join('\n');
 }

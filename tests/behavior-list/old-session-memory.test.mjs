@@ -18,9 +18,6 @@ const vagueQuestion = '还记得我们之前聊过什么吗';
 const owner = text => createUserMessage({source:{kind:'user'}, content:[{type:'text', text}]});
 const messageText = message => message.content.filter(part => part.type === 'text').map(part => part.text).join('\n');
 const recalled = messages => messages.filter(m => m.role === 'user' && m.source.kind === 'chatpet-recall');
-const hasOriginal = (records, text) => records.some(record => record.conversation?.some(line =>
-  line.role === 'user' && line.attribution.sessionId === oldId && line.text === text));
-
 async function legacyFixture(t) {
   const f = await fixture(t, {memory:true, policy:true, life:false, economy:false, openHome:false, intervals:true});
   await f.service('sessionController').create({workspaceId:'world', sessionId:oldId, agentPreset:'standard'});
@@ -76,7 +73,7 @@ async function bankFact(f, text) {
 // fixture.begin 的 prompt 只有系统提示，fixture 的简化 session 也不会应用 replace。
 // 在全新的当面会话上按 DSH 首步顺序驱动同一组中间件，用原生 Session 和 LLM
 // 运行时投影请求，在本地脚本适配器的 stream(options) 入口取证。
-async function firstFaceRequest(t, f, query, requestSignal = signal()) {
+async function firstFaceRequest(t, f, query, requestSignal = signal(), browse = false) {
   const id = await f.create('new-face');
   const agent = f.agent(id);
   const session = agent.session = Session.create(id, undefined, {
@@ -92,7 +89,7 @@ async function firstFaceRequest(t, f, query, requestSignal = signal()) {
   t.after(() => model.fiber.dispose());
   await model.plugin(LlmRuntime);
   const llm = model.get('llm');
-  let received, sourceId;
+  let received, sourceId, browsed;
   const store = f.host.workspace.runtime.store;
   class Capture extends LlmAdapter {
     async *stream(options) {
@@ -131,34 +128,29 @@ async function firstFaceRequest(t, f, query, requestSignal = signal()) {
     const stream = await f.middleware('llm/stream', [options], () => call.stream(options));
     for await (const chunk of stream) assert.equal(chunk.type, 'finish', '本地脚本适配器应完成请求');
     assert.ok(received?.some(m => m.id === question.id), '模型适配器没有收到本步真实问题');
+    const automaticQueries = calls.mock.calls.filter(c => c.arguments[0] === 'context');
+    assert.equal(automaticQueries.length, 0);
+    if (browse) browsed = await f.tool({agent, turn, toolSet}, 'pet_memory_browse', {what:'原话', speaker:'主人'});
   } finally {
     toolSet.dispose();
   }
-  // 只读首步这一回的投影，轮末补采以前保存会话缓存。
-  const contexts = calls.mock.calls.filter(c => c.arguments[0] === 'context');
-  assert.equal(contexts.length, 1, '首步应只调用一次 Memory context：' + (memory.lastError ?? ''));
-  const [contextCall] = contexts;
-  const packed = await contextCall.result;
-  const {query:actualQuery, limit, include_recent} = contextCall.arguments[1];
-  assert.equal(actualQuery, query);
-  assert.equal(include_recent, true);
-  assert.equal(limit, f.host.workspace.companionSettings().memoryRecallCount);
-  const context = memory.context(id);
+  const openings = calls.mock.calls.filter(c => c.arguments[0] === 'opening');
+  assert.equal(openings.length, 1, '首步应只调用一次 Memory opening：' + (memory.lastError ?? ''));
+  const packed = await openings[0].result;
+  assert.deepEqual(openings[0].arguments[1], {notes:40, turns:20});
   const reason = {kind:'completed'};
   session.append('step/end', {turn, step, reason});
   await f.emit('session/event', session, session.append('turn/end', {turn, reason}));
   agent.status = 'idle';
-  return {kind:decision.kind, packed, context, decision:decision.messages, received, question, sourceId};
+  return {kind:decision.kind, packed, browsed, decision:decision.messages, received, question, sourceId};
 }
 
 function assertDelivered(trace, text) {
   assert.equal(trace.kind, 'enter');
-  assert.ok(hasOriginal(trace.packed.records, text) && trace.packed.text.includes(text),
-    'provider context 打包时丢失旧原话：' + text);
-  assert.ok(!trace.packed.records.some(r => r.dependencies.sources.some(s => s.id === trace.sourceId)),
+  assert.ok(trace.packed.dialogue.some(row => row.role === 'user' && row.text === text),
+    '开场投影丢失旧原话：' + text);
+  assert.ok(!trace.packed.dialogue.some(r => r.dependencies.sources.some(s => s.id === trace.sourceId)),
     '首步投影含本轮问题的来源');
-  for (const block of [trace.packed.text, trace.context]) assert.ok(!block.includes(trace.sourceId));
-  assert.ok(trace.context.includes(text), 'memory.recall 后的会话 context 丢失旧原话：' + text);
   for (const [stage, messages] of [['decision.messages', trace.decision], ['agent/request 后的模型请求', trace.received]]) {
     const block = recalled(messages).find(m => messageText(m).includes(text));
     assert.ok(block, stage + ' 的 chatpet-recall 消息缺少旧原话：' + text);
@@ -182,9 +174,9 @@ for (const [label, query, expected] of [
   });
 }
 
-test('超出 recent 窗口后，带关键词的首轮仍应召回早期猫名', async t => {
+test('超出开场窗口后，用翻看工具找回早期猫名', async t => {
   const {f, upgrade} = await legacyFixture(t);
-  const limit = f.host.workspace.companionSettings().memoryRecallCount;
+  const limit = f.host.workspace.companionSettings().memoryOpeningTurns;
   await sayInOld(f, cat);
   await sayInOld(f, trip);
   for (let i = 1; i <= limit; ++i) {
@@ -193,8 +185,9 @@ test('超出 recent 窗口后，带关键词的首轮仍应召回早期猫名', 
   }
   await upgrade();
   await bankFact(f, cat);
-  const trace = await firstFaceRequest(t, f, catQuestion);
-  assertDelivered(trace, cat);
+  const trace = await firstFaceRequest(t, f, catQuestion, signal(), true);
+  assert.ok(!trace.packed.dialogue.some(row => row.text === cat));
+  assert.ok(trace.browsed.includes(cat));
 });
 
 test('未完成的旧轮留有 queued 主人补充，新当面首步补采并召回', async t => {
@@ -203,6 +196,7 @@ test('未完成的旧轮留有 queued 主人补充，新当面首步补采并召
   const turn = await f.begin(oldId, owner('再补充一下行程'));
   const last = owner(trip);
   // 首步和正常轮末都会 prepare。第二步的主人补充已入队，在轮末前重启。
+  await f.emit('agent/inbox/inserted', {agent:turn.agent, message:last});
   await f.step(turn, [last]);
   turn.toolSet.dispose();
   assert.equal(workFor(f, last)?.state, 'queued', '升级前应有真正的待采集来源');
@@ -229,7 +223,7 @@ test('决定 7：升级后普通旧会话的新事实留在原生日志，不能
   assert.ok(!page.items.some(row => row.excerpt.includes(newer)), '普通会话的新事实进了记忆库');
   const trace = await firstFaceRequest(t, f, catQuestion);
   assertDelivered(trace, cat); // 正对照：同一原会话在升级前的事实依旧可用。
-  assert.ok(!hasOriginal(trace.packed.records, newer) && !trace.context.includes(newer), '普通会话的新事实进入了首步召回');
+  assert.ok(!trace.packed.dialogue.some(row => row.text === newer), '普通会话的新事实进入了首步召回');
   for (const messages of [trace.decision, trace.received])
     assert.ok(!messages.some(m => messageText(m).includes(newer)), '普通会话的新事实泄入新当面请求');
 });
@@ -239,6 +233,7 @@ test('新当面首步暂缓本轮问题，另一会话可补采旧待办，取�
     const {f, upgrade} = await legacyFixture(t);
     const turn = await f.begin(oldId, owner('再补充一下猫名'));
     const old = owner(cat);
+    await f.emit('agent/inbox/inserted', {agent:turn.agent, message:old});
     await f.step(turn, [old]);
     turn.toolSet.dispose();
     await upgrade();

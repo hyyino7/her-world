@@ -1,3 +1,5 @@
+import type {AppointmentReference} from '../../memory/appointment-reminders.js';
+
 export type AlarmSource = 'plan' | 'fallback';
 /** `nudged`: she was already asked once, when a home turn stopped well before this alarm, whether she is done. */
 export interface Alarm {
@@ -41,7 +43,7 @@ export interface PendingWake {
     sentAt: string;
     what: string;
     scheduledAt: string;
-    source: WakeRecord['source'];
+    source: WakeRecord['source'] | 'appointment';
     /** What goes back on the schedule if the turn never runs. */
     job: {
         alarm: Alarm;
@@ -51,6 +53,8 @@ export interface PendingWake {
         greeting: Greeting;
     } | {
         facts: FactBatch;
+    } | {
+        appointment: AppointmentReference;
     };
     /** Intent baseline; opt-in decision tracking records zero even before the first plan. */
     planRevision?: number;

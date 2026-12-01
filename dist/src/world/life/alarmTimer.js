@@ -22,8 +22,10 @@ export function createAlarmTimer(deps) {
     function arm() {
         cancel();
         const at = deps.dueAlarm();
-        if (stopped || at === undefined)
+        const recheck = deps.busyRecheckAt?.();
+        if (stopped || at === undefined && recheck === undefined)
             return;
+        const target = Math.max(recheck ?? -Infinity, at === undefined ? -Infinity : dueAt(at));
         handle = timers.set(() => {
             handle = undefined;
             const current = deps.dueAlarm();
@@ -31,7 +33,7 @@ export function createAlarmTimer(deps) {
                 arm();
             else
                 deps.fire();
-        }, Math.min(Math.max(0, dueAt(at) - clock().getTime()), SEGMENT_MS));
+        }, Math.min(Math.max(0, target - clock().getTime()), SEGMENT_MS));
     }
     return {
         arm,

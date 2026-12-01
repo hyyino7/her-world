@@ -11,9 +11,11 @@ import { VoiceTable } from '../tables/voice.js';
 import { UsageEvidence } from '../usage/evidence.js';
 import { ConsoleTable } from '../tables/console.js';
 import { CompanionAttention } from '../attention.js';
+import { sameHomeBinding } from '../home-binding.js';
 import { requestWithdrawal } from '../../memory/withdrawal-log.js';
 import vocabulary from '../../memory/kinds.json' with { type: 'json' };
-import { browseKinds, browseOccasions, browseSpeakers } from '../../memory/browse.js';
+import { browseKinds, browseOccasions, browseSpeakers, memoryNotFound, unavailableBrowse } from '../../memory/browse.js';
+import { relativeTime } from './recall.js';
 import { measureSwitches } from './measure.js';
 export const OWNER_LIFE_TOOL_SOURCES = Object.freeze(COMPANION_TOOL_SOURCES.filter(source => source === 'owner' || source === 'life' || source === 'review'));
 export function matchesNativeScope(current, expected) {
@@ -80,6 +82,7 @@ export class CoreNative {
     memory;
     memoryEnabled = true;
     toolTable = new CompanionToolTable();
+    browseDiaryRecords;
     browseSessions;
     sourceTable = new SourceAdapterTable(this.toolTable);
     companionPorts = new CompanionPorts();
@@ -92,6 +95,8 @@ export class CoreNative {
     reviewCompaction = new RegistrationTable();
     resolveNativeScope;
     turns = new Map();
+    activityReads = new Map();
+    forgetActivity(sessionId) { this.activityReads.delete(sessionId); }
     preparedFactInputs = new Map();
     nativeScopeFor(sessionId) { return this.resolveNativeScope?.(sessionId); }
     isGuest(sessionId) { return this.sourceTable.isGuest(sessionId); }
@@ -144,8 +149,32 @@ export class CoreNative {
     registerReviewCompaction(request) {
         return this.reviewCompaction.register('review', { request });
     }
-    requestReviewCompaction(sessionId) {
-        this.reviewCompaction.get('review')?.value.request(sessionId);
+    requestReviewCompaction(sessionId, day) {
+        this.reviewCompaction.get('review')?.value.request(sessionId, day);
+    }
+    appointmentHome() {
+        const workspace = this.runtime.files, scope = workspace?.homeScope();
+        const id = scope && workspace?.readCompanionHome(scope)?.sessionId;
+        const memory = id && this.memoryFor(id);
+        if (scope && id && memory && matchesNativeScope(this.nativeScopeFor(id), { ...scope, guest: false }))
+            return { id, scope, memory };
+    }
+    async dueAppointments() {
+        const home = this.appointmentHome();
+        if (!home)
+            return { timely: [], missed: [] };
+        const { id, scope, memory } = home;
+        const binding = await memory.prepare(id, scope);
+        const due = await memory.dueAppointments(binding);
+        const current = this.appointmentHome();
+        return current?.id === id && current.memory === memory && sameHomeBinding(current.scope, scope)
+            ? due : { timely: [], missed: [] };
+    }
+    appointmentDelivered(rootId, when) {
+        const home = this.appointmentHome();
+        check(home, '约定提醒的生活会话或记忆库暂不可用');
+        const appointment = { rootId, when };
+        home.memory.recordAppointment(appointment, 'delivered');
     }
     /** Native DSH owns the turn. Core retains only input references and selected policy metadata. */
     observeInputs(sessionId, turn, messages, scope = this.current(sessionId), companionPreset = false, freshInbox = new Set()) {
@@ -251,6 +280,101 @@ export class CoreNative {
         const previous = this.runtime.store.get('native-session-sources', sessionId) ?? [];
         this.runtime.store.put('native-session-sources', sessionId, [...new Set([...previous, ...factIds])]);
         return factIds;
+    }
+    *workspaceDialogue(scope, except, oldest = -Infinity) {
+        for (const id of this.browseSessions?.(scope) ?? []) {
+            if (id !== except && !this.isGuest(id))
+                yield { id, rows: this.sessionDialogue(id, oldest) };
+        }
+    }
+    *sessionDialogue(sessionId, oldest) {
+        const store = this.runtime.store;
+        const ids = store.get('native-session-sources', sessionId) ?? [];
+        const locator = `dsh:${sessionId}:`;
+        for (let index = ids.length - 1; index >= 0; index--) {
+            const source = store.get('source', ids[index]);
+            // Native dialogue is appended when observed. A shared fact may be attached
+            // to this session long after its original observation, so it cannot end the scan.
+            if (!source?.locator?.startsWith(locator) ||
+                (source.origin !== 'owner_statement' && source.origin !== 'model_interpretation'))
+                continue;
+            const at = Date.parse(source.recordedAt);
+            if (at < oldest)
+                break;
+            if (!Number.isFinite(at) || source.occasion === evidenceOccasions.tv || source.occasion === evidenceOccasions.envelope)
+                continue;
+            yield { source, at };
+        }
+    }
+    lastOwnerDialogue(scope, exclude) {
+        const skipped = new Set(exclude);
+        let last;
+        for (const { rows } of this.workspaceDialogue(scope)) {
+            for (const { source, at } of rows) {
+                if (source.origin !== 'owner_statement' || skipped.has(source.sourceId))
+                    continue;
+                if (last === undefined || at > last)
+                    last = at;
+                break;
+            }
+        }
+        return last;
+    }
+    activityContext(sessionId, scope, zone) {
+        const now = Date.now(), view = this.activityReads.get(sessionId);
+        if (!view || !matchesNativeScope(view.scope, scope)) {
+            const positions = new Map();
+            for (const occasion of browseOccasions)
+                positions.set(occasion, { at: now, seen: new Set() });
+            for (const { rows } of this.workspaceDialogue(scope, sessionId, now)) {
+                for (const { source, at } of rows) {
+                    if (at === now && source.occasion)
+                        positions.get(source.occasion)?.seen.add(source.sourceId);
+                }
+            }
+            this.activityReads.set(sessionId, { scope, positions });
+            return '';
+        }
+        const oldest = Math.min(...Array.from(view.positions.values(), position => position.at));
+        const unread = new Map();
+        for (const { id, rows } of this.workspaceDialogue(scope, sessionId, oldest)) {
+            for (const { source, at } of rows) {
+                const occasion = source.occasion;
+                if (!occasion)
+                    continue;
+                const position = view.positions.get(occasion);
+                if (!position || at < position.at || at === position.at && position.seen.has(source.sourceId))
+                    continue;
+                const group = unread.get(occasion);
+                if (!group || at > group.at || at === group.at && id !== group.sessionId) {
+                    unread.set(occasion, { count: (group?.count ?? 0) + 1, at, source, sessionId: id });
+                }
+                else {
+                    group.count++;
+                }
+            }
+        }
+        const lines = browseOccasions.flatMap(occasion => {
+            const group = unread.get(occasion);
+            if (!group)
+                return [];
+            const speaker = group.source.origin === 'owner_statement' ? '主人' : this.runtime.identity().displayName;
+            return [`- ${occasion} 有 ${group.count} 条我在这边没看到，最后是${speaker}（${relativeTime(group.at, now, zone)}）。要看就用 pet_memory_browse 按这个场合翻。`];
+        });
+        return lines.length ? ['别处的动静（只是让我知道，不是对我说的话，看不看由我决定）：', ...lines].join('\n') : '';
+    }
+    markActivityRead(sessionId, scope, occasion) {
+        const view = this.activityReads.get(sessionId);
+        if (!view || !matchesNativeScope(view.scope, scope))
+            return;
+        const now = Date.now(), seen = new Set();
+        for (const { rows } of this.workspaceDialogue(scope, sessionId, now)) {
+            for (const { source, at } of rows) {
+                if (source.occasion === occasion && at === now)
+                    seen.add(source.sourceId);
+            }
+        }
+        view.positions.set(occasion, { at: now, seen });
     }
     async finishTurn(sessionId, turn, result) {
         this.#attention.finishTurn(sessionId, turn);
@@ -405,8 +529,11 @@ export class CoreNative {
                 const result = await memory.browse(args, scope, () => {
                     this.current(actualSession, scope);
                     return this.browseSessions?.(scope);
-                });
+                }, this.browseDiaryRecords && (() => this.browseDiaryRecords(this.current(actualSession, scope))));
                 this.current(actualSession, scope);
+                const occasion = browseOccasions.find(value => value === args.occasion);
+                if (occasion && (args.what === undefined || args.what === '原话') && result !== unavailableBrowse)
+                    this.markActivityRead(actualSession, scope, occasion);
                 return result;
             }
             const binding = await memory.prepare(actualSession, scope);
@@ -421,7 +548,7 @@ export class CoreNative {
             if (operation === 'written_people') {
                 const rows = await memory.connection.call(operation, args, binding.storageId);
                 assertCurrent();
-                return rows.join('\n');
+                return rows.length ? rows.join('\n') : memoryNotFound;
             }
             const inputIds = this.runtime.store.get('native-current-inputs', actualSession) ?? [];
             await memory.capture(inputIds, binding);
@@ -485,7 +612,7 @@ export class CoreNative {
         return [
             { sources: OWNER_LIFE_TOOL_SOURCES, ...defineTool({
                     name: 'pet_memory_browse',
-                    description: '按日期、说话人和场合翻看原话，或翻看我写过的情节，按时间顺序分页返回，原话每行带引用号。要记下某件事时，引用号和逐字引文就从这里取。找不到某件事时也可以用它去找；没有结果不代表没发生过。',
+                    description: '按日期、说话人和场合翻看原话，翻看我写过的情节，或翻看我的日记，按时间顺序分页返回，原话每行带引用号。要记下某件事时，引用号和逐字引文就从这里取。找不到某件事时也可以用它去找；没有结果不代表没发生过。',
                     parameters: { what: { type: 'string', enum: browseKinds, default: browseKinds[0] },
                         day: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, cursor: { type: 'string' },
                         speaker: { type: 'string', enum: browseSpeakers }, occasion: { type: 'string', enum: browseOccasions } },

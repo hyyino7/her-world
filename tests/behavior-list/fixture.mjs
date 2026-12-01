@@ -120,9 +120,13 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
       }
     }
     const declarations=parse(readFileSync(new URL('../../cordis.patch.yml',import.meta.url),'utf8'))[0].insert;
-    const engines=new Map(Object.values(companionPresets).map(({id})=>[
-      id,Object.assign(Object.create(CompanionCompactionEngine.prototype),{compactNow}),
-    ]));
+    const engines=new Map(Object.values(companionPresets).map(({id})=>{
+      const replacement = new WeakMap();
+      return [id,Object.assign(Object.create(CompanionCompactionEngine.prototype),{
+        useReplacement(session,text){if(text===undefined)replacement.delete(session);else replacement.set(session,text);},
+        compactNow(agent,signal){return compactNow(agent,signal,replacement.get(agent.session));},
+      })];
+    }));
     services.set('agentPresets',{
       serviceFor(agent,name){
         return name==='compaction' ? engines.get(recordedPreset(agent.session.header,agent.session.snapshotEvents())) : undefined;
@@ -252,6 +256,7 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
     active.injections=decision.messages;
     for(const input of [...(decision.messages??[]),...messages])await emit('session/event',agent.session,agent.session.append('user/message',input));
     const current=active.prompt?.contexts??[...contexts].map(row=>({name:row.name,text:row.text({agent})})).filter(row=>row.text);
+    active.contexts=current;
     if(current.length)await emit('session/event',agent.session,agent.session.append('user/message',{id:`context-${turn}-${active.step}`,role:'user',source:{kind:'runtime-context',form:'snapshot',sections:current},content:[{type:'text',text:current.map(row=>row.text).join('\n')}]}));
   }
   async function end(active,kind='completed',text='Synthetic model response'){
@@ -267,7 +272,10 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
         } else yield chunk;
       }
     }
-    if(dsh)for await(const chunk of await middleware('llm/stream',[{sessionId:agent.id,signal:signal()}],model))stream.push(chunk);
+    if (dsh) {
+      const messages = agent.session.snapshotEvents().filter(event => event.type === 'user/message').map(event => event.data);
+      for await (const chunk of await middleware('llm/stream',[{sessionId:agent.id,signal:signal(),messages}],model)) stream.push(chunk);
+    }
     const content=dsh?stream.flatMap(chunk=>chunk.type==='block-end'?[chunk.block]:[]):[{type:'text',text}];
     await emit('session/event',agent.session,agent.session.append('assistant/message',{turn,message:{role:'assistant',content},stream}));
     if(!policy)agent.status='idle';
@@ -306,7 +314,7 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
         else output=await definition.execute(args,exec);
       }
     }catch(cause){error=cause;output=cause.message;}
-    await emit('session/event',agent.session,agent.session.append('tool/result',{turn,message:{role:'tool',toolCallId:callId,isError:!!error,content:[{type:'text',text:String(output)}]}}));
+    await emit('session/event',agent.session,agent.session.append('tool/result',{turn,message:{role:'tool',toolCallId:callId,isError:!!error,content:[{type:'text',text:String(output)}]}},{surfaceOp:'append'}));
     await emit('tools/result',exec);
     if(error)throw error;return typeof output==='string'&&output.startsWith('{')?JSON.parse(output):output;
   }

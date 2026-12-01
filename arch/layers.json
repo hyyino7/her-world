@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "modules": {
     "core": {
+      "description": "伙伴准入与上下文组装；经 companionPorts 提供 faceBusyUntil 给 Living。",
       "layer": 1,
       "root": "src/core/",
       "services": ["petCore","petWorld","petTranscripts"],
@@ -53,7 +54,7 @@
       "generated": []
     },
     "living": {
-      "description": "身体、计划回顾和钱包各由自己的入口装卸，共用登记实例；变化经 world.changed 发布。",
+      "description": "身体、计划回顾和钱包各由自己的入口装卸，共用登记实例；变化经 world.changed 发布。生活经 petCore 读取 faceBusyUntil 和当前 home 的约定提醒。",
       "layer": 2,
       "root": "src/living/",
       "services": ["petBehavior","petLife","petEconomy"],
