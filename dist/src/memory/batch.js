@@ -135,8 +135,16 @@ export function installMemoryBatch(ctx, host) {
             if (!scope || scope.workspaceId !== status.target.id || scope.path !== status.target.path)
                 continue;
             const session = ctx.agents.get(id)?.session ?? ctx.sessions?.get(id);
-            if (session && committedSummary(session.snapshotEvents(), event => event.seq > request.afterSeq))
+            if (!session)
+                continue;
+            const events = session.snapshotEvents();
+            if (request.afterSeq >= events.length) {
+                // A restart may recover a shorter native log than the one seen at turn end.
+                store.put(reviewRequestKind, id, { ...request, afterSeq: events.length - 1 });
+            }
+            else if (committedSummary(events, event => event.seq > request.afterSeq)) {
                 store.transaction(() => deleteRequest(request));
+            }
         }
     }
     function reconcileReviewRequests() {

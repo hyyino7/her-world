@@ -18,7 +18,8 @@ import { CompanionPorts } from '../../src/core/tables/companion-ports.js';
 
 test('回顾压缩请求按原生日志结清，并在异常、取消和重启后保留', async t => {
   const kind = 'review-compaction-request', id = 'original-life-home';
-  for (const scenario of ['restart', 'already-committed', 'committed-during-scan', 'empty', 'no-engine', 'error', 'cancel', 'no-turns']) {
+  for (const scenario of ['restart', 'already-committed', 'committed-during-scan', 'truncated-at-load', 'truncated-at-scan',
+    'empty', 'no-engine', 'error', 'cancel', 'no-turns']) {
     await t.test(scenario, async sub => {
       const root = mkdtempSync(join(tmpdir(), 'review-batch-'));
       let store = new CoreStore(root), stop: (() => Promise<void>) | undefined;
@@ -43,9 +44,10 @@ test('回顾压缩请求按原生日志结清，并在异常、取消和重启�
       const agent = {id,session,status:'idle'};
       const ports = new CompanionPorts();
       ports.register('isRunningLifeHome', sessionId=>sessionId===id);
-      let request!: (id: string) => void, calls = 0;
+      let request!: (id: string) => void, calls = 0, boundaryAtCompaction: number | undefined;
       const engine = {async compactNow(_agent: Agent, signal: AbortSignal) {
         calls++;
+        boundaryAtCompaction = store.get<{afterSeq:number}>(kind,id)?.afterSeq;
         if (scenario==='error') throw Error('Synthetic engine failure');
         if (scenario==='cancel') {
           await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));
@@ -62,34 +64,41 @@ test('回顾压缩请求按原生日志结清，并在异常、取消和重启�
         workspace:{get runtime(){return {store};},status:()=>({state:'ready',target:{id:'repo',path:root}}),companionConfiguration:()=>({})}};
       const install = () => installMemoryBatch(ctx as unknown as Context, host as unknown as ReturnType<typeof createCore>);
       const tick = async () => {sub.mock.timers.tick(1000);await new Promise<void>(resolve=>setImmediate(resolve));};
+      const truncated = scenario==='truncated-at-load' || scenario==='truncated-at-scan';
       append('turn/end',{reason:{kind:'completed'}});
+      if (truncated) for (let i=0;i<6;i++) append('turn/end',{reason:{kind:'completed'}});
       if (scenario!=='no-turns') store.put('memory-batch',id,{sessionId:id,workspaceId:'repo',path:root,turns:1,lastActivity:Date.now(),lastAttempt:0});
       stop=install();
       request('missing session');
       assert.equal(store.get(kind,'missing session'),undefined);
       request(id);
-      const original={version:1,sessionId:id,requestedAt:new Date().toISOString(),afterSeq:0};
+      const original={version:1,sessionId:id,requestedAt:new Date().toISOString(),afterSeq:session.seq-1};
       assert.deepEqual(store.get(kind,id),original);
-      if (scenario==='restart' || scenario==='already-committed') {
+      if (scenario==='restart' || scenario==='already-committed' || scenario==='truncated-at-load') {
         await stop();stop=undefined;store.close();store=new CoreStore(root);
         assert.deepEqual(store.get(kind,id),original);
         if (scenario==='already-committed') compact('downgrade');
-        else compact('interrupted',false);
+        else if (scenario==='restart') compact('interrupted',false);
+        else events.length=1;
         stop=install();
-        assert.deepEqual(store.get(kind,id),scenario==='restart' ? original : undefined);
+        const expected = scenario==='already-committed' ? undefined
+          : scenario==='truncated-at-load' ? {...original,afterSeq:0} : original;
+        assert.deepEqual(store.get(kind,id),expected);
       }
+      if (scenario==='truncated-at-scan') events.length=original.afterSeq;
       if (scenario==='committed-during-scan') compact('external');
       await tick();
       if (scenario==='cancel') { await stop();stop=undefined; }
-      const settles = ['restart','already-committed','committed-during-scan','empty','no-engine'].includes(scenario);
+      if (truncated) assert.equal(boundaryAtCompaction,scenario==='truncated-at-load' ? 0 : original.afterSeq-1);
+      const settles = truncated || ['restart','already-committed','committed-during-scan','empty','no-engine'].includes(scenario);
       assert.deepEqual(store.get(kind,id),settles ? undefined : original);
-      assert.equal(calls,['restart','empty','error','cancel'].includes(scenario) ? 1 : 0);
+      assert.equal(calls,truncated || ['restart','empty','error','cancel'].includes(scenario) ? 1 : 0);
       const row=store.get<{turns:number;lastSummary?:{state:string}}>('memory-batch',id);
       if (scenario==='restart') assert.deepEqual([row?.turns,row?.lastSummary?.state],[0,'withheld']);
       if (scenario==='empty' || scenario==='no-engine') assert.equal(row?.turns,0);
       if (scenario==='error' || scenario==='cancel') assert.equal(row?.turns,1);
       if (scenario==='no-turns') assert.equal(row,undefined);
-      if (scenario==='restart') {await tick();assert.equal(calls,1);}
+      if (scenario==='restart' || truncated) {await tick();assert.equal(calls,1);}
     });
   }
 });
