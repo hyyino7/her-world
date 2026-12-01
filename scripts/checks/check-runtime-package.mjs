@@ -37,6 +37,11 @@ try {
   const sourceManifest=JSON.parse(readFileSync(join(checkout,'package.json')));
   assert.deepEqual(manifest.exports, sourceManifest.exports, 'Packaged exports differ from source');
   checkBundleExports(root, manifest);
+  const setup = spawnSync(process.execPath, [join(root, manifest.bin['dafeiyu-setup']), '--help'], {
+    encoding:'utf8', cwd:stage,
+  });
+  assert.equal(setup.status, 0, setup.error?.message ?? setup.stderr);
+  assert.match(setup.stdout, /^dafeiyu-setup /, 'Packaged setup did not load its relative export check');
   const runtimeDependencies=new Set([...Object.keys(manifest.dependencies??{}),...Object.keys(manifest.optionalDependencies??{}),...Object.keys(manifest.peerDependencies??{})]);
   let externalImports=0;
   function externalDependency(specifier,from) {

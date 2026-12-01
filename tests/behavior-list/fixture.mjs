@@ -23,7 +23,7 @@ export async function until(check, label='边界操作完成', attempts=300) {
 
 // 假的仅为 DSH 服务、文件工具、模型响应；所有插件从 apply 入口安装。
 // 原生日志写入临时目录；重新启动插件时只恢复这些磁盘日志。
-export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=true,recognizer,memory=false,policy=false,room=false,desktop=false,platform=false,emotion=false,console=false,intervals=false,timeouts=false,limits,configure,compactNow=async()=>null,seedGarden,openHome=true}={}) {
+export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=true,recognizer,memory=false,memoryComponent=memory,policy=false,room=false,desktop=false,platform=false,emotion=false,console=false,intervals=false,timeouts=false,limits,configure,compactNow=async()=>null,seedGarden,openHome=true}={}) {
   t.mock.timers.enable({apis:['Date',...(intervals?['setInterval']:[]),...(timeouts?['setTimeout']:[])],now:Date.parse(now)});
   const root=realpathSync(mkdtempSync(join(tmpdir(),'behavior-list-'))),repo=join(root,'workspace');mkdirSync(repo);
   const config={dataDir:join(root,'core'),companionId:'fish',scopeId:'owner',ownerActorId:'owner',displayName:'Fixture',character:'Synthetic companion'};
@@ -198,7 +198,7 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
     behaviorPlugin.apply(ctx);
     if(economy)economyPlugin.apply(ctx);
     if(life)lifePlugin.apply(ctx);
-    if(memory)memoryPlugin.apply(ctx);
+    if(memoryComponent)memoryPlugin.apply(ctx);
     routes=new Map();
     ctx.webServer={getOrigin:()=> 'http://fixture.invalid',register(route){
       routes.set(route.path,route);
@@ -331,6 +331,12 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
     service,route:path=>routes.get(path),get host(){return service('petCore');},get body(){return service('petBehavior');},get economy(){return service('petEconomy');},get life(){return service('petLife');},
     agent:id=>agentInfo.get(id).agent,agents:()=>[...agents.values()],logFile,
     async restart(beforeStart){await close();beforeStart?.();await start();},
+    async coldRestart(beforeStart){
+      await close();
+      process[Symbol.for('her-world.records.process-start')]?.delete(config.dataDir);
+      beforeStart?.();
+      await start();
+    },
     set flushAllowed(value){flushAllowed=value;},
     async enable(){const preferences=(await service('petLife').snapshot('world')).preferences;
       await service('petLife').settings('world',preferences,{...preferences,wake:'',review:''});await service('petLife').control('world',true);await service('petBehavior').setAutonomy('world',true);},
@@ -338,8 +344,8 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
   };
 }
 
-export async function ownerPlan(f,steps,id){
-  const active=await f.begin(id),before=await f.tool(active,'life_plan_read',{view:'full'});
+export async function ownerPlan(f,steps,id,message){
+  const active=await f.begin(id,message),before=await f.tool(active,'life_plan_read',{view:'full'});
   await f.tool(active,'life_plan_update',{expectedRevision:before.revision,plan:{goal:'Synthetic intention',reason:'Behavior preservation',steps,nextConsiderAt:null}});
   await f.end(active);
 }

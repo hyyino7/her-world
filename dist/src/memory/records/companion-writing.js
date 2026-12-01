@@ -2,10 +2,15 @@ import { existsSync, lstatSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { collectPaths } from '../../world/life/activity.js';
 import { readStable } from '#dsh-world/memoryFiles';
-import { renderSelf } from '#dsh-world/self';
+import { SELF_CAP } from '#dsh-world/self';
 import { check } from '../../core/storage.js';
 import { companionRecordPaths } from '../../core/record-paths.js';
 const owned = (path) => path === 'self.md' || /^(?:diary|self\.history)\/\d{4}-\d{2}-\d{2}\.md$/.test(path);
+export function protectRecordExport(root, path, displayPath) {
+    const directory = join(root, '.chatpet');
+    if ([path, displayPath].some(file => file && owned(relative(directory, file).split(sep).join('/'))))
+        throw Error('这是记忆库导出的副本，不能直接改。写日记用 pet_diary_write，改自述用 pet_self_write。');
+}
 export function companionWritingFile(host, scope, name) {
     const current = host.workspace.status();
     check(owned(name) && current.state === 'ready' && current.target?.id === scope.id
@@ -38,22 +43,31 @@ export async function readCompanionWriting(host, scope, name, consumerSessionId)
     return read.content;
 }
 export async function readSelfPrompt(host, scope, sessionId) {
-    const content = await readCompanionWriting(host, scope, 'self.md', sessionId);
-    if (!content?.trim())
+    if (!scope.sessionIds.includes(sessionId))
         return '';
-    // World owns quoting, Unicode limits and the truncation notice.
-    const file = companionWritingFile(host, scope, 'self.md');
-    let rendered = '';
-    const compared = await readStable(file, async () => { rendered = renderSelf(file); });
-    companionWritingFile(host, scope, 'self.md');
-    return compared.kind === 'ok' && compared.content === content ? rendered : '';
+    const records = host.records.forWorkspace(scope.id);
+    await records.awaitWriteReady();
+    const entry = await records.read({ record: 'self', key: 'self' });
+    records.assertCurrent();
+    if (!entry)
+        return '';
+    if (entry.textError)
+        return entry.textError;
+    const content = entry.text?.trim();
+    if (!content)
+        return '';
+    const chars = Array.from(content);
+    const capped = chars.length > SELF_CAP;
+    const tag = entry.version ? `<我是谁.md version="${entry.version}">` : '<我是谁.md>';
+    const body = `${tag}\n${capped ? chars.slice(0, SELF_CAP).join('') : content}\n</我是谁.md>`;
+    return capped ? `${body}\n（后面还有 ${chars.length - SELF_CAP} 字没读进来；挑最要紧的留下吧。）` : body;
 }
 /** Keep the existing local path guard; DSH still owns file-tool permissions.
  * There is no whole-chat dependency graph or Memory mode stored by this hook. */
 export function trackCompanionWriting(ctx, host, getScope) {
     return ctx.on('tools/pre-execute', (exec, next) => {
         const scope = getScope(), agent = exec.agent;
-        if (!scope || !agent || !scope.sessionIds.includes(agent.id) || !['read', 'write', 'edit'].includes(exec.name))
+        if (!scope || !agent || !scope.sessionIds.includes(agent.id) || exec.name !== 'read')
             return next();
         for (const path of collectPaths(exec.arguments, false, [])) {
             const name = relative(scope.directory, resolve(agent.session.header.cwd ?? scope.directory, path)).split(sep).join('/');

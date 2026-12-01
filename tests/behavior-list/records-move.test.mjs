@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {writeFileSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {fixture} from './fixture.mjs';
 import {footer, prepareMemory} from './policy-evidence.mjs';
 
-test('Console 保存自述后重启逐字读回并拒绝旧版本保存', async t => {
-  const f = await fixture(t, {console:true, life:false, economy:false});
+for (const memory of [false,true]) test('Console 保存自述后重启逐字读回并拒绝旧版本保存' + (memory ? '（有记忆库）' : ''), async t => {
+  const f = await fixture(t, {console:true, life:false, economy:false, memory});
+  const records = f.host.records.forWorkspace('world');
+  assert.ok(await records.awaitWriteReady());
+  assert.equal(records.mode,memory ? 'bank' : 'file');
   const input = {workspaceId:'world'};
   const original = await f.settings('self', input);
   assert.equal(original.ok, true, original.error?.code);
@@ -15,6 +18,8 @@ test('Console 保存自述后重启逐字读回并拒绝旧版本保存', async 
   const written = await f.settings('self', {...input, expectedRevision:original.value.revision, text});
   assert.equal(written.ok, true, written.error?.code);
   assert.notEqual(written.value.revision, original.value.revision);
+  assert.equal(readFileSync(join(f.repo,'.chatpet/self.md'),'utf8'),text);
+  if (memory) assert.equal((await records.readBank({record:'self',key:'self'})).version,'1');
 
   await f.restart();
   const read = await f.settings('self', input);
@@ -38,7 +43,10 @@ test('Console 搜索同时找到当面原话和日记并返回命中处摘录', 
 
   const date = '2026-11-15';
   const before = '甲'.repeat(80), after = '乙'.repeat(180);
-  writeFileSync(join(f.repo, '.chatpet', 'diary', date + '.md'), before + query + after);
+  const written = await f.host.records.forWorkspace('world').write({record:'diary', key:date,
+    requestId:'search-diary', source:'owner', openDays:[date], bytes:Buffer.from(before + query + after)});
+  assert.equal(written.status, 'written');
+  assert.equal(written.exported, true);
   const result = await f.settings('lifeSearch', {workspaceId:'world', query, offset:0});
   assert.equal(result.ok, true, result.error?.code);
   assert.ok(result.value.dialogue.items.some(row => row.text === text && row.role === 'user'));

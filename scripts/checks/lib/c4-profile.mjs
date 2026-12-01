@@ -28,6 +28,7 @@ export async function open(input, state, cleanup) {
     companionId:'synthetic-c4', ownerActorId:'synthetic-owner', displayName:'SYNTHETIC_C4', character:'SYNTHETIC_C4',
     memory:{python:join(repo,'.venv/bin/python'), serviceEntry:join(repo,'scripts/measure/lib/memory-port.py'),
       dataDir:join(root,'.chatpet/data/memory')}};
+  if (input.withoutBank) delete config.memory;
   const installed = !['standard-control','cold-uninstall'].includes(input.phase);
   boot.initProfile(profile, []);
   if (input.phase === 'baseline') writeFileSync(join(profile,'cordis.patch.yml'), JSON.stringify([
@@ -56,17 +57,37 @@ export async function open(input, state, cleanup) {
   await mount('dsh-llm-retry');
   await mount('dsh-llm-deepseek-api-key', {baseURL:input.baseURL, apiKeyEnv:'CHATPET_MEASURE_TOKEN'});
   assert.deepEqual(ctx.llm.listProviders().map(p => p.id), ['deepseek-official']);
+  if (input.truthSwitch === 'hot' || input.truthSwitch === 'seed-person') {
+    await ctx.plugin(scope => {scope.provide('appReady',{onReady(listener){listener();return ()=>{};}});});
+  }
+  let withdrawalProbe;
+  if (input.withdrawalProbe) {
+    const {MemoryConnection} = await import(pathToFileURL(join(pkg,'dist/src/memory/client.js')));
+    const original = MemoryConnection.prototype.call;
+    let release;
+    const hold = new Promise(resolve => {release=resolve;});
+    withdrawalProbe = {entered:false, release};
+    MemoryConnection.prototype.call = async function(operation,...args) {
+      if (operation==='replay_withdrawal') {
+        withdrawalProbe.entered=true;
+        await hold;
+      }
+      return original.call(this,operation,...args);
+    };
+    cleanup.defer(()=>{release();MemoryConnection.prototype.call=original;});
+  }
   const ids = [], rows = layer ? boot.composeEntries([layer.patches, loaded.patches]) : [];
   // Mount and remove the installed bundle's actual declarations, including preset rows.
   for (const row of rows) ids.push(await ctx.loader.create(row));
   await ctx.loader.await();
   const host = ctx.get('petCore');
-  if (installed) for (const name of ['petCore','petLife','petDesktop','petRoom','petMemory'])
+  if (installed) for (const name of ['petCore','petLife','petDesktop','petRoom',...input.withoutBank ? [] : ['petMemory']])
     assert.ok(ctx.get(name), name);
   if (installed) assert.equal(Boolean(ctx.get('petChannels')), input.legacyChannels, 'CHANNEL_SERVICE_ROSTER');
   const ok = result => { assert.ok(result.ok, result.error?.code); return result.value; };
   const request = label => host.operator.request('SYNTHETIC_C4_' + label);
-  if (input.phase === 'standard-control' || input.scenario && input.phase === 'baseline') state.workspaceId = (await ctx.workspaceRegistry.create(root, 'SYNTHETIC_C4')).id;
+  if (input.phase === 'standard-control' || (input.scenario || input.truthSwitch) && input.phase === 'baseline')
+    state.workspaceId = (await ctx.workspaceRegistry.create(root, 'SYNTHETIC_C4')).id;
   if (input.phase === 'baseline') {
     const ws = ctx.workspaceRegistry.get(state.workspaceId);
     const prefs = ok(await host.services.preferences.read(request('read'), {}));
@@ -96,6 +117,7 @@ export async function open(input, state, cleanup) {
     assert.ok(presets.every(id => !roster.some(p => p.id === id)));
   }
   return {ctx, root, dir, profile, config, host, workspace, version, sessionIds, streams, trace, unload, load, presets, ports:input.ports,
+    withdrawalProbe,
     preferences: async () => ok(await host.services.preferences.read(request('verify'), {})),
     fromInstalled: file => import(pathToFileURL(join(pkg, file))),
     fromPackage: file => import(pathToFileURL(join(pkg, 'dist/src', file)))};

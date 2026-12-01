@@ -12,6 +12,10 @@ export interface ActivityReader {
     activityDays(binding: CompanionBinding): readonly string[];
     activity(binding: CompanionBinding, day: string): readonly ActivityRecord[];
 }
+export interface DiaryWindow {
+    open: ReadonlySet<string>;
+    backfill: ReadonlySet<string>;
+}
 type OwnerScope = (agent: Agent) => CompanionBinding | undefined;
 interface Ports {
     bodyAvailable(): boolean;
@@ -21,6 +25,8 @@ interface Ports {
     isRunningLifeHome(sessionId: string): boolean;
     lifeTransactionsBusy(scope: HomeBinding): boolean;
     applyHomeArrival(scope: HomeBinding, sessionId: string): boolean;
+    recordsReady(scope: HomeBinding): boolean;
+    diaryWindow(scope: HomeBinding, today: string): DiaryWindow | undefined;
     readyCompactionMaterial(agent: Agent): ReadyCompaction | undefined;
     reportCompactionLanding(agent: Agent, materialId: string, compactionId: string | null): void;
 }

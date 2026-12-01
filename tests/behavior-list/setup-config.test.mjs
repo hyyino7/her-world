@@ -4,9 +4,13 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyEntryPatches, entryListSchema } from '@deepseek-ai/cordis-plugin-include';
+import { copyDatabase } from '../../scripts/lib/repo-storage.mjs';
+import { MemoryConnection } from '../../dist/src/memory/client.js';
+import { sha256 } from '../../dist/src/memory/records/export-check.js';
 import { apply as applyCore } from '../../dist/src/core/plugin.js';
 
 const include = import.meta.resolve('@deepseek-ai/cordis-plugin-include');
@@ -54,7 +58,10 @@ export function profileFixture(t) {
     if (mode.runtime) registerHooks({ resolve(specifier, context, next) {
       if (specifier === './lib/device-runtime.mjs') return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(\x60
         export function prepareDeviceRuntime({python,deviceRoot}) { return {python,deviceRoot}; }
-        export function applyDeviceRuntime() { throw Error('fixture runtime failure'); }
+        export function applyDeviceRuntime(plan) {
+          if (\${mode.runtime === 'pass'}) return {...plan, receipt:'synthetic-runtime'};
+          throw Error('fixture runtime failure');
+        }
       \x60) };
       return next(specifier, context);
     }});
@@ -68,9 +75,11 @@ export function profileFixture(t) {
         throw Error('fixture atomic publication failure');
       return renameSync(from, to);
     };
+    let processChecks = 0;
     childProcess.spawnSync = (command, args, options) => {
       if (command === '/usr/bin/pgrep') {
         record('process-check');
+        if (++processChecks === 2 && mode.lateEdit) writeFileSync(mode.lateEdit, '合成旧版日记');
         return { status: mode.running ? 0 : 1, stdout: mode.running ? '999999999' : '' };
       }
       assert.equal(command, ${JSON.stringify(join(app, 'Contents/Resources/runtime/cli/bin/dsh'))});
@@ -190,4 +199,130 @@ if (import.meta.main) test('换包后 Core 配置仍在', async t => {
 
   writeFileSync(f.patchPath, '[]\n');
   await assert.rejects(withCore(f.coreConfig(), () => assert.fail('Core started without its binding')), /Invalid companionId/);
+});
+
+async function swapWorkspace(f, name, portable=false) {
+  const root=join(f.home,name);
+  mkdirSync(root);
+  const config={dataDir:portable?join(root,'.chatpet/data/core'):join(f.home,name+'-core'),
+    companionId:'synthetic-'+name,scopeId:'scope-'+name,ownerActorId:'fixture-owner',
+    displayName:'合成伙伴',character:'用于换包核对'};
+  const storageId='storage-'+name;
+  await withCore(config,async host=>{
+    const prefs=value(await host.services.preferences.read(host.operator.request('read'),{}));
+    const saved=value(await host.services.preferences.save(host.operator.request('bind'),{
+      expectedRevision:prefs.revision, workspace:{id:storageId,path:root,title:name},conversation:prefs.conversation,
+    }));
+    value(await host.services.workspace.initialize(host.operator.request('initialize'),{expectedPreferencesRevision:saved.revision}));
+    assert.equal(host.workspace.storageId(),storageId);
+  });
+  const memory={dataDir:join(root,'.chatpet/data/memory'),python:resolve('.venv/bin/python')};
+  return {root,config:{...config,memory},storageId};
+}
+
+async function swapBank(workspace, directory, state) {
+  const {config,root,storageId}=workspace;
+  const file=join(directory,'data/memory.db');
+  mkdirSync(dirname(file),{recursive:true});
+  if (state==='corrupt') {writeFileSync(file,'not SQLite');return file;}
+  if (state==='legacy') {
+    const db=new DatabaseSync(file);db.exec('CREATE TABLE legacy_memory (id TEXT PRIMARY KEY)');db.close();
+    return file;
+  }
+  const client=new MemoryConnection({...config.memory,dataDir:directory});
+  await client.start({companionId:config.companionId,scopeId:config.scopeId,bankId:storageId},root,true);
+  const call=(name,params)=>client.call(name,params,storageId);
+  try {
+    const manifest={backup:'fixture',files:[]};
+    await call('record_migration_put',{previous:null,phase:'copied',manifest});
+    if (state==='migrating') return file;
+    const contents=Buffer.from('合成自述');
+    const record={record:'self',key:'self'};
+    const entry=await call('record_write',{...record,bytes:contents.toString('base64'),source:'migrated',
+      expected_version:'0',request_id:'fixture-document'});
+    assert.equal(entry.status,'written');
+    for (const [previous,phase] of [['copied','imported'],['imported','exported'],['exported','switched']])
+      await call('record_migration_put',{previous,phase,manifest});
+    if (state==='current') {
+      writeFileSync(join(root,'.chatpet/self.md'),contents);
+      await call('record_export_confirm',{...record,version:1,sha256:sha256(contents)});
+    }
+  } finally {await client.close();}
+  return file;
+}
+
+function checkSetupReason(f, args, reason, mode={runtime:true}) {
+  const result=f.command(['--apply','--no-backup','--version','0.2.0',...args],mode);
+  assert.equal(result.status,1,result.error?.message ?? result.stdout);
+  assert.equal(JSON.parse(result.stderr.trim().split('\n').at(-1)).reason,reason);
+  assert.equal(f.calls().some(call=>call.args),false,'核对未通过时未调用换包');
+}
+
+if (import.meta.main) test('TS-33 setup 对实际离开的 Bank 逐项处置，读到尚未合并的 WAL',async t=>{
+  for (const [state,reason] of [
+    ['legacy','device-runtime-failed'], ['current','device-runtime-failed'], ['pending','records-export-pending'],
+    ['migrating','records-migration-incomplete'], ['corrupt','records-state-unknown'], ['partial','records-state-unknown'],
+    ['missing','records-state-unknown'],
+  ]) await t.test(state,async t=>{
+    const f=profileFixture(t),workspace=await swapWorkspace(f,'original');
+    f.installFixture(workspace.config,{version:'0.2.0'});
+    const directory=workspace.config.memory.dataDir;
+    if (state==='partial') {
+      const file=await swapBank(workspace,directory,'legacy'),db=new DatabaseSync(file);
+      try {db.exec('CREATE TABLE pet_record (record TEXT)');} finally {db.close();}
+    } else if (state!=='missing') await swapBank(workspace,directory,state);
+    checkSetupReason(f,[],reason);
+  });
+  await t.test('未合并 WAL',async t=>{
+    const f=profileFixture(t),workspace=await swapWorkspace(f,'wal');
+    f.installFixture(workspace.config);
+    const file=await swapBank(workspace,workspace.config.memory.dataDir,'current');
+    const db=new DatabaseSync(file);
+    try {
+      db.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; UPDATE pet_record_migration SET phase='exported'");
+      assert.ok(existsSync(file+'-wal'));
+      checkSetupReason(f,[],'records-migration-incomplete');
+    } finally {db.close();}
+  });
+});
+
+if (import.meta.main) test('TS-34 setup 核对旧绑定、被覆盖的恢复来源和最终指定的搬迁来源',async t=>{
+  const f=profileFixture(t),old=await swapWorkspace(f,'old'),resumed=await swapWorkspace(f,'resumed',true);
+  f.installFixture(old.config);
+  const specified=join(resumed.root,'selected-memory');
+  const external=join(f.home,'outside-memory');
+  await swapBank(old,old.config.memory.dataDir,'migrating');
+  await swapBank(resumed,resumed.config.memory.dataDir,'pending');
+  await swapBank(resumed,specified,'migrating');
+  // Set a valid existing relocation source outside the Repo (runtime Bank
+  // creation would otherwise pick the default), with the same SQLite schema.
+  mkdirSync(join(external,'data'),{recursive:true});
+  copyDatabase(join(specified,'data/memory.db'),join(external,'data/memory.db'));
+  const args=['--resume-repo',resumed.root,'--memory-python',resumed.config.memory.python,'--memory-data-dir',specified];
+  checkSetupReason(f,args,'records-migration-incomplete');
+  const update=(directory,sql)=>{
+    const db=new DatabaseSync(join(directory,'data/memory.db'));
+    try {db.exec(sql);} finally {db.close();}
+  };
+  update(old.config.memory.dataDir,'DELETE FROM pet_record_migration');
+  checkSetupReason(f,args,'records-export-pending');
+  update(resumed.config.memory.dataDir,'DELETE FROM pet_record; DELETE FROM pet_record_export; DELETE FROM pet_record_migration');
+  checkSetupReason(f,args,'records-migration-incomplete');
+  checkSetupReason(f,[...args.slice(0,-1),external],'records-migration-incomplete');
+  update(specified,'DELETE FROM pet_record_migration');
+  checkSetupReason(f,args,'device-runtime-failed');
+  writeFileSync(join(resumed.config.memory.dataDir,'data/memory.db'),'not SQLite');
+  checkSetupReason(f,args,'records-state-unknown');
+});
+
+if (import.meta.main) test('TS-35 setup 换包前重读正式文件并阻止待导出的后续变化',async t=>{
+  const f=profileFixture(t),workspace=await swapWorkspace(f,'late-edit',true);
+  f.installFixture(workspace.config);
+  await swapBank(workspace,workspace.config.memory.dataDir,'current');
+  const lateEdit=join(workspace.root,'.chatpet/diary/2026-11-15.md');
+  const before=readFileSync(f.patchPath);
+  checkSetupReason(f,[],'records-export-pending',{runtime:'pass',lateEdit});
+  assert.ok(existsSync(lateEdit));
+  assert.deepEqual(readFileSync(f.patchPath),before);
+  assert.equal(existsSync(f.receiptPath),false);
 });

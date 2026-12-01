@@ -13,7 +13,7 @@ import { estimateTokens } from '#dsh-world/console/snapshot';
 // Exact compatibility routes stay addressable while an optional owner is unloaded.
 const owners = {
     core: ['usageLedger', 'foundation', 'self', 'companion', 'identity', 'quiet', 'preferences', 'initialize', 'profile',
-        'lifeDates', 'lifeJournal', 'lifeAlbum', 'lifeSearch', 'lifePhoto', 'lifeForgetPhoto'],
+        'recordsPrepareSwap', 'lifeDates', 'lifeJournal', 'lifeAlbum', 'lifeSearch', 'lifePhoto', 'lifeForgetPhoto'],
     economy: ['economyView', 'economyPending', 'economyCheck', 'economyRetry', 'economyAbandon'],
     emotion: ['emotionState', 'emotionUpdate'],
     room: ['roomOpen', ...ROOM_ENDPOINTS],
@@ -54,7 +54,9 @@ function settingsError(endpoint, error) {
     const detail = error instanceof Rejection ? error.detail : undefined;
     const code = detail?.code ?? (error && typeof error === 'object' && 'code' in error ? String(error.code) : 'INTERNAL');
     const economic = endpoint === 'economyView' || walletWrites.has(endpoint) || walletRecovery.has(endpoint);
-    const message = (economic && economicMessages[code]) || messages[code]
+    const recordFailure = endpoint === 'self' && detail &&
+        (code === 'TIMED_OUT' || code === 'OUTCOME_UNKNOWN' || code === 'UNAVAILABLE') ? detail.message : undefined;
+    const message = recordFailure || (economic && economicMessages[code]) || messages[code]
         || '设置操作未完成，请刷新核对实际状态。';
     const effect = detail?.effect ?? (code === 'OUTCOME_UNKNOWN' || code === 'INTERNAL' ? 'unknown' : 'none');
     const retry = detail?.retry ?? (effect === 'unknown' ? 'reconcile'
@@ -147,6 +149,16 @@ export function settingsHandler(getHost, getWorkspaces, getWorldModules, getEcon
                 if (signal.aborted || peer.signal.aborted || getHost() !== host)
                     fail('CANCELLED');
                 host.workspace.assertEditScope(editorScope);
+                const recordStatus = capabilities.find(item => item.id === 'memory.records');
+                if (recordStatus && workspace.state === 'ready' && workspace.target) {
+                    const notices = await host.records.takeNoticeMessages(workspace.target.id);
+                    if (signal.aborted || peer.signal.aborted || getHost() !== host)
+                        fail('CANCELLED');
+                    host.workspace.assertEditScope(editorScope);
+                    const withdrawals = capabilities.find(item => item.id === 'memory.withdrawals');
+                    const processReady = host.native.memory?.connection.lifecycle === 'ready' ? '记忆库进程就绪' : null;
+                    recordStatus.reason = [processReady, withdrawals?.reason, recordStatus.reason, ...notices].filter(Boolean).join('\n') || null;
+                }
                 return { ok: true, value: { identity: { revision: identity.revision, displayName: identity.displayName, character: identity.character },
                         policy, preferences: prefs, capabilities, workspaces, workspaceAvailable: Boolean(registry), workspace, migrationHelp, profile, editorScope,
                         storage: host.workspace.storageStatus(),

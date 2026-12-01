@@ -12,9 +12,16 @@ import type { PetCoreHost } from '../index.js';
 import { registerWorldPrompt, retireLegacyPrompt, retireDynamicContext } from './prompt.js';
 import { WorldRecall } from './recall.js';
 import { NativeMemory } from './memory.js';
+import {coldRecordStart, migrateRecords} from '../../memory/records/migrate.js';
+import {sameHomeBinding} from '../home-binding.js';
+import type {HomeBinding} from '../workspace.js';
+import {formatLocalTime} from '#dsh-world/timeContext';
+import {closedDiaryMessage, diaryPermission, validDiaryDay} from '../../world/life/diary.js';
+import {diaryRequestPrefix, RECORDS_MIGRATING, RECORDS_UNAVAILABLE, RECORDS_UNKNOWN} from '../../memory/records/store.js';
+import {protectRecordExport} from '../../memory/records/companion-writing.js';
 import { Rejection } from '../storage.js';
 import type { PetWorld } from '../../world/service.js';
-import {matchesNativeScope,type NativeScope,type NativeSourceSelection} from './conversation.js';
+import {companionRecordTools,matchesNativeScope,type RecordToolSource,type NativeScope,type NativeSourceSelection} from './conversation.js';
 import {installCompanionFoundation} from '../companion-foundation.js';
 import {withdrawCompactionCheckpoints} from '../companion-sources.js';
 import {installSourceFileGuard} from '../life-review-files.js';
@@ -26,6 +33,9 @@ export const inject = ['petCore', 'petWorld', 'agents', 'systemPrompt', 'tools']
 interface WorkspaceView { id: string; path: string; sessionIds: readonly string[] }
 interface ManagedTurn {
   turn:number;scope:NativeScope;background:boolean;lifePolicy?:NativeSourceSelection;
+  binding?: HomeBinding;
+  recordSource?: RecordToolSource;
+  reviewDay?: string;
   persistentToolGuard?:NativeSourceSelection;
   extensionAdmissions:Set<RegistrationLease>;
 }
@@ -40,7 +50,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
   const agents = new Map<string, Agent>();
   const inputs = new Map<string, string>();
   const turns = new Map<string, ManagedTurn>();
-  const lifePolicies = new Map<Agent,{selection:NativeSourceSelection;release:()=>void}>();
+  const lifePolicies = new Map<Agent,{selection:NativeSourceSelection;binding:HomeBinding|undefined;release:()=>void}>();
   const continuations = new Map<string,()=>void>();
   const pending = new Set<Promise<unknown>>();
   const historyReady=new Map<Agent,NativeScope>();
@@ -57,6 +67,38 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     return {workspaceId:status.target.id,path:status.target.path,storageId:host.workspace.storageId(),guest};
   };
   host.native.resolveNativeScope=nativeScopeFor;
+  const coldRecords = coldRecordStart(ctx, host.workspace.runtime.config.dataDir);
+  const recordMemory = host.native.memory;
+  const readiness = host.native.companionPorts.register('recordsReady', scope => {
+    try { return sameHomeBinding(host.workspace.homeScope(), scope) && host.records.forWorkspace(scope.workspaceId).ready; }
+    catch { return false; }
+  });
+  host.records.activate = async (records, binding) => {
+    try {
+      if (recordMemory) {
+        records.mode = 'readonly';
+        records.bank = await recordMemory.openRecordBank(binding, records.assertCurrent);
+        records.bankOnline = () => recordMemory.connection.lifecycle === 'ready';
+        await migrateRecords(records, coldRecords);
+        await records.reconcile();
+      }
+      await records.loadDiaryIndex();
+    } catch (error) {
+      if (!host.records.isCurrent(records)) return;
+      records.pause(error);
+      try { await records.loadDiaryIndex(); }
+      catch (indexError) { if (host.records.isCurrent(records)) records.pause(indexError); }
+    }
+    if (host.records.isCurrent(records)) ctx.emit('pet/core.changed', 'records.ready', binding);
+  };
+  const startRecords = () => {
+    const binding = host.workspace.homeScope();
+    if (binding) host.records.forWorkspace(binding.workspaceId);
+  };
+  startRecords();
+  const stopRecordBinding = ctx.on('pet/core.changed', operation => {
+    if (operation === 'preferences.save' || operation === 'workspace.initialize') startRecords();
+  });
   host.native.warnAttentionUnavailable=()=>ctx.logger('chatpet-agent').warn('Companion attention sequence unavailable');
   const stopUsage = installUsageListener(ctx, host, agentFor);
   const freshOwnerInbox = new WeakMap<Agent, Set<string>>();
@@ -91,10 +133,12 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     // running native turn. Owner input lifts its mask before the next assembly.
     if(turns.get(agent.id)?.lifePolicy&&agent.status==='running')return;
     const saved=lifePolicies.get(agent)?.selection;
-    if(saved?.lease.generation===selection.lease.generation&&saved.context.policyKey===selection.context.policyKey)return;
+    const binding=host.workspace.homeScope();
+    if(saved?.lease.generation===selection.lease.generation&&saved.context.policyKey===selection.context.policyKey&&
+      sameHomeBinding(binding,lifePolicies.get(agent)?.binding))return;
     releaseLifePolicy(agent);
     const release=selection.branch.toolPolicy?.install?.(agent);
-    lifePolicies.set(agent,{selection,release:()=>release?.()});
+    lifePolicies.set(agent,{selection,binding,release:()=>release?.()});
   };
   // A denied interactive envelope rejects the step even without a registered branch.
   const interactiveEnvelope=(message:UserMessage)=>message.source.kind==='user' || message.source.kind==='dsh-world-reply-nudge';
@@ -137,8 +181,22 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     for (const message of messages) pending?.delete(message.id);
     return result;
   };
-  const stopReviewFiles=installSourceFileGuard(ctx,agent=>{
+  const stopReviewFiles=installSourceFileGuard(ctx,(agent,tool)=>{
     const turn=turns.get(agent.id),policy=turn?.lifePolicy;
+    // The admitted television policy denies every tool before file checks.
+    if (turn?.persistentToolGuard?.branch.toolSource === 'tv') return;
+    if (tool === 'write' || tool === 'edit') {
+      const status = host.workspace.status(), target = status.target;
+      if (!target) return;
+      const key = () => {
+        const selected = host.workspace.status().target;
+        return selected && JSON.stringify([selected.id, selected.path, host.workspace.homeScope()]);
+      };
+      return {key:() => key() ?? undefined, check:(name,path,displayPath) => {
+        protectRecordExport(target.path,path,displayPath);
+        if (turn?.background && policy?.branch.fileAccess) policy.branch.fileAccess(name,path);
+      }};
+    }
     if(!turn?.background||!policy?.branch.fileAccess)return;
     return {lease:policy.lease,key:()=>policy.context.fileAccessKey?.(),check:policy.branch.fileAccess};
   });
@@ -198,7 +256,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
   });
   const disposeFoundation=installCompanionFoundation(ctx,host,world);
   const scanned=new WeakMap<Agent,boolean>();
-  const onRequest = ({agent,turn,step}: {agent:Agent;turn:number;step:number},next:()=>Promise<LlmCallConfig>)=>{
+  const onRequest = async ({agent,turn,step}: {agent:Agent;turn:number;step:number},next:()=>Promise<LlmCallConfig>)=>{
     const bound=!!nativeScopeFor(agent.id);
     if(scanned.get(agent)!==bound){retireLegacyPrompt(agent.session,turn,step,bound);scanned.set(agent,bound);}
     const prepared=historyPrepared.get(agent);historyPrepared.delete(agent);
@@ -207,10 +265,12 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
       if(meter)applyLifeHistory(agent,prepared.changes,meter);
     }
     if(!host.native.measureOff.has('retire'))retireDynamicContext(agent,turn,step);
-    recall.request(agent.session,turn,step,bound && !!host.native.memoryFor(agent.id),host.native.measureOff.has('recall'));
     const preset = host.workspace.currentPreset(agent.session);
     if (companionPresetIds.some(id => id === preset))
-      return withdrawCompactionCheckpoints(host,agent,turn,step,() => !!nativeScopeFor(agent.id)).then(next);
+      await withdrawCompactionCheckpoints(host,agent,turn,step,() => !!nativeScopeFor(agent.id));
+    const admitted = nativeScopeFor(agent.id), memory = admitted && host.native.memoryFor(agent.id);
+    const verified = memory && admitted ? await memory.verifyRecall(agent.id, admitted.storageId) : false;
+    recall.request(agent.session,turn,step,verified && !!admitted && sameNativeScope(agent.id,admitted),host.native.measureOff.has('recall'));
     return next();
   };
   ctx.on('agent/request',onRequest);
@@ -222,6 +282,61 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
         return Boolean(scope && !scope.guest && (!tool.name.startsWith('pet_memory_') || host.native.memoryFor(context.agent!.id)));
       },
     });
+    ctx.effect(() => host.native.toolTable.register({name:tool.name,sources:tool.sources}).revoke);
+  }
+  const writingPreset = (agent: Agent) => companionPresetIds.some(id => id === host.workspace.currentPreset(agent.session));
+  const legacyReview = (agent: Agent) => {
+    const policy = lifePolicies.get(agent);
+    if (policy?.binding && policy.selection.branch.toolSource === 'review' && policy.selection.lease.isCurrent() &&
+        validDiaryDay(policy.selection.context.reviewDay) && sameHomeBinding(host.workspace.homeScope(),policy.binding) &&
+        host.workspace.currentPreset(agent.session) === 'standard' && host.native.companionPorts.get('isRunningLifeHome')?.(agent.id))
+      return policy.selection;
+  };
+  const recordTools = companionRecordTools(async (record, args, exec) => {
+    const agent = exec.agent, saved = agent && turns.get(agent.id), binding = saved?.binding;
+    const source = saved?.recordSource;
+    if (!agent || !saved || saved.scope.guest || !binding || !source ||
+        host.native.companionPorts.get('watchingTelevision')?.(agent.id)) throw Error('当前会话不能写日记和自述。');
+    const canWrite = () => writingPreset(agent) || (record === 'diary' && saved.background && saved.recordSource === 'review' &&
+      !!saved.lifePolicy && legacyReview(agent) === saved.lifePolicy);
+    const validate = () => {
+      exec.signal.throwIfAborted();
+      if (turns.get(agent.id) !== saved || !currentTurn(agent.id,saved) || !sameHomeBinding(host.workspace.homeScope(),binding))
+        throw Error('会话已离开原绑定工作区');
+      if (!canWrite()) throw Error('当前会话不能写日记和自述。');
+    };
+    validate();
+    const key = record === 'self' ? 'self' : args.day;
+    const today = formatLocalTime(new Date(),host.records.timeZone).slice(0,10);
+    let openDays: string[] | undefined, missingDays: string[] | undefined;
+    if (record === 'diary') {
+      if (!validDiaryDay(key)) throw Error('日期无效');
+      const window = host.native.companionPorts.get('diaryWindow')?.(binding,today);
+      const permission = diaryPermission(key, window?.open ?? new Set([today]), today, window?.backfill);
+      if (permission === 'closed' || (source === 'review' && key !== saved.reviewDay)) return closedDiaryMessage(key,today);
+      if (permission === 'open') openDays = [key]; else missingDays = [key];
+    }
+    const requestId = diaryRequestPrefix(binding.storageId,agent.id,saved.turn) + JSON.stringify(String(exec.callId)) + ']';
+    const records = host.records.forWorkspace(binding.workspaceId);
+    const result = await records.write({record,key:key!,bytes:Buffer.from(args.text),expected:args.expected_version,
+      source,requestId,openDays,missingDays,validate});
+    const object = record === 'diary' ? `${key} 的日记` : '自述';
+    const version = result.entry?.version ?? '0';
+    const text = result.entry?.textError ?? result.entry?.text ?? '';
+    if (result.status === 'written') return `已保存：${object}第 ${version} 版。`;
+    if (result.status === 'stale') return `${object}刚被改过，现在是第 ${version} 版，最新内容如下：\n${text}`;
+    if (result.status === 'expected-version') return `${key} 已经有日记（第 ${version} 版），内容如下；要重写就带上 expected_version。\n${text}`;
+    if (result.status === 'closed') return closedDiaryMessage(key!,today);
+    if (result.status === 'unavailable') return RECORDS_UNAVAILABLE;
+    if (result.status === 'migrating') return RECORDS_MIGRATING;
+    return RECORDS_UNKNOWN;
+  });
+  for (const tool of recordTools) {
+    tools.register(tool,{when:({agent}) => {
+      const scope = agent && nativeScopeFor(agent.id);
+      return Boolean(agent && scope && !scope.guest && !host.native.companionPorts.get('watchingTelevision')?.(agent.id) &&
+        (writingPreset(agent) || (tool.name === 'pet_diary_write' && legacyReview(agent))));
+    }});
     ctx.effect(() => host.native.toolTable.register({name:tool.name,sources:tool.sources}).revoke);
   }
   // Background allowances stay on autonomous input only. DSH enforces native
@@ -267,7 +382,11 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
       stepInputs=accepted;
       const selections=accepted.map(({selection})=>selection);
       const foreground=selections.some(selection=>selection.branch.turnKind==='foreground');
+      const recordReview = selections.find(selection=>selection.branch.toolSource==='review');
       saved={turn:payload.turn,scope,background:!foreground,extensionAdmissions:new Set(),
+        binding:host.workspace.homeScope(),
+        recordSource:selections.some(selection=>selection.branch.toolSource==='owner')?'owner':recordReview?'review':undefined,
+        reviewDay:recordReview?.context.reviewDay,
         persistentToolGuard:selections.find(selection=>selection.context.guardDuringTakeover)};
       if(!trackExtensions(saved,accepted))return {kind:'reject'};
       turns.set(payload.agent.id,saved);
@@ -277,6 +396,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
       }
       inputs.set(payload.agent.id,accepted[0].message.id);
       if(!scope.guest) {
+        if (companion && !await host.records.forWorkspace(scope.workspaceId).awaitWriteReady()) return {kind:'reject'};
         if(!await host.native.sourceTable.beforeFirstStep(()=>currentTurn(payload.agent.id,saved!)))return {kind:'reject'};
         await ctx.get('petTranscripts')?.restore();
         if(!currentTurn(payload.agent.id,saved))return {kind:'reject'};
@@ -289,6 +409,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
       if(!admitted||!trackExtensions(saved!,admitted))return {kind:'reject'};
       stepInputs=admitted;
       if(admitted.length)observe(payload,admitted,saved!.scope,!!companion);
+      if(admitted.some(({selection})=>selection.branch.toolSource==='owner')) saved!.recordSource='owner';
       if(saved!.background && admitted.some(({selection})=>selection.branch.turnKind==='foreground')) {
         // A real owner input takes over this native turn; autonomous limits do
         // not become a hidden cap on the owner's subsequent tool work.
@@ -334,7 +455,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
           memory.assertBinding(binding);
         }
         text=recalled;
-        checkMemory=()=>memory.assertBinding(binding);
+        checkMemory=()=>{memory.assertBinding(binding);memory.connection.assertEligibility(binding.storageId);};
       }catch(error){memory.clear(payload.agent.id);memory.unavailable(error);ctx.logger('chatpet-memory').warn('Memory unavailable; native chat continues',error);}
       else if(first)host.native.memory?.clear(payload.agent.id);
     } finally {
@@ -396,6 +517,8 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
   },{global:true});
   let stopped:Promise<void>|undefined;
   const stop=()=>stopped ??= (async()=>{
+    stopRecordBinding();
+    readiness.revoke();
     stopUsage();
     historyClosing=true;historyReady.clear();historyPrepared.clear();stopHistoryStatus();
     await Promise.allSettled([...pending]);await archiveTail;

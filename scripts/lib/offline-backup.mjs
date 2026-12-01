@@ -306,7 +306,7 @@ export function verifyOfflineBackup(directory, plan) {
 // These are existing outcome/quota records, not rewindable companion memories.
 // Sources: channels/group-qzone.ts, messaging.ts, bridge.ts, usage.ts,
 // group-social.ts and the original WeChat sending.js outbox.
-const protectedCoreKinds = ['channel-received','channel-reach','life-outlet-delivery','channel-usage','channel-usage-event'];
+const protectedCoreKinds = ['channel-received','channel-reach','life-outlet-delivery','channel-usage','channel-usage-event','memory-withdrawal-log'];
 const protectedChannelFile = name => /^qzone-\d{1,24}\/published\.json$/.test(name)
   || /^wechat-[a-f0-9]{24}\/wechat-outbox\.sqlite(?:-(?:wal|shm|journal))?$/.test(name)
   || /^group-material\/[a-f0-9]{64}\/social\.json$/.test(name);

@@ -18,9 +18,11 @@ function fixture() {
     tools:()=>[],observeInputs:()=>[],begin:async()=>{},finish(){},finishTurn:async()=>{},memoryFor:()=>undefined,guardTool(){},
   });
   const status={state:'ready',target:{id:'world',path:'/fixture'}};
-  const host={native,workspace:{currentPreset:()=>agent.session.header.agentPreset,status:()=>status,storageId:()=>storageId}} as unknown as PetCoreHost;
+  const records={awaitWriteReady:async()=>true};
+  const host={native,records:{forWorkspace:()=>records},workspace:{homeScope:()=>undefined,
+    runtime:{config:{dataDir:'/fixture'}},currentPreset:()=>agent.session.header.agentPreset,status:()=>status,storageId:()=>storageId}} as unknown as PetCoreHost;
   const ctx={on(name:string,fn:Function){handlers.set(name,[...(handlers.get(name)??[]),fn]);return()=>{};},effect(factory:()=>void){factory();},get(){return undefined;},
-    tools:{definitions:()=>['read','write','bash','life_plan_read'].map(name=>({name})),register:()=>()=>{},guard(fn:Function){guards.push(fn);return()=>{};}},
+    tools:{definitions:()=>['read','write','pet_diary_write','pet_self_write','bash','life_plan_read'].map(name=>({name})),register:()=>()=>{},guard(fn:Function){guards.push(fn);return()=>{};}},
     agents:new Map([[agent.id,agent]]),logger:()=>({debug(){},warn(){}})} as unknown as Context;
   registerLifeToolPolicy(ctx,native.toolTable);
   native.sourceTable.register(createLifeSourceAdapter(ctx,host,()=>true));
@@ -41,22 +43,23 @@ function fixture() {
 }
 const review={kind:'dsh-world-life',purpose:'review',reviewDay:'2026-11-14'},alarm={kind:'dsh-world-life'};
 
-test('interrupted review keeps native read/write through the next Life alarm, then releases them',async t=>{
+test('interrupted review keeps record tools through the next Life alarm, then releases them',async t=>{
   const f=fixture();t.after(f.stop);
-  assert.ok((await f.start(review))?.includes('write'));await f.end('aborted');
-  const resumed=await f.start(alarm);assert.ok(resumed?.includes('read'));assert.ok(resumed?.includes('write'));assert.ok(!resumed?.includes('bash'));
-  await f.end('completed');assert.ok(!(await f.start(alarm))?.includes('write'));await f.end('completed');
+  assert.ok((await f.start(review))?.includes('pet_diary_write'));await f.end('aborted');
+  const resumed=await f.start(alarm);assert.ok(resumed?.includes('read'));assert.ok(resumed?.includes('pet_diary_write'));
+  assert.ok(!resumed?.includes('write'));assert.ok(!resumed?.includes('bash'));
+  await f.end('completed');assert.ok(!(await f.start(alarm))?.includes('pet_diary_write'));await f.end('completed');
 });
 
 for(const change of ['binding','owner'] as const)test('interrupted review does not leak permission after '+change,async t=>{
   const f=fixture();t.after(f.stop);await f.start(review);await f.end('aborted');
   if(change==='binding')f.rebind();else {assert.equal(await f.start({kind:'user'}),undefined);await f.end('completed');}
-  assert.ok(!(await f.start(alarm))?.includes('write'));await f.end('completed');
+  assert.ok(!(await f.start(alarm))?.includes('pet_diary_write'));await f.end('completed');
 });
 
 test('review tool refusal names the permitted recovery path without lifting the mask',async t=>{
   const f=fixture();t.after(f.stop);await f.start(review);
-  assert.match(f.denial('bash'),/read.*write/);
-  assert.match(f.denial('bash'),/不表示.*无权限/);
+  assert.match(f.denial('bash'),/read.*pet_diary_write/);
+  assert.match(f.denial('bash'),/pet_self_write/);
   await f.end('completed');await f.start({kind:'user'});assert.equal(f.denial('bash'),undefined);await f.end('completed');
 });

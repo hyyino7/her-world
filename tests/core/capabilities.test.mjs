@@ -14,7 +14,7 @@ import {
 } from '../../dist/tests/behavior-list/entries.js';
 import * as consolePlugin from '../../dist/src/console/plugin.js';
 import {createCore} from '../../dist/src/core/index.js';
-import {value} from '../behavior-list/fixture.mjs';
+import {until, value} from '../behavior-list/fixture.mjs';
 
 const nativeUnavailable = ['unavailable', 'Native component is not available'];
 const operations = {
@@ -25,14 +25,19 @@ const operations = {
 const ready = ['ready', null];
 const pausedLife = ['disabled', 'Life is paused', operations.life];
 const stoppedMemory = ['degraded', 'Memory provider stopped; chat continues without recall on failure'];
+const bankOperations = ['observe', 'recall', 'correct', 'withdraw', 'validate'];
+const connectedMemory = ['ready', 'Shared Bank available for native observation and recall', bankOperations];
 const disabledMemory = ['disabled', 'Memory is off for the next turn in every conversation; retained Bank and native logs remain'];
 const closedDesktop = ['disabled', 'Desktop window is closed'];
 const unboundDesktop = ['unavailable', 'Bind a workspace to open the desktop'];
 const unavailableExpression = ['unavailable', 'Requires a bound workspace and expression assets'];
+const recordsRow = ['memory.records', 'memory'];
+const unavailableRecord = ['unavailable', null];
 const rowOrder = [
   ['core.conversation', 'core'], ['memory.lifecycle', 'memory'], ['life.pursuits', 'life'],
   ['desktop.presentation', 'desktop'], ['desktop.body', 'desktop'], ['desktop.room', 'desktop'],
   ['voice.speech', 'voice'], ['console.operations', 'console'], ['emotion.expression', 'emotion'],
+  recordsRow, ['memory.withdrawals', 'memory'],
 ];
 function rows(order, statuses) {
   return order.flatMap(([id, owner]) => {
@@ -42,14 +47,16 @@ function rows(order, statuses) {
   });
 }
 
-// 以 ceb3529 的公开输出为基准。模块卸载造成的变化集中在缺席期望里。
+// 保留 ceb3529 的既有能力行，按 T3、T8、S5 核对新增的记忆库和记录状态。
 function expected({bound, desktopOpen, hear, missing}) {
   const desktop = desktopOpen ? ready : bound ? closedDesktop : unboundDesktop;
   const all = {
     'core.conversation': bound
       ? ['ready', 'Native DSH owns ordinary conversation execution', ['native-chat']]
       : ['unavailable', 'Bind a workspace to use the companion'],
-    'memory.lifecycle': stoppedMemory,
+    'memory.lifecycle': bound ? connectedMemory : stoppedMemory,
+    'memory.records': bound ? ['ready', null, ['read', 'write']] : unavailableRecord,
+    'memory.withdrawals': bound ? ['ready', '撤回补做就绪'] : unavailableRecord,
     'life.pursuits': bound ? pausedLife : ['unavailable', 'Bind a workspace to start Life', operations.life],
     'desktop.presentation': [...desktop, operations.presentation],
     'desktop.body': [...desktop, operations.body],
@@ -59,7 +66,7 @@ function expected({bound, desktopOpen, hear, missing}) {
     'emotion.expression': bound ? ['ready', null, ['express', 'recordPlayback']] : unavailableExpression,
   };
   const absent = {
-    petMemory: {'memory.lifecycle': disabledMemory},
+    petMemory: {'memory.lifecycle': bound ? [...disabledMemory, bankOperations] : disabledMemory},
     petLife: {'life.pursuits': null},
     petDesktop: {'desktop.presentation': null, 'desktop.body': null},
     petRoom: {'desktop.room': null},
@@ -87,7 +94,7 @@ test('独立 createCore 只返回当前由 Core 登记的能力', async t => {
   const host = createCore(temp.config);
   t.after(async () => {try {await host.close();} finally {temp.cleanup();}});
   const actual = value(await host.services.core.listCapabilities(host.operator.request('capabilities'), {}));
-  assert.deepEqual(actual, rows(rowOrder.slice(0, 2), {}));
+  assert.deepEqual(actual, rows([...rowOrder.slice(0, 2), recordsRow], {'memory.records': unavailableRecord}));
 });
 
 async function pluginFixture(t) {
@@ -164,6 +171,10 @@ async function pluginFixture(t) {
         workspace: {id: workspace.id, path: workspace.path, title: workspace.title}}));
       assert.equal(value(await host.services.workspace.initialize(request(), {expectedPreferencesRevision: saved.revision})).state, 'ready');
     },
+    async waitForBank() {
+      assert.equal(await host.records.forWorkspace(workspace.id).awaitWriteReady(), true, '记录初始化完成');
+      await until(() => host.native.memory.connection.eligibilityEpoch(), '撤回补做完成');
+    },
     setPresentation(open, recognition) {desktopOpen = open; hear = recognition;},
     async list() {return value(await host.services.core.listCapabilities(request(), {}));},
     async sourcePolicies() {
@@ -197,10 +208,13 @@ test('全部模块加载后登记现有会话策略，且每个授权面引用�
   }
 });
 
-test('能力输出逐行匹配旧版，覆盖单模块卸载和恢复', async t => {
+test('能力输出逐行匹配已登记的状态，覆盖单模块卸载和恢复', async t => {
   const f = await pluginFixture(t);
   for (const bound of [false, true]) {
-    if (bound) await f.bind();
+    if (bound) {
+      await f.bind();
+      await f.waitForBank();
+    }
     async function compare(missing, phase) {
       for (const desktopOpen of [false, true]) for (const hear of [false, true]) {
         f.setPresentation(desktopOpen, hear);
@@ -255,25 +269,35 @@ function renderStatus(path, snapshot) {
 
 test('设置页缺席状态、哔哩哔哩和 Memory 使用各自的显示规则', async t => {
   const f = await pluginFixture(t);
+  const stopped = await f.snapshot();
   await f.bind();
-  const snapshot = await f.snapshot();
-  const capabilities = snapshot.capabilities.filter(({owner}) => !['emotion', 'desktop', 'life', 'voice'].includes(owner));
-  for (const path of ['../../src/console/client.js', '../../src/desktop/platform/client.js']) {
-    const {render, effects} = renderStatus(path, {...snapshot, capabilities});
-    const initial = render();
-    assert.ok(!initial.some(node => node?.props?.role === 'tab' && node.children[0] === '连接'));
-    assert.ok(!initial.some(node => node?.type === 'button' && node.children.includes('连接聊天渠道')));
-    // 通过实际的页面挂载、快照请求和工作区标签打开运行状态。
-    const cleanup = effects.map(effect => effect()).filter(Boolean);
-    t.after(() => cleanup.forEach(dispose => dispose()));
-    initial.find(node => node?.props?.role === 'tab' && node.children[0] === '工作区').props.onClick();
-    await new Promise(resolve => setImmediate(resolve));
-    const detail = render().find(node => node?.type === 'details' && node.children[0].children[0] === '运行状态');
-    const terms = descendants(detail).filter(node => ['dt', 'dd'].includes(node?.type)).map(node => node.children[0]);
-    assert.deepEqual(terms, [
-      '核心服务', '可用', '记忆', '未运行，按需启动', '情绪', '不可用', '桌宠', '不可用', '生活', '不可用',
-      '哔哩哔哩', '未报告', '语音', '不可用', 'World 基础组件', '已加载 ' + snapshot.worldModules.length + ' 项',
-    ], path);
+  await f.waitForBank();
+  const connected = await f.snapshot();
+  for (const [snapshot, coreLabel, providerLabel, statusLines] of [
+    [stopped, '不可用', '未运行，按需启动', []],
+    [connected, '可用', '已连接', ['记忆库进程就绪', '撤回补做就绪']],
+  ]) {
+    const capabilities = snapshot.capabilities.filter(({owner}) => !['emotion', 'desktop', 'life', 'voice'].includes(owner));
+    for (const path of ['../../src/console/client.js', '../../src/desktop/platform/client.js']) {
+      const {render, effects} = renderStatus(path, {...snapshot, capabilities});
+      const initial = render();
+      assert.ok(!initial.some(node => node?.props?.role === 'tab' && node.children[0] === '连接'));
+      assert.ok(!initial.some(node => node?.type === 'button' && node.children.includes('连接聊天渠道')));
+      // 通过实际的页面挂载、快照请求和工作区标签打开运行状态。
+      const cleanup = effects.map(effect => effect()).filter(Boolean);
+      t.after(() => cleanup.forEach(dispose => dispose()));
+      initial.find(node => node?.props?.role === 'tab' && node.children[0] === '工作区').props.onClick();
+      await new Promise(resolve => setImmediate(resolve));
+      const detail = render().find(node => node?.type === 'details' && node.children[0].children[0] === '运行状态');
+      assert.ok(detail, path);
+      const terms = descendants(detail).filter(node => ['dt', 'dd'].includes(node?.type));
+      const labels = terms.flatMap(node => descendants(node).filter(child => typeof child === 'string'));
+      assert.deepEqual(labels, [
+        '核心服务', coreLabel, '记忆', providerLabel, ...statusLines, '情绪', '不可用', '桌宠', '不可用', '生活', '不可用',
+        '哔哩哔哩', '未报告', '语音', '不可用', 'World 基础组件', '已加载 ' + snapshot.worldModules.length + ' 项',
+      ], path);
+      assert.deepEqual(descendants(terms[3]).filter(node => node?.props?.role === 'status').map(node => node.children[0]), statusLines, path);
+    }
   }
 });
 

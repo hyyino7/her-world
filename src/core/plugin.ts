@@ -85,6 +85,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       return {...status, state:'disabled', reason:'Memory is off for the next turn in every conversation; retained Bank and native logs remain'};
     };
     return async () => {
+      host.records.seal();
       try {
         await stopBatch(); await stopAdapter(); await host.native.close();
         await transcripts.flush();

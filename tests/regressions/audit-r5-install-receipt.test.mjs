@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import {join, basename, dirname} from 'node:path';
+import {join, basename, dirname, resolve} from 'node:path';
 import vm from 'node:vm';
 import {profileFixture} from '../behavior-list/setup-config.test.mjs';
 import {createCore} from '../../dist/src/core/index.js';
+import {initializeMemoryStorage} from '../../dist/src/memory/initialization.js';
 
 const json=file=>JSON.parse(fs.readFileSync(file,'utf8'));
 function fixture(t, {fresh = false, runtime = false} = {}) {
@@ -12,6 +13,9 @@ function fixture(t, {fresh = false, runtime = false} = {}) {
   const config = {companionId: 'fish', scopeId: 'scope', ownerActorId: 'owner', displayName: '', character: '',
     dataDir: join(repo, '.chatpet/data/core')};
   const memory = runtime ? {python: join(f.home, 'python'), dataDir: join(f.home, 'bank')} : undefined;
+  if (memory) {
+    initializeMemoryStorage({...memory, python: resolve('.venv/bin/python')}, {id:'fixture', path:f.home, title:'Fixture'});
+  }
   const oldConfig = {...config, dataDir: join(f.home, 'codex-pet/core'), ...(runtime ? {memory} : {})};
   const old = {status:'installed', packageInstalled:true, profileDir: f.profileDir, config: oldConfig,
     actualPaths:{coreDataDir: oldConfig.dataDir, memoryDataDir: memory?.dataDir ?? null, memoryPython: memory?.python ?? null}};

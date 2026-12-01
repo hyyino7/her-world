@@ -2,7 +2,7 @@ import { companionWritingScope } from '../../core/companion-foundation.js';
 import { assertLifeReviewFile, lifeReviewFileAccessKey } from './review-files.js';
 import { matchesNativeScope } from '../../core/native/conversation.js';
 import { upstreamAlbumToolNames } from '../../core/album-tools.js';
-const reviewFileTools = new Set(['read', 'write']);
+const reviewFileTools = new Set(['read']);
 const upstreamLifeTools = ['plan_next', 'check_alarm', 'cancel_alarm', 'reach_out', ...upstreamAlbumToolNames];
 export function registerLifeToolPolicy(ctx, table) {
     // DSH owns the local alarm, home and preset registrations.
@@ -43,7 +43,7 @@ export function createLifeSourceAdapter(ctx, host, accepts) {
                 install: agent => !review && host.native.measureOff?.has('lifeTools') ? () => { } : restrictLifeTools(host.native.toolTable, agent.ctx.tools, lifeInheritedToolNames(ctx.tools, agent, review), review),
                 allows: exec => lifeToolAllowed(host.native.toolTable, exec.name, review),
                 denial: review
-                    ? '自主回顾不能使用 bash、edit 或编程工具；请改用已开放的 read 读取记录目录/素材、write 写入指定日期日记和自述。此次拒绝不表示 read/write 无权限。'
+                    ? '自主回顾不能使用 write、edit、bash 或编程工具；读日记和自述用原生 read，写日记用 pet_diary_write，改自述用 pet_self_write。'
                     : '自主生活仅使用当前生活能力；普通主人对话仍沿用原生工具权限',
             },
             memoryObservation: {
@@ -58,7 +58,7 @@ export function createLifeSourceAdapter(ctx, host, accepts) {
                 historyScope: '共享 home', preset: 'Life 的 agentPreset，由共享 home 使用',
                 lifecycle: review ? '后台轮次，未完成的回顾可续接，主人输入接管' : '后台轮次，主人输入接管',
                 bindingCheck: '原生工作区绑定与来源登记代次',
-                tools: { description: review ? '生活能力及受回顾路径约束的 read、write' : '生活能力', behaviorIds: review ? ['B07', 'M2A-28'] : ['B01', 'M2A-12', 'M2A-13'] },
+                tools: { description: review ? '生活能力、回顾范围内的 read、pet_diary_write 和 pet_self_write' : '生活能力', behaviorIds: review ? ['B07', 'M2A-28'] : ['B01', 'M2A-12', 'M2A-13'] },
                 memoryObservation: { description: '观察生活输入、事实和完成的回复', behaviorIds: ['M2A-22'] },
                 emotionUpdate: {
                     footer: { description: '允许回复 footer 更新共享情绪', behaviorIds: [review ? 'M2A-16' : 'M2A-12'] },
@@ -93,7 +93,7 @@ export function createLifeSourceAdapter(ctx, host, accepts) {
                 return { workspaceId: scope.workspaceId, root: scope.path, storageId: scope.storageId, sessionId, guest: scope.guest,
                     reviewDay, writing: companionWritingScope(ctx, host) };
             } : undefined;
-            const context = { sessionId, policyKey: JSON.stringify([review, reviewDay]),
+            const context = { sessionId, policyKey: JSON.stringify([review, reviewDay]), reviewDay,
                 hasFacts: 'facts' in source && Array.isArray(source.facts) && source.facts.length > 0,
                 fileAccess, fileAccessKey: fileAccess && (() => lifeReviewFileAccessKey(fileAccess())),
                 continueAfterInterrupt: reviewDay ? scope => {

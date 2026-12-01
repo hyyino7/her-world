@@ -21,7 +21,7 @@ function fixture(t:TestContext) {
 }
 const today=new Date('2026-11-13T05:00:00Z');
 
-test('review reads its existing materials and Core records but writes only self and open diary days',t=>{
+test('review reads its existing materials and records while refusing native file writes',t=>{
   const f=fixture(t);
   for(const name of ['diary','self.history']) {
     assert.doesNotThrow(()=>assertLifeReviewFile(f.host,f.access,'read',join(f.records,name),today));
@@ -30,10 +30,11 @@ test('review reads its existing materials and Core records but writes only self 
   for(const name of ['self.md','diary/2026-11-12.md','diary/2026-11-13.md','self.history/2026-11-12.md'])
     assert.doesNotThrow(()=>assertLifeReviewFile(f.host,f.access,'read',join(f.records,name),today));
   for(const kind of ['activity','conversations'])assert.doesNotThrow(()=>assertLifeReviewFile(f.host,f.access,'read',join(f.life,kind,'2026-11-12.jsonl'),today));
-  for(const name of ['self.md','diary/2026-11-13.md'])assert.doesNotThrow(()=>assertLifeReviewFile(f.host,f.access,'write',join(f.records,name),today));
-  assert.throws(()=>assertLifeReviewFile(f.host,f.access,'write',join(f.records,'diary/2026-11-12.md'),today),/历史日记已经存在/);
+  for(const name of ['self.md','diary/2026-11-12.md','diary/2026-11-13.md','self.history/2026-11-12.md'])
+    for(const tool of ['write','edit'])
+      assert.throws(()=>assertLifeReviewFile(f.host,f.access,tool,join(f.records,name),today),/不能直接改/);
   unlinkSync(join(f.records,'diary/2026-11-12.md'));
-  assert.doesNotThrow(()=>assertLifeReviewFile(f.host,f.access,'write',join(f.records,'diary/2026-11-12.md'),today));
+  assert.throws(()=>assertLifeReviewFile(f.host,f.access,'write',join(f.records,'diary/2026-11-12.md'),today),/不能直接改/);
   for(const file of [join(f.life,'life.json'),join(f.life,'home.json'),join(f.records,'data/core/core.sqlite'),join(f.records,'data/economy/economy.sqlite'),join(f.records,'USER.md'),join(f.root,'outside.txt')])
     for(const tool of ['read','write'])assert.throws(()=>assertLifeReviewFile(f.host,f.access,tool,file,today));
   for(const name of ['self.history/2026-11-12.md','diary/2026-11-11.md'])assert.throws(()=>assertLifeReviewFile(f.host,f.access,'write',join(f.records,name),today));
@@ -43,8 +44,8 @@ test('review reads its existing materials and Core records but writes only self 
 test('review rejects traversal, symlinks, hard links, guests and stale workspace bindings',t=>{
   const f=fixture(t),self=join(f.records,'self.md');
   assert.throws(()=>assertLifeReviewFile(f.host,f.access,'write',resolve(f.records,'diary/../../escape.md'),today));
-  unlinkSync(self);symlinkSync(join(f.life,'life.json'),self);assert.throws(()=>assertLifeReviewFile(f.host,f.access,'write',self,today));
-  unlinkSync(self);linkSync(join(f.life,'life.json'),self);assert.throws(()=>assertLifeReviewFile(f.host,f.access,'write',self,today));
+  unlinkSync(self);symlinkSync(join(f.life,'life.json'),self);assert.throws(()=>assertLifeReviewFile(f.host,f.access,'read',self,today));
+  unlinkSync(self);linkSync(join(f.life,'life.json'),self);assert.throws(()=>assertLifeReviewFile(f.host,f.access,'read',self,today));
   renameSync(join(f.records,'diary'),join(f.records,'old-diary'));
   symlinkSync(join(f.records,'old-diary'),join(f.records,'diary'));
   assert.throws(()=>assertLifeReviewFile(f.host,f.access,'read',join(f.records,'diary'),today));
@@ -55,7 +56,7 @@ test('review rejects traversal, symlinks, hard links, guests and stale workspace
 test('review authorizes the current self file while historical Life files stay out of reach',t=>{
   const f=fixture(t), retired=join(f.life,'self.md');
   writeFileSync(retired,'Historical fixture');
-  assert.doesNotThrow(()=>assertLifeReviewFile(f.host,f.access,'write',join(f.records,'self.md'),today));
+  assert.doesNotThrow(()=>assertLifeReviewFile(f.host,f.access,'read',join(f.records,'self.md'),today));
   for(const tool of ['read','write'])
     assert.throws(()=>assertLifeReviewFile(f.host,f.access,tool,retired,today));
 });

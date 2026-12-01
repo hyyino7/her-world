@@ -631,7 +631,7 @@ window.__ModuleLoader__.load({
         error&&h('p',{role:'alert'},error),notice&&h('p',{role:'status'},notice));
     }
     // Drafts live in SettingsPage so changing tabs never discards new file edits.
-    function FoundationEditor({workspaceId, request, value, onChange, endpoint = 'foundation'}) {
+    function FoundationEditor({workspaceId, request, value, onChange, endpoint = 'foundation', memoryConfigured}) {
       const self = endpoint === 'self', title = self ? '我是谁' : '基础说明';
       const [error,setError]=useState(''),[busy,setBusy]=useState(false),[attempt,retry]=useState(0),[notice,setNotice]=useState('');
       const lifetime=useRef(null);
@@ -642,21 +642,66 @@ window.__ModuleLoader__.load({
         },e=>{if(!controller.signal.aborted)setError(e.message);});
         return()=>controller.abort();
       },[workspaceId,request,attempt,endpoint]);
-      async function save() {
+      async function save(restore = false) {
         const signal=lifetime.current.signal;setBusy(true);setError('');setNotice('');
-        try {const base=await request(endpoint,{workspaceId,expectedRevision:value.base.revision,text:value.text},signal);
-          if(!signal.aborted){onChange({base,text:base.text});setNotice(title+'已保存，下一次对话使用新内容。');}
+        try {const base=await request(endpoint,{workspaceId,expectedRevision:value.base.revision,
+          ...(restore?{restorePrevious:true}:{text:value.text})},signal);
+          if(!signal.aborted){onChange({base,text:base.text});setNotice(restore
+            ?`已恢复为第 ${base.restoredFrom} 版的内容，保存为第 ${base.revision} 版。`
+            :title+'已保存，下一次对话使用新内容。');}
         } catch(e){if(!signal.aborted)setError(e.message);}
         finally {if(!signal.aborted)setBusy(false);}
       }
+      const readOnly = self && value?.base.mode === 'readonly';
       return h(Card,{title,note:self ? '伙伴逐渐形成的自我认识。与主人填写的人设分别保存，关闭自主生活或记忆后仍可使用。' : '对话规则、关系和能力说明。关闭自主生活后仍会使用。',status:value?.base.text?.trim()?'已填写':'未填写'},
         !workspaceId?h('p',null,'请先绑定并初始化工作区。'):value?h(React.Fragment,null,
           h('label',{className:'cp-field'},title+'内容',h('textarea',{className:'cp-foundation',value:value.text,maxLength:64000,
-            disabled:busy,onChange:e=>onChange({...value,text:e.target.value})})),
-          h('div',{className:'cp-inline-actions'},h('button',{type:'button',className:'cp-save cp-primary',disabled:busy||value.text===value.base.text,onClick:save},busy?'正在保存…':'保存'+title)),
+            disabled:busy||readOnly,onChange:e=>onChange({...value,text:e.target.value})})),
+          h('div',{className:'cp-inline-actions'},h('button',{type:'button',className:'cp-save cp-primary',disabled:busy||readOnly||value.text===value.base.text,onClick:()=>save()},busy?'正在保存…':'保存'+title),
+            self&&h('button',{type:'button',className:'cp-save',disabled:busy||readOnly||!value.base.canRestore,onClick:()=>save(true)},'恢复上一版')),
+          readOnly&&h('p',{role:'status'},'记忆库暂时不可用，现在只能查看，内容可能不是最新的。'),
+          self&&!readOnly&&!value.base.canRestore&&h('p',{className:'cp-muted'},value.base.mode==='file'
+            ?(memoryConfigured?'重启 DSH、迁入记忆库后才开始保留旧版本。':'没有配置记忆库时不保留旧版本。')
+            :'还没有更早的版本。'),
           h('p',{className:'cp-muted'},self ? '可以留空。伙伴会在「当面」或「生活」对话中逐渐更新自述。' : '保存在 .chatpet/COMPANION.md。可以留空，空白时不会加载另一套预设说明。')):
           h('p',{role:'status'},error?'未能读取'+title+'。':'正在读取'+title+'…'),
         notice&&h('p',{role:'status'},notice),error&&h('p',{role:'alert'},error),error&&!value&&h('button',{type:'button',className:'cp-save',onClick:()=>{setError('');retry(n=>n+1);}},'重试读取'));
+    }
+    function PrepareSwap({workspaceId, request, disabled}) {
+      const [result,setResult]=useState(null),[busy,setBusy]=useState(false);
+      const lifetime=useRef(null);
+      React.useEffect(()=>{
+        const controller=new AbortController();lifetime.current=controller;
+        return ()=>controller.abort();
+      },[]);
+      async function check() {
+        if (busy || disabled) return;
+        const signal=lifetime.current.signal;
+        setBusy(true);setResult(null);
+        try {
+          const next=await request('recordsPrepareSwap',{workspaceId},signal);
+          if(!signal.aborted)setResult(next);
+        } catch(error) {
+          if(!signal.aborted)setResult({state:'unknown',reason:error.message});
+        } finally {if(!signal.aborted)setBusy(false);}
+      }
+      let message, retry=false;
+      if (result?.state === 'file') message='这个工作区的日记和自述就是文件本身，随时可以换包。';
+      else if (result?.state === 'migrating') message='日记和自述正在迁入记忆库，迁完之前不要换包。';
+      else if (result?.state === 'switched') {
+        retry=!result.ok;
+        message=result.ok
+          ? `可以换包：日记和自述的导出都是最新的（共 ${result.total} 份）。`
+          : `还不能换包：${result.pending.length} 份日记或自述的导出没有跟上。`;
+      } else if (result) {
+        retry=true;
+        message=`还不能换包：记忆库的状态读不出来（${result.reason}）。`;
+      }
+      return h(React.Fragment,null,
+        h('button',{type:'button',className:'cp-save',disabled:busy||disabled,onClick:check},busy?'正在核对…':'准备换包'),
+        message&&h('p',{role:'status'},message),
+        result?.pending?.length>0&&h('ul',null,...result.pending.map(({path,reason})=>h('li',{key:path},path+' · '+reason))),
+        retry&&h('button',{type:'button',className:'cp-save',disabled,onClick:check},'再试一次'));
     }
     function EmotionEditor({workspaceId,request,value,onChange}) {
       const [error,setError]=useState(''),[busy,setBusy]=useState(false),[attempt,retry]=useState(0),[notice,setNotice]=useState('');
@@ -961,7 +1006,11 @@ window.__ModuleLoader__.load({
           desktopPending&&desktopFailure===boundId&&button('重试打开桌宠',()=>save('desktopRetry',{workspaceId:boundId}),!desktopAvailable));
         const walletCapability = snapshot.capabilities.find(item => item.id === 'life.economy');
         const capabilityState = (owner) => {
-          if (owner === 'memory') return memoryProviderLabels[snapshot.memory?.provider] ?? '未配置';
+          if (owner === 'memory') {
+            const provider = memoryProviderLabels[snapshot.memory?.provider] ?? '未配置';
+            const records = snapshot.capabilities.find(item => item.id === 'memory.records')?.reason;
+            return records ? h(React.Fragment,null,provider,...records.split('\n').map(line=>h('div',{key:line,role:'status'},line))) : provider;
+          }
           const labels = snapshot.capabilities.filter(item => item.owner === owner && item !== walletCapability).map(item => capabilityLabels[item.state] ?? '未知');
           return [...new Set(labels)].join(' / ') || (owner === 'bilibili' ? '未报告' : capabilityLabels.unavailable);
         };
@@ -1051,7 +1100,8 @@ window.__ModuleLoader__.load({
                 h(React.Fragment, null, preview('角色设定 · SOUL.md', view.profile.identity), preview('用户资料 · USER.md', view.profile.user),
                   h('p', { className: 'cp-muted' }, '人设与用户资料约 ' + view.profile.estimatedTokens + ' tokens。单轮总用量见 DSH 会话。'))) : sourceAbsent()),
             h(FoundationEditor,{key:'foundation-'+(workspaceId||'unbound'),workspaceId,request,value:document.foundation,onChange:editDocument('foundation')}),
-            h(FoundationEditor,{key:'self-'+(workspaceId||'unbound'),workspaceId,request,endpoint:'self',value:document.self,onChange:editDocument('self')}),
+            h(FoundationEditor,{key:'self-'+(workspaceId||'unbound'),workspaceId,request,endpoint:'self',
+              value:document.self,onChange:editDocument('self'),memoryConfigured:Boolean(snapshot.memory?.provider)}),
             workspaceId && h(CompanionArchive,{key:'records-'+workspaceId,workspaceId,request,companionName:snapshot.identity.displayName}));
         }
         if (active === 'desktop') {
@@ -1102,6 +1152,7 @@ window.__ModuleLoader__.load({
               ['设备运行环境',snapshot.storage.runtime?.python || '未配置'],
             ])),
             walletCapability && facts([['钱包', [capabilityLabels[walletCapability.state] ?? '未知', walletCapability.reason].filter(Boolean).join(' · ')]]),
+            boundId&&h(PrepareSwap,{key:boundId,workspaceId:boundId,request,disabled:workspaceDirty||Boolean(busy)}),
             saveButton('initialize', Boolean(repo) && !workspaceDirty && !otherWorkspaceDrafts,
               () => save('initialize', { expectedPreferencesRevision: snapshot.preferences.revision }), '检查并初始化资料目录')),
           details('高级执行限制', h('p', { className: 'cp-muted' }, '步数、工具次数和时长只限制自主生活、电视等自动轮次，不限制主人主动对话。模型和工具权限由 DSH 原生会话管理。'),
@@ -1171,7 +1222,8 @@ window.__ModuleLoader__.load({
           const abort = () => controller.abort();
           signal?.addEventListener('abort', abort, { once: true });
           if (signal?.aborted) controller.abort();
-          const timer = setTimeout(abort, Object.hasOwn(roomTimeouts.endpoints, endpoint) ? roomTimeouts.endpoints[endpoint] : roomTimeouts.defaultTimeout);
+          const timeout = endpoint === 'recordsPrepareSwap' ? 60_000 : roomTimeouts.endpoints[endpoint] ?? roomTimeouts.defaultTimeout;
+          const timer = setTimeout(abort, timeout);
           try {
             const answer = await ctx.connection.rpc.call('/api', `chatpetSettings/${endpoint}`,
               { requestId: requestId || crypto.randomUUID(), input }, controller.signal);
@@ -1182,7 +1234,7 @@ window.__ModuleLoader__.load({
             return answer.value;
           } catch (failure) {
             if (failure.code && !failure.code.startsWith('gateway/')) throw failure;
-            if (['worldView', 'archiveFind', 'archiveRead', 'usageLedger'].includes(endpoint)) throw new Error('无法读取当前工作区资料，请检查连接后重试。');
+            if (['worldView', 'archiveFind', 'archiveRead', 'usageLedger', 'recordsPrepareSwap'].includes(endpoint)) throw new Error('无法读取当前工作区资料，请检查连接后重试。');
             throw new Error(endpoint === 'snapshot' ? '无法读取设置，请检查 00-Core 和连接状态后重试。' : '保存结果未确认，请刷新核对实际状态后再操作。');
           } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
         };

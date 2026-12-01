@@ -28,7 +28,7 @@ export interface LifeDeps {
     afterReview?: () => void;
     /** Opt-in native write receipt verification; existing old diaries are retained. */
     reviewDiaryStatus?: (day:string,session:Agent['session'],messageId:string) => 'written'|'existing'|'missing';
-    selfSnapshot?: (day: string) => string | undefined;
+    selfSnapshot?: (day: string) => string | undefined | Promise<string | undefined>;
     /** Read-only facts appended after the user's alarm template is rendered. */
     alarmContext?: (now: Date) => string | undefined;
     photos?: () => PhotoStore;
@@ -79,6 +79,7 @@ export declare function createLifeRuntime(deps: LifeDeps): {
     reschedulePlan: () => void;
     /** Coalesce notifications, then discover unacknowledged domain references. */
     notifyFacts: () => void;
+    diaryWindow: (today: string) => {open: ReadonlySet<string>; backfill: ReadonlySet<string>};
     acceptsFactMessage: (sessionId: string, message: {id: string; source: unknown}) => boolean;
     snapshot: () => {
         homeSessionId: string | undefined;

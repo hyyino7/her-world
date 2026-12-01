@@ -51,14 +51,20 @@ export interface RecalledMemory {
 /** One selected provider/client artifact, not a replacement REST or process host. */
 export declare class MemoryConnection {
     readonly config: MemoryConfig;
+    private readonly resumeWithdrawals?;
     private host;
     private client;
     private scope?;
     private directory?;
     private transition;
-    constructor(config: MemoryConfig);
+    private withdrawalReady;
+    withdrawalError?: string;
+    constructor(config: MemoryConfig, resumeWithdrawals?: ((scope: Readonly<MemoryScope>, assertConnection: () => void) => Promise<void>) | undefined);
     private connected;
     get lifecycle(): 'ready' | 'stopped' | 'unresolved';
+    eligibilityEpoch(bankId?: string): object | undefined;
+    assertEligibility(bankId?: string): void;
+    private assertBank;
     start({ companionId, scopeId, bankId }: MemoryScope, workspacePath: string, useConfiguredDirectory: boolean): Promise<void>;
     private open;
     call<T>(operation: string, args: Record<string, unknown>, expectedBankId?: string): Promise<T>;

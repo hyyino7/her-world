@@ -58,7 +58,9 @@ test('插件入口种植暂停及重启均不倒退时钟',async t=>{
 test('自主回顾跨日重启续原日期且主人补写不能覆盖历史',async t=>{
   // 使用宿主本地的回顾前一分钟，不依赖运行环境的 UTC 偏移。
   const f=await fixture(t,{now:new Date(2026,10,15,22,59).toISOString()});await f.enable();
-  await ownerPlan(f,[]);
+  const greeting=()=>f.agent('home').inbox.nextStep.find(message=>message.source?.purpose==='first');
+  await until(greeting,'新家的第一句话到达原生 home');
+  await ownerPlan(f,[],'home',greeting());
   const preferences=(await f.life.snapshot('world')).preferences;
   await f.life.settings('world',preferences,{...preferences,review:'23:00'});
   t.mock.timers.tick(61_000);await f.restart();
@@ -71,9 +73,12 @@ test('自主回顾跨日重启续原日期且主人补写不能覆盖历史',asy
   await until(()=>f.agent('home').inbox.nextStep.some(message=>message.source?.reviewDay===day),'跨日恢复原日期');
   const retry=f.agent('home').inbox.nextStep.find(message=>message.source?.reviewDay===day);
   const review=await f.begin('home',retry),path=join(f.repo,'.chatpet/diary',day+'.md');
-  await f.tool(review,'write',{file_path:path,content:'Synthetic autonomous diary.'});await f.end(review);
+  const read=key=>f.host.records.forWorkspace('world').read({record:'diary',key});
+  const write=(turn,day,text)=>f.tool(turn,'pet_diary_write',{day,text});
+  assert.match(await write(review,day,'Synthetic autonomous diary.'),/已保存/);await f.end(review);
+  assert.equal((await read(day)).text,'Synthetic autonomous diary.');
   assert.equal(readFileSync(path,'utf8'),'Synthetic autonomous diary.');
-  const owner=await f.begin();await assert.rejects(f.tool(owner,'write',{file_path:path,content:'Overwrite'}),/已经合上|存在|覆盖/);await f.end(owner);
+  const owner=await f.begin();assert.match(await write(owner,day,'Overwrite'),/已经合上/);await f.end(owner);
   // 当天的回顾再次失败，留给第二天的主人聊天补写。
   // 旧日期完成后，后续日期有一分钟间隔；只伪造 Date，重启重建到期闹钟。
   t.mock.timers.tick(61_000);await f.restart();
@@ -81,9 +86,11 @@ test('自主回顾跨日重启续原日期且主人补写不能覆盖历史',asy
   const today=f.agent('home').inbox.nextStep.find(message=>message.source?.purpose==='review'&&message.source.reviewDay!==day);
   await f.end(await f.begin('home',today),'aborted');
   t.mock.timers.tick(3*3_600_000);await f.restart();
+  await until(()=>f.life.running(),'重启后 Life 恢复原待补日期');
   const backfill=await f.begin(),historical=join(f.repo,'.chatpet/diary',today.source.reviewDay+'.md');
-  await f.tool(backfill,'write',{file_path:historical,content:'Synthetic owner backfill.'});
-  await assert.rejects(f.tool(backfill,'write',{file_path:historical,content:'Overwrite'}),/已经合上|存在|覆盖/);await f.end(backfill);
+  assert.match(await write(backfill,today.source.reviewDay,'Synthetic owner backfill.'),/已保存/);
+  assert.match(await write(backfill,today.source.reviewDay,'Overwrite'),/已经合上/);await f.end(backfill);
+  assert.equal((await read(today.source.reviewDay)).text,'Synthetic owner backfill.');
   assert.equal(readFileSync(historical,'utf8'),'Synthetic owner backfill.');
   await f.restart();assert.equal(readFileSync(path,'utf8'),'Synthetic autonomous diary.');
   assert.equal((await f.life.snapshot('world')).life.pendingReviews?.some(row=>row.day===today.source.reviewDay),false);

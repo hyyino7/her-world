@@ -11,6 +11,7 @@ import { VoiceTable } from '../tables/voice.js';
 import { UsageEvidence } from '../usage/evidence.js';
 import { ConsoleTable } from '../tables/console.js';
 import { CompanionAttention } from '../attention.js';
+import { requestWithdrawal } from '../../memory/withdrawal-log.js';
 import vocabulary from '../../memory/kinds.json' with { type: 'json' };
 import { browseKinds, browseOccasions, browseSpeakers } from '../../memory/browse.js';
 import { measureSwitches } from './measure.js';
@@ -18,6 +19,23 @@ export const OWNER_LIFE_TOOL_SOURCES = Object.freeze(COMPANION_TOOL_SOURCES.filt
 export function matchesNativeScope(current, expected) {
     return !!current && current.workspaceId === expected.workspaceId && current.path === expected.path
         && current.storageId === expected.storageId && current.guest === expected.guest;
+}
+export const RECORD_OWNER = 'owner';
+export const RECORD_REVIEW = 'review';
+export function companionRecordTools(write) {
+    const sources = [RECORD_OWNER, RECORD_REVIEW];
+    const text = { type: 'string', required: true };
+    const output = { schema: { type: 'string' }, render: (_, value) => [{ type: 'text', text: value }] };
+    return [
+        { sources, ...defineTool({ name: 'pet_diary_write',
+                description: '写某一天的日记，整篇写入。日期只能是今天、正在回顾的那天，或正在补写的缺页日期；已经合上的日期不能改。那天已经有日记时要带上 expected_version；不知道版本就先不带，返回里会给出当前内容和版本。重写会把旧的那篇留成上一个版本。用第一人称写。',
+                parameters: { day: text, text, expected_version: { type: 'string' } }, output,
+                execute: (args, exec) => write('diary', args, exec) }) },
+        { sources, ...defineTool({ name: 'pet_self_write',
+                description: '改写我的自述（「我是谁」），整篇写入。先看提示词里自述标的版本号，填进 expected_version；还没有自述时填 0。对不上说明刚被改过，返回里会给出最新内容和版本，按最新的重新改。',
+                parameters: { text, expected_version: text }, output,
+                execute: (args, exec) => write('self', args, exec) }) },
+    ];
 }
 const ownerPolicy = {
     row: 1, branch: 'owner', trustedActor: '主人，无渠道身份的原生输入',
@@ -398,6 +416,8 @@ export class CoreNative {
                 this.validate(actualSession);
             };
             assertCurrent();
+            if (operation === 'withdraw')
+                return requestWithdrawal(this.runtime.store, memory.connection, binding.storageId, digest([binding.storageId, actualSession, callId]), args.memory_id, args.expected_version, assertCurrent);
             if (operation === 'written_people') {
                 const rows = await memory.connection.call(operation, args, binding.storageId);
                 assertCurrent();
@@ -459,8 +479,8 @@ export class CoreNative {
                 if (typeof result.id === 'string')
                     associatePlayback(result.id);
             }
-            return canonical(operation === 'withdraw' ? { withdrawalId: result.withdrawal_id, state: result.withdrawal_state }
-                : { memoryId: result.id, revision: result.metadata?.pet_version ?? result.version, content: result.content });
+            return canonical({ memoryId: result.id, revision: result.metadata?.pet_version ?? result.version,
+                content: result.content });
         };
         return [
             { sources: OWNER_LIFE_TOOL_SOURCES, ...defineTool({

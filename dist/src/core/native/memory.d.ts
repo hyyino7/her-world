@@ -1,6 +1,7 @@
 import type { CoreRuntime } from '../runtime.js';
 import { MemoryConnection, type MemoryConfig } from '../../memory/client.js';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
+import type { RecordBank } from '../../memory/records/store.js';
 import { type DialogueQuery, type MemoryBrowseQuery } from '../../memory/browse.js';
 /** One asynchronous Memory operation, using the existing configuration revision.
  * This is an ephemeral scope snapshot, not another conversation execution. */
@@ -21,11 +22,19 @@ export declare class NativeMemory {
     clear(sessionId: string): void;
     unavailable(error: unknown): void;
     constructor(runtime: CoreRuntime, config: MemoryConfig);
+    takeWithdrawalMessages(bankId: string): string[];
     context(sessionId: string): string;
+    verifyRecall(sessionId: string, bankId: string): Promise<boolean>;
     private binding;
     assertBinding(binding: NativeMemoryBinding): void;
+    private assertWorkspaceBinding;
     private connect;
     private ownerBank;
+    openRecordBank(expected: {
+        workspaceId: string;
+        path: string;
+        storageId: string;
+    }, assertHome: () => void): Promise<RecordBank>;
     /** Owner archive reads use the same Bank and eligibility rules as chat.
      * Browsing has no chat session and does not record conversation dependencies. */
     findForOwner(workspaceId: string, query: string): Promise<{

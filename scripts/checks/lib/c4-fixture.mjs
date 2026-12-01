@@ -8,6 +8,12 @@ export class FixtureUnavailable extends Error {}
 export const samples = {'self.md':'SYNTHETIC_C4_SELF', 'diary/2026-01-01.md':'SYNTHETIC_C4_DIARY',
   'self.history/2026-01-01.md':'SYNTHETIC_C4_HISTORY'};
 export const reply = 'SYNTHETIC_C4_REPLY';
+export const truthSamples = {
+  'self.md':'\ufeff合成自述\r\n第一版\r\n\r\n',
+  'diary/2026-01-01.md':'\ufeff合成日记\r\n\r\n',
+  'diary/2026-01-02.md':'',
+  'self.history/2026-01-01.md':'\ufeff合成同日留底\r\n',
+};
 export function fixture(dir) {
   for (const child of ['workspace','home','dsh','agents','tmp','samples']) mkdirSync(join(dir, child));
   for (const [name, value] of Object.entries(samples)) {

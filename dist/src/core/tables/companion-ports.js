@@ -12,6 +12,8 @@ export class CompanionPorts {
         isRunningLifeHome: new RegistrationTable(),
         lifeTransactionsBusy: new RegistrationTable(),
         applyHomeArrival: new RegistrationTable(),
+        recordsReady: new RegistrationTable(),
+        diaryWindow: new RegistrationTable(),
         readyCompactionMaterial: new RegistrationTable(),
         reportCompactionLanding: new RegistrationTable(),
     };

@@ -108,8 +108,8 @@ test('R5 文件读写和 SQLite 建表都出报告，无法判断的路径明示
 test('R5 不含 data/ 的通配声明只匹配自身路径，不能使其他文件归属不明确',t=>{
   const cases=[
     ['.chatpet/data/emotion/state.json','emotion-state','emotion','emotion',true],
-    ['.chatpet/diary/entry.md','records','core','core',true],
-    ['.chatpet/self.history/entry.md','records','core','core',true],
+    ['.chatpet/diary/entry.md','records','memory','memory',true],
+    ['.chatpet/self.history/entry.md','records','memory','memory',true],
     ['profile:chatpet-channels/account.json','channels','core','core',true],
     ['profile:chatpet-voice/cache/clip.wav','voice','voice','voice',true],
     ['data/economy/economy.sqlite','economy','living','living',true],

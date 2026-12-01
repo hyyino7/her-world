@@ -8,6 +8,7 @@ export interface CompanionWritingScope {
     running?: boolean;
     isHome(id: string): boolean;
 }
+export declare function protectRecordExport(root: string, path: string, displayPath?: string): void;
 export declare function companionWritingFile(host: Pick<PetCoreHost, 'workspace'>, scope: CompanionWritingScope, name: string): string;
 /** Self and diaries are module-owned documents, not Memory projections. Bank
  * withdrawal does not erase these files or make an owner conversation unusable.

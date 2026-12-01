@@ -5,6 +5,7 @@ import { type ConsoleCall } from './tables/console.js';
 export declare function unwrap<T>(result: Result<T>): T;
 export declare function coreConsoleOperations(host: PetCoreHost): {
     operations: {
+        recordsPrepareSwap(call: ConsoleCall): import("../memory/records/export-check.js").ExportCheck | Promise<import("../memory/records/export-check.js").ExportCheck>;
         usageLedger(call: ConsoleCall): {
             day: string;
             today: string;
@@ -56,6 +57,8 @@ export declare function coreConsoleOperations(host: PetCoreHost): {
             text: string;
             revision: string;
             path: string;
+            mode: import("../memory/records/store.js").RecordMode;
+            canRestore: boolean;
         }>;
         companion(call: ConsoleCall): Promise<CompanionConfiguration>;
         initialize(call: ConsoleCall): Promise<import("./workspace.js").WorkspaceStatus>;

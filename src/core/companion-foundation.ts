@@ -236,7 +236,7 @@ export function installCompanionFoundation(ctx: Context, host: PetCoreHost, worl
   const records = registerWorldPrompt(ctx,'chatpet.records',13,agent => {
     const scope = getScope();
     if (!scope || world.sessionStatus(agent.session)?.state !== 'ready') return '';
-    return `【核心记录位置】\n自述：${join(scope.directory,'self.md')}\n日记目录：${join(scope.directory,'diary')}\n它们是你的自述与真实经历原文，使用当前原生文件工具按需阅读和更新。没有内容时保持空白，不编造经历。关闭自主生活或长期记忆不影响这些文件。`;
+    return `【核心记录位置】\n自述：${join(scope.directory,'self.md')}\n日记目录：${join(scope.directory,'diary')}\n它们是你的自述与真实经历原文的只读副本，可以用原生 read 阅读；写日记用 pet_diary_write，改自述用 pet_self_write。没有内容时保持空白，不编造经历。关闭自主生活或长期记忆不影响它们。`;
   });
   const self = registerWorldPrompt(ctx,'chatpet.self',35,agent => {
     const saved = prepared.get(agent), scope = getScope();

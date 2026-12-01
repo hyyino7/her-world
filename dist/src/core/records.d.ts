@@ -1,7 +1,8 @@
-import type { CoreWorkspace } from './workspace.js';
+import type { CoreWorkspace, HomeBinding } from './workspace.js';
 import type { CoreNative } from './native/conversation.js';
 import type { ActivityReader } from './tables/companion-ports.js';
 import { companionRecordPaths } from './record-paths.js';
+import { MemoryRecords } from '../memory/records/store.js';
 /** The original diary reader and album store, owned by Core rather than a scheduler. */
 export declare class CompanionRecordLibrary {
     readonly root: string;
@@ -49,6 +50,10 @@ export declare class CoreRecords {
     private workspace;
     private native;
     private closed;
+    private sealing;
+    private missingSelf?;
+    private active?;
+    activate?: (records: MemoryRecords, binding: HomeBinding) => Promise<void>;
     private current?;
     private lookup;
     readonly timeZone: string;
@@ -60,12 +65,34 @@ export declare class CoreRecords {
         text: string;
         revision: string;
         path: string;
+        mode: import("../memory/records/store.js").RecordMode;
+        canRestore: boolean;
     }>;
-    saveSelf(workspaceId: string, expectedRevision: string, value: string, validate?: () => void): Promise<{
+    forWorkspace(workspaceId: string): MemoryRecords;
+    captureMissingSelf(target: {
+        id: string;
+        path: string;
+    }): () => void;
+    isCurrent(records: MemoryRecords): boolean;
+    takeNoticeMessages(workspaceId: string): Promise<string[]>;
+    prepareSwap(workspaceId: string): import("../memory/records/export-check.js").ExportCheck | Promise<import("../memory/records/export-check.js").ExportCheck>;
+    saveSelf(workspaceId: string, expectedRevision: string, value: string, validate?: () => void, requestId?: string): Promise<{
         text: string;
         revision: string;
         path: string;
+        mode: import("../memory/records/store.js").RecordMode;
+        canRestore: boolean;
     }>;
+    restoreSelf(workspaceId: string, expectedRevision: string, validate: () => void, requestId: string): Promise<{
+        restoredFrom: string;
+        text: string;
+        revision: string;
+        path: string;
+        mode: import("../memory/records/store.js").RecordMode;
+        canRestore: boolean;
+    }>;
+    private migrationTimeout;
+    private selfReceipt;
     library(workspaceId: string, operation: RecordOperation, input?: unknown): Promise<string[] | {
         photos: import("../world/life/photos.js").PhotoSummary[];
         total: number;
@@ -73,9 +100,9 @@ export declare class CoreRecords {
         limit: number;
         offset: number;
     } | {
-        diary: string | null;
         day: string;
         activity: readonly import("../world/life/types.js").ActivityRecord[];
+        diary: string | null;
         dialogue?: undefined;
         diaries?: undefined;
         removed?: undefined;
@@ -91,11 +118,17 @@ export declare class CoreRecords {
             date: string;
             excerpt: string;
         }[];
+        day?: undefined;
+        activity?: undefined;
+        diary?: undefined;
         removed?: undefined;
         mediaType?: undefined;
         data?: undefined;
     } | {
         removed: boolean;
+        day?: undefined;
+        activity?: undefined;
+        diary?: undefined;
         dialogue?: undefined;
         diaries?: undefined;
         mediaType?: undefined;
@@ -103,10 +136,14 @@ export declare class CoreRecords {
     } | {
         mediaType: any;
         data: string;
+        day?: undefined;
+        activity?: undefined;
+        diary?: undefined;
         dialogue?: undefined;
         diaries?: undefined;
         removed?: undefined;
     }>;
-    close(): void;
+    seal(): void;
+    close(): Promise<void>;
 }
 export {};

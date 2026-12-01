@@ -16,6 +16,18 @@ setup 从当前安装的包解析打包 Memory 入口。本机已有 `memory.ser
 
 钱包的 SQLite 聚合和存储标记放在 `.chatpet/data/economy/`。未采用 Economy 时，Body 从身体检查点旁读写菜园 JSON。首次采用时钱包接收该菜园，保留的 JSON 随后留档。复制或恢复时，要在停止状态下把 Economy、Body 的食物回执、Life 计划、Core 和数据库附属文件一起处理；只恢复钱包可能和已经生效的效果冲突。离线备份除了 Core/Memory 写入者，也检查 `economy.lock`。已初始化的经济数据缺失时，状态是不可用，绝不当作可以新建空白钱包。源码检出里现在的经济拥有者实现在 `src/living/economy/`；已安装环境的恢复步骤见下文。
 
+## 换包前核对
+
+在 Console 的「资料与会话」点「准备换包」，等结果显示可以换包，再正常退出 DSH。新版 `dafeiyu-setup --apply` 换包前会重新核对正在离开、接入和搬迁的 Bank。
+
+| 原因码 | 含义 |
+| --- | --- |
+| `records-export-pending` | 日记或自述的正式文件仍有待处理项。 |
+| `records-migration-incomplete` | 记录正在迁入记忆库。 |
+| `records-state-unknown` | Bank 找不到、读不出或状态互相矛盾。 |
+
+先打开一次 DSH，等启动完成后正常退出，再运行 setup。旧包自己打不开记忆库时，在 DSH 的版本页更新到新版，等新版启动完成并对账，再退出并运行 setup。
+
 ## 搬到另一台设备
 
 1. 在源设备上确认工作区页面显示存储已完成。Core 必须真的从 `.chatpet/data/core/` 运行；Repo 里只是有文档或另一个数据库文件，不能证明这一点。
@@ -77,7 +89,7 @@ Desktop 待办和图片上传随 `.chatpet/data/desktop/` 一起搬走。图片�
 - 在本伙伴的旧渠道目录里，`qzone-<QQ account>/published.json` 保留整个当前的草稿、发布和额度日志，包括已发送和不确定的状态。里面嵌的设置随日志保持当前值。
 - `wechat-<account key>/wechat-outbox.sqlite` 和它现有的 `-wal`、`-shm`、`-journal` 附属文件作为当前的 SQLite 文件组一起保留。当前文件组里没有的旧快照附属文件不会放回去。
 - `group-material/<group hash>/social.json` 保留当前的已读确认和已消耗的群唤醒额度，不恢复旧的未读工作。
-- 在 Core 的 `records` 里，只有 `channel-received`、`channel-reach`、`life-outlet-delivery`、`channel-usage` 和 `channel-usage-event` 保留当前值。普通的身份、事项和会话仍从备份恢复。
+- 在 Core 的 `records` 里，只有 `channel-received`、`channel-reach`、`life-outlet-delivery`、`channel-usage`、`channel-usage-event` 和 `memory-withdrawal-log` 保留当前值。普通的身份、事项和会话仍从备份恢复。
 - 在 `.chatpet/data/life/life.json` 里，只保留当前的 `spend` 字段。home 会话 ID、闹钟和其他 Life 状态仍从备份恢复。
 
 这些例外复用已有的日志，会列在恢复报告的 `preservedJournals` 里。它们防止旧的待发草稿或发件被发送第二次，也防止恢复回来的输入又被当作新的平台消息接收。如果备份里有日志、基础数据库或已处理消息记录，而当前对应的那份缺失，恢复会停下并给出具体的核对要求；它不猜外部操作有没有发生，也不悄悄重新激活只存在于备份里的队列。备份里有花费而当前的 Life `spend` 字段缺失时，同样要求核对。
@@ -102,13 +114,15 @@ node scripts/companion-backup.mjs restore --installation /absolute/path/installa
 ```sh
 dafeiyu-backup create --installation /absolute/path/installation.json \
   --output /absolute/path/backups/fish-before-change
-dafeiyu-backup restore --installation /absolute/path/installation.json \
+npm exec --package her-world@{当前版本} -- dafeiyu-backup restore --installation /absolute/path/installation.json \
   --backup /absolute/path/backups/fish-before-change \
   --before /absolute/path/backups/fish-current-safety-copy
 ```
 
-每个输出目录和 `--before` 目录都必须是新的。恢复先核对备份、同一个伙伴/范围/路径和已安装代码的指纹，然后先备份当前数据，再暂存替换内容。要用旧备份恢复，先在 DSH 换回创建该备份的插件包。0.6.0 换回 0.5.0 保留现有数据，操作入口见[安装与更新](github-updates.md#dsh-installation-and-updates)。
+每个输出目录和 `--before` 目录都必须是新的。恢复先核对备份、同一个伙伴/范围/路径和已安装代码的指纹，然后先备份当前数据，再暂存替换内容。要用旧备份恢复，先在 DSH 换回创建备份的同一归档，退出 DSH，再以当前新版的 `dafeiyu-backup` 执行恢复。0.6.0 换回 0.5.0 保留现有数据，操作入口见[安装与更新](github-updates.md#dsh-installation-and-updates)。
 
 只回滚所选原生工作区的记录和日志；无关的工作区、它们更新的会话、归档和置顶状态、全局 profile 设置和账号设置都保持当前值。如果某个原生路径或会话 ID 现在属于无关的工作区，恢复会拒绝，而不是合并。数据路径的覆盖改过时，用 `--bindings` 传一个 JSON 对象，写明实际的 `sessions`、`registry`、`projectionCache`、`attachments`、`channels` 或 `voice` 绝对路径。默认的目录约定对应当前集成的原生 JSONL/JSON provider；换了 provider 就要给它实际支持的绑定，不能猜文件位置。
 
 同机恢复有意连同所选的原生日志快照和 Bank 一起替换，不会留下更新的日志再被悄悄导入旧数据。搬到另一台设备或另一个路径，用 `--resume-repo` 和上文 DSH 的原生导入与冲突处理。隔离的离线夹具覆盖了恢复、无关工作区的保留、损坏/版本/活跃写入者的拒绝、不可变附件冲突、源数据并发变化、旧空间已发送和不确定状态的回执保留、微信 WAL 文件组的保留，以及当前投递和花费的保留；它们不能证明主人的恢复验收或真实设备迁移。
+
+恢复以后，旧包运行期间可能用到备份之后才撤回的内容。再次升级会按已确认的凭据自动补做撤回。未确认生效的撤回会提示重新操作。主人纠正的内容按旧备份版本恢复。

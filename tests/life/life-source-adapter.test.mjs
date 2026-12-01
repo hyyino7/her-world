@@ -78,7 +78,7 @@ test('a review file already resolving is denied if Life unloads before native di
   const home=await f.home(),message=lifeInput({purpose:'review',reviewDay:'2026-11-14'});
   const active=await f.begin(home.id,message),path=join(f.repo,'.chatpet/self.md');
   const before=readFileSync(path,'utf8');
-  const refused=assert.rejects(f.tool(active,'write',{file_path:path,content:'Late synthetic write'}),/自主回顾文件范围已变化/);
+  const refused=assert.rejects(f.tool(active,'read',{file_path:path}),/自主回顾文件范围已变化/);
   try {
     await resolving.promise;
     await f.life.close();

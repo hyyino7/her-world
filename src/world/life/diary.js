@@ -11,6 +11,18 @@ export function createDiaryReader(diaryDir) {
 }
 /** The host's file tools that change a file; reading tools and the shell are not judged. */
 const DIARY_WRITERS = new Set(['write', 'edit']);
+
+export function validDiaryDay(day) {
+    return typeof day === 'string' && datePattern.test(day) && !day.startsWith('0000-')
+        && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
+}
+export function diaryPermission(day, open, today, backfill = new Set()) {
+    if (day < today && backfill.has(day)) return 'backfill';
+    return open.has(day) ? 'open' : 'closed';
+}
+export function closedDiaryMessage(day, today) {
+    return `${day} 的日记已经合上了，不能再改。写错了或者现在想法不一样了，就写进今天（${today}）的日记：哪里记错了、现在怎么看。`;
+}
 /**
  * Why a file tool call may not run: it changes the diary of a day already closed. A wrong or outgrown entry is
  * corrected in today's diary, so what she wrote then stays as she wrote it. Only `YYYY-MM-DD.md` files directly in the
@@ -25,10 +37,11 @@ export function closedDiaryRefusal(tool, args, diaryDir, cwd, open, today, backf
         if (!day || relative(resolve(diaryDir), dirname(file)) !== '') continue;
         // A pending review authorizes creation, never reopening old contents.
         // lstat also treats a dangling link as an existing, protected entry.
-        if (backfill.has(day) && day < today) {
+        const permission = diaryPermission(day, open, today, backfill);
+        if (permission === 'backfill') {
             if (tool === 'write' && !lstatSync(file,{throwIfNoEntry:false})) continue;
-        } else if (open.has(day)) continue;
-        return `${day} 的日记已经合上了，不能再改。写错了或者现在想法不一样了，就写进今天（${today}）的日记：哪里记错了、现在怎么看。`;
+        } else if (permission === 'open') continue;
+        return closedDiaryMessage(day, today);
     }
     return undefined;
 }

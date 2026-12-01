@@ -2,7 +2,7 @@ import {companionRecordPaths} from '../../dist/src/core/record-paths.js';
 import {companionPresets} from '../../dist/src/core/companion-presets.js';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {existsSync, readFileSync, writeFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
 import {formatLocalTime} from '#dsh-world/timeContext';
@@ -52,7 +52,11 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
   state.review.day = day;
   state.alarm = {at: new Date(Date.now()+3*86400000).toISOString(), note:'fixture', source:'plan', setAt:new Date().toISOString()};
   store.write(state);
-  writeFileSync(join(directory,'self.md'),initialSelf);
+  const records=host.records.forWorkspace(workspaceId), selfKey={record:'self',key:'self'};
+  const initial = await records.write({...selfKey,bytes:Buffer.from(initialSelf),source:'console',requestId:'native-review-self',
+    expected:(await records.read(selfKey))?.version ?? '0'});
+  assert.equal(initial.status,'written');
+  assert.equal(initial.exported,true);
   let step = 0, reviewPage;
   setProgram(async function*(options) {
     if (step++ === 0) {
@@ -71,10 +75,14 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
       reviewPage = last.content.filter(b=>b.type==='text').map(b=>b.text).join('').split('\n');
       assert.ok(reviewPage.some(row=>row.endsWith('主人：'+shop)));
       assert.ok(!reviewPage.some(row=>row.includes(privateText) || row.includes('主人：【我的时间】')));
-      yield* call('write', {file_path: join(directory,'self.md'), content: self});
+      const version=textOf(options).match(/<我是谁\.md version="([^"]+)">/)?.[1];
+      assert.equal(version,initial.entry.version);
+      yield* call('pet_self_write', {expected_version:version, text:self});
     } else if (step===3) {
-      yield* call('write', {file_path: join(directory,'diary',day+'.md'), content: 'Today I noticed the lighthouse.'});
+      assert.match(JSON.stringify(last),/已保存/);
+      yield* call('pet_diary_write', {day, text:'Today I noticed the lighthouse.'});
     } else if(step===4) {
+      assert.match(JSON.stringify(last),/已保存/);
       yield* call('read', {file_path:join(directory,'self.md')});
     } else if(step===5) {
       assert.ok(JSON.stringify(last).includes(self), 'Native review can read its own writing');
@@ -110,12 +118,12 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
   let backfillStep=0;
   setProgram(async function*(options) {
     const last=options.messages.filter(message=>message.role==='tool').at(-1);
-    if(backfillStep++===0)yield* call('write',{file_path:backfillFile,content:'Backfilled on '+day+'. I noticed the red lighthouse yesterday.'});
+    if(backfillStep++===0)yield* call('pet_diary_write',{day:priorDay,text:'Backfilled on '+day+'. I noticed the red lighthouse yesterday.'});
     else if(backfillStep===2) {
-      assert.ok(last&&!last.isError,JSON.stringify(last));
-      yield* call('write',{file_path:backfillFile,content:'Must not replace the historical record.'});
+      assert.match(JSON.stringify(last),/已保存/);
+      yield* call('pet_diary_write',{day:priorDay,text:'Must not replace the historical record.'});
     } else {
-      assert.ok(last?.isError,'An existing historical diary remains protected');
+      assert.match(JSON.stringify(last),/已经合上/,'An existing historical diary remains protected');
       yield* say('The missing diary was backfilled; its original contents remain.');
     }
   });
@@ -124,7 +132,7 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
   assert.match(readFileSync(backfillFile,'utf8'),/I noticed the red lighthouse yesterday/);
   assert.ok(!store.read().pendingReviews?.some(item=>item.day===priorDay),'Owner backfill acknowledges its original pending date');
   setProgram(async function*(options) {
-    assert.ok(textOf(options).includes('<我是谁.md>\n'+self), JSON.stringify({message:'A different native conversation sees the upstream self section', selfIncluded:textOf(options).includes(self), roles:options.messages.map(m=>m.role), first:textOf(options).match(/.{0,20}我是谁.{0,70}/g)}));
+    assert.match(textOf(options),new RegExp('<我是谁\\.md version="[^"]+">\\n' + self.replaceAll('.','\\.')));
     yield* say('I have my notebook.');
   });
   const other = await talk('Which hobby is part of your self-description?');
@@ -148,7 +156,10 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
   assert.equal((await readCompanionWriting(host,scope(),'self.md'))?.trim(),self);
   assert.equal((await readCompanionWriting(host,scope(),'diary/'+day+'.md'))?.trim(),'Today I noticed the lighthouse.');
   assert.equal((await readCompanionWriting(host,scope(),snapshotName))?.trim(),initialSelf);
+  const exports = [join(directory,'self.md'),join(directory,'diary',day+'.md'),snapshot];
+  const beforeWithdrawal = exports.map(file=>readFileSync(file));
   await host.native.memory.connection.call('withdraw', {memory_id:fact.memory.id, expected_version:corrected.version});
+  assert.deepEqual(exports.map(file=>readFileSync(file)),beforeWithdrawal);
   const withdrawn = await host.native.memory.dialogueForDay(workspaceId,workspace.sessionIds,{day,timeZone:life.timeZone});
   assert.ok(withdrawn.items.some(row=>row.text===shop) && withdrawn.items.some(row=>row.text===revision), '撤回单条记忆后两句独立原话仍能读取');
   await assert.rejects(host.native.memory.connection.call('read', {memory_id:fact.memory.id}), {status:409});

@@ -4,7 +4,10 @@ import { MemoryConnection, type Dependencies, type MemoryConfig, type RecalledMe
 import { canonical, check, digest, reject } from '../storage.js';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
 import { finalReply } from '../upstream/messages.js';
+import {sameHomeBinding} from '../home-binding.js';
 import { preferences } from '../preferences.js';
+import type {RecordBank} from '../../memory/records/store.js';
+import {replayWithdrawalLog, takeWithdrawalMessages} from '../../memory/withdrawal-log.js';
 import { browseMemory, searchArchiveDialogue, unavailableBrowse, type DialogueQuery, type MemoryBrowseQuery,
   type WrittenEpisode } from '../../memory/browse.js';
 
@@ -17,18 +20,43 @@ export interface NativeMemoryBinding {
 /** Core-owned durable acknowledgement/source join. Provider owns all decisions. */
 export class NativeMemory {
   readonly connection: MemoryConnection;
-  private readonly contextBySession = new Map<string, {text:string;binding:NativeMemoryBinding}>();
+  private readonly contextBySession = new Map<string, {
+    text:string; binding:NativeMemoryBinding; epoch:object; dependencies:Dependencies;
+  }>();
   private readonly deferredStatements = new Set<{storageId:string; sourceIds:Set<string>}>();
   private closed = false;
   lastError?: string;
   clear(sessionId: string): void { this.contextBySession.delete(sessionId); }
   unavailable(error: unknown): void { this.lastError=error instanceof Error?error.message:String(error); }
   constructor(readonly runtime: CoreRuntime, config: MemoryConfig) {
-    this.connection = new MemoryConnection(config);
+    this.connection = new MemoryConnection(config, (scope, assertConnection) => {
+      const home = this.runtime.files?.homeScope();
+      return replayWithdrawalLog(this.runtime.store, this.connection, scope, () => {
+        assertConnection();
+        check(home && scope.bankId === home.storageId && sameHomeBinding(home, this.runtime.files?.homeScope()),
+          'Memory workspace changed');
+      });
+    });
+  }
+  takeWithdrawalMessages(bankId: string): string[] {
+    return this.connection.eligibilityEpoch(bankId) ? takeWithdrawalMessages(this.runtime.store, bankId) : [];
   }
   context(sessionId: string): string {
     const saved=this.contextBySession.get(sessionId);if(!saved)return '';
-    try {this.assertBinding(saved.binding);return saved.text;} catch {return '';}
+    try {
+      this.assertBinding(saved.binding);
+      return this.connection.eligibilityEpoch(saved.binding.storageId) === saved.epoch ? saved.text : '';
+    } catch {return '';}
+  }
+  async verifyRecall(sessionId: string, bankId: string) {
+    const epoch = this.connection.eligibilityEpoch(bankId);
+    if (!epoch) return false;
+    const saved = this.contextBySession.get(sessionId);
+    if (!saved) return true;
+    try { this.assertBinding(saved.binding); } catch { return false; }
+    if (saved.epoch !== epoch || saved.binding.storageId !== bankId) return false;
+    return await this.connection.validate(saved.dependencies, bankId) === 'eligible' &&
+      this.connection.eligibilityEpoch(bankId) === epoch && this.contextBySession.get(sessionId) === saved;
   }
   private binding(expected?: {workspaceId:string;path:string;storageId:string}): NativeMemoryBinding {
     const status=this.runtime.files?.status(),workspace=status?.state==='ready'?status.target:undefined;
@@ -39,11 +67,15 @@ export class NativeMemory {
     this.assertBinding(binding);return binding;
   }
   assertBinding(binding: NativeMemoryBinding): void {
+    this.assertWorkspaceBinding(binding);
+    if (preferences(this.runtime).revision !== binding.preferencesRevision)
+      reject('STALE_BINDING','Memory Bank changed during the operation');
+  }
+  private assertWorkspaceBinding(binding: Omit<NativeMemoryBinding, 'preferencesRevision'>): void {
     if(this.closed)reject('STALE_BINDING','Memory has closed');
     const files=this.runtime.files,status=files?.status();
     if(!binding || status?.state!=='ready' || status.target?.id!==binding.workspaceId
-      || status.target.path!==binding.path || files?.storageId()!==binding.storageId
-      || preferences(this.runtime).revision!==binding.preferencesRevision)
+      || status.target.path!==binding.path || files?.storageId()!==binding.storageId)
       reject('STALE_BINDING','Memory Bank changed during the operation');
   }
   private connect(workspace: { id: string; path: string }, binding: NativeMemoryBinding): Promise<void> {
@@ -65,6 +97,20 @@ export class NativeMemory {
     await this.connect(bound.target,binding);
     this.assertBinding(binding);
     return { bankId, settings, binding };
+  }
+  async openRecordBank(expected: {workspaceId: string; path: string; storageId: string}, assertHome: () => void): Promise<RecordBank> {
+    const binding = this.binding(expected), connection = this.connection;
+    assertHome();
+    await this.connect({id:binding.workspaceId, path:binding.path}, binding);
+    const checkBank = () => { assertHome(); this.assertWorkspaceBinding(binding); };
+    checkBank();
+    return async <T>(operation: string, args: Record<string, unknown> = {}, validate?: () => void): Promise<T> => {
+      checkBank();
+      validate?.();
+      const result = await connection.call<T>(operation, args, binding.storageId);
+      checkBank();
+      return result;
+    };
   }
   /** Owner archive reads use the same Bank and eligibility rules as chat.
    * Browsing has no chat session and does not record conversation dependencies. */
@@ -99,6 +145,7 @@ export class NativeMemory {
     try { await this.connect({id: binding.workspaceId, path: binding.path}, binding); }
     catch { this.assertBinding(binding); return unavailableBrowse; }
     this.assertBinding(binding);
+    if (!connection.eligibilityEpoch(bank)) return unavailableBrowse;
     const result = await browseMemory(this.runtime, bank, input, Intl.DateTimeFormat().resolvedOptions().timeZone, {
       sessions,
       capture: ids => this.capture(ids, binding),
@@ -110,6 +157,7 @@ export class NativeMemory {
   }
   async dialogueForDay(workspaceId: string, sessionIds: readonly string[], input: DialogueQuery) {
     const {bankId, binding} = await this.ownerBank(workspaceId);
+    if (!this.connection.eligibilityEpoch(bankId)) return {items:[], nextOffset:undefined, coverage:'partial' as const};
     const page = await searchArchiveDialogue(this.runtime, bankId, sessionIds, input,
       async ids => {
         this.assertBinding(binding);
@@ -251,10 +299,15 @@ export class NativeMemory {
   }
   async recall(sessionId: string, query: string, includeRecent: boolean, binding: NativeMemoryBinding): Promise<string[]> {
     this.assertBinding(binding);this.clear(sessionId);
+    const epoch = this.connection.eligibilityEpoch(binding.storageId);
+    this.connection.assertEligibility(binding.storageId);
     const projected = await this.contextFor(query,binding,includeRecent,includeRecent ? this.runtime.store.get<string[]>('native-visible-sources', sessionId) ?? [] : [], includeRecent ? this.runtime.store.get<string[]>('native-visible-memories',sessionId) ?? [] : []);
     const sources = projected.records.flatMap(record => record.dependencies.sources);
     await this.materialize(sources,binding);
-    this.assertBinding(binding);this.contextBySession.set(sessionId, {text:projected.text,binding});
+    this.assertBinding(binding);
+    check(epoch && this.connection.eligibilityEpoch(binding.storageId) === epoch, 'Memory recall changed before publication');
+    const dependencies = {sources, memories:projected.records.flatMap(record => record.dependencies.memories)};
+    this.contextBySession.set(sessionId, {text:projected.text,binding,epoch:epoch!,dependencies});
     return sources.map(source=>source.id);
   }
   async detail(memoryId: string, binding: NativeMemoryBinding): Promise<{ text: string; sources: string[] }> {

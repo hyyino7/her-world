@@ -40,6 +40,12 @@ export function coreConsoleOperations(host: PetCoreHost) {
 
   return {operations: {
     ...library,
+    recordsPrepareSwap(call: ConsoleCall) {
+      const input = object(call.input, ['workspaceId']);
+      const id = requiredText(input.workspaceId, 200);
+      call.checkBinding(id);
+      return host.records.prepareSwap(id);
+    },
     usageLedger(call: ConsoleCall) {
       const dated = call.input !== null && typeof call.input === 'object' && Object.hasOwn(call.input, 'day');
       const input = object(call.input, dated ? ['workspaceId', 'day'] : ['workspaceId']);
@@ -60,10 +66,16 @@ export function coreConsoleOperations(host: PetCoreHost) {
     },
     self(call: ConsoleCall) {
       const writing = Boolean(call.input && typeof call.input === 'object' && Object.hasOwn(call.input, 'text'));
-      const input = object(call.input, writing ? ['workspaceId', 'expectedRevision', 'text'] : ['workspaceId']);
+      const restoring = Boolean(call.input && typeof call.input === 'object' && Object.hasOwn(call.input, 'restorePrevious'));
+      const input = object(call.input, writing ? ['workspaceId', 'expectedRevision', 'text']
+        : restoring ? ['workspaceId', 'expectedRevision', 'restorePrevious'] : ['workspaceId']);
       const id = requiredText(input.workspaceId, 200);
       call.checkBinding(id);
-      return writing ? host.records.saveSelf(id, requiredText(input.expectedRevision, 256), input.text as string, call.validate)
+      if (restoring) {
+        if (input.restorePrevious !== true) fail('INVALID_ARGUMENT');
+        return host.records.restoreSelf(id, requiredText(input.expectedRevision, 256), call.validate, call.requestId);
+      }
+      return writing ? host.records.saveSelf(id, requiredText(input.expectedRevision, 256), input.text as string, call.validate, call.requestId)
         : host.records.readSelf(id);
     },
     async companion(call: ConsoleCall) {
@@ -96,7 +108,12 @@ export function coreConsoleOperations(host: PetCoreHost) {
         if (call.getWorkspaces()?.get(target.id) !== target)
           reject('STALE_BINDING', 'Workspace registration changed during initialization');
       }};
-      return unwrap(await workspace.initialize(request, {expectedPreferencesRevision: input.expectedPreferencesRevision as number}, initializeOptions));
+      const release = host.records.captureMissingSelf(target);
+      try {
+        const result = unwrap(await workspace.initialize(request, {expectedPreferencesRevision: input.expectedPreferencesRevision as number}, initializeOptions));
+        if (result.state === 'ready') await host.records.forWorkspace(target.id).awaitWriteReady();
+        return result;
+      } finally { release(); }
     },
     async profile(call: ConsoleCall) {
       const input = object(call.input, ['expectedScope', 'expectedRevision', 'text']);

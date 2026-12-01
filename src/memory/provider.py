@@ -5,10 +5,12 @@ The native consumer must use this port rather than the privileged upstream API.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import hashlib
 import re
-from datetime import datetime
+from datetime import date, datetime, timezone
 from itertools import chain, repeat, zip_longest
 from pathlib import Path
 from types import EllipsisType
@@ -19,6 +21,7 @@ from cognitive_memory.domain.models import ContextBuildIn, Memory, MemoryPropose
 from cognitive_memory.domain.spatiotemporal import is_temporally_expired
 from cognitive_memory.retrieval.pipeline import run_retrieve
 from cognitive_memory.evidence.derivation import DerivationStore
+from cognitive_memory.evidence.source_contract import content_hash_of
 from cognitive_memory.governance.workspace import grant_workspace_read
 
 
@@ -33,6 +36,83 @@ VERSION_CHANGED = "这条记忆在你读过之后已经变了，请先读最新�
 UNAVAILABLE_QUOTE = "第 {n} 条引文所在的原话已经撤回或不能用作记忆依据，这条不能记。"
 MISSING_QUOTE = "第 {n} 条引文在原话里找不到，请用 pet_memory_browse 重新核对后再记。"
 AMBIGUOUS_QUOTE = "第 {n} 条引文在好几句原话里都出现过，请用 pet_memory_browse 找到你指的那一句，填上它的引用号再记。"
+
+RECORD_LIMIT = 2 * 1024 * 1024
+RECORD_SOURCES = frozenset(("migrated", "review", "owner", "console", "restore", "reupgrade"))
+RECORD_TABLES = (
+    """CREATE TABLE IF NOT EXISTS pet_record (
+        workspace_id TEXT NOT NULL, record TEXT NOT NULL, key TEXT NOT NULL,
+        version INTEGER NOT NULL, content BLOB NOT NULL, sha256 TEXT NOT NULL,
+        nonempty INTEGER NOT NULL, request_id TEXT NOT NULL, source TEXT NOT NULL,
+        written_at TEXT NOT NULL, PRIMARY KEY (workspace_id, record, key))""",
+    """CREATE TABLE IF NOT EXISTS pet_record_version (
+        workspace_id TEXT NOT NULL, record TEXT NOT NULL, key TEXT NOT NULL,
+        version INTEGER NOT NULL, content BLOB NOT NULL, sha256 TEXT NOT NULL,
+        nonempty INTEGER NOT NULL, request_id TEXT NOT NULL, source TEXT NOT NULL,
+        written_at TEXT NOT NULL, PRIMARY KEY (workspace_id, record, key, version))""",
+    """CREATE TABLE IF NOT EXISTS pet_record_request (
+        workspace_id TEXT NOT NULL, request_id TEXT NOT NULL, input_digest TEXT NOT NULL,
+        result TEXT NOT NULL, PRIMARY KEY (workspace_id, request_id))""",
+    """CREATE TABLE IF NOT EXISTS pet_record_export (
+        workspace_id TEXT NOT NULL, path TEXT NOT NULL, record TEXT NOT NULL, key TEXT NOT NULL,
+        confirmed_version INTEGER, confirmed_sha256 TEXT, target_version INTEGER, target_sha256 TEXT,
+        PRIMARY KEY (workspace_id, path))""",
+    """CREATE TABLE IF NOT EXISTS pet_record_migration (
+        workspace_id TEXT PRIMARY KEY NOT NULL, phase TEXT NOT NULL, manifest TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS pet_record_notice (
+        workspace_id TEXT NOT NULL, event_id TEXT NOT NULL, notice TEXT NOT NULL,
+        acknowledged INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (workspace_id, event_id))""",
+    """CREATE TABLE IF NOT EXISTS pet_record_draft (
+        workspace_id TEXT NOT NULL, event_id TEXT NOT NULL, path TEXT NOT NULL,
+        content BLOB NOT NULL, PRIMARY KEY (workspace_id, event_id))""",
+)
+WITHDRAWAL_TABLE = """CREATE TABLE IF NOT EXISTS pet_withdrawal_op (
+    op_id TEXT PRIMARY KEY NOT NULL, scope_json TEXT NOT NULL, memory_id TEXT NOT NULL,
+    expected_version INTEGER NOT NULL, result_json TEXT NOT NULL)"""
+RECORD_METADATA = "record, key, version, sha256, nonempty, request_id, source, written_at"
+MIGRATION_PHASES = ("copied", "imported", "exported", "switched")
+
+
+def record_path(record: str, key: str) -> str:
+    if record == "self" and key == "self":
+        return "self.md"
+    if record in ("diary", "self-snapshot") and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", key):
+        date.fromisoformat(key)
+        return f"{'diary' if record == 'diary' else 'self.history'}/{key}.md"
+    raise ValueError("invalid companion record key")
+
+
+def record_bytes(encoded: str) -> bytes:
+    if len(encoded) > 4 * ((RECORD_LIMIT + 2) // 3):
+        raise ValueError("record exceeds 2 MiB")
+    try:
+        content = base64.b64decode(encoded, validate=True)
+    except binascii.Error as exc:
+        raise ValueError("invalid record bytes") from exc
+    if len(content) > RECORD_LIMIT:
+        raise ValueError("record exceeds 2 MiB")
+    return content
+
+
+def record_text(content: bytes) -> tuple[str | None, str | None]:
+    try:
+        return content.decode("utf-8-sig"), None
+    except UnicodeDecodeError:
+        return None, "这一份不是有效的文字，只能按原样导出。"
+
+
+def record_wire(row, *, full=False) -> dict | None:
+    if row is None:
+        return None
+    entry = dict(row)
+    entry["nonempty"] = bool(entry["nonempty"])
+    if full:
+        content = entry.pop("content")
+        text, error = record_text(content)
+        entry.update(bytes=base64.b64encode(content).decode("ascii"), text=text, size=len(content))
+        if error:
+            entry["text_error"] = error
+    return entry
 
 
 def quote_reference(source_id: str) -> str:
@@ -55,6 +135,11 @@ class MemoryPort:
         self.scope = dict(companionId=companion_id, scopeId=scope_id, workspaceId=workspace_id)
         self.derivations = DerivationStore(service.db)
         grant_workspace_read(service.db, workspace_id)
+        self.record_workspace = workspace_id
+        with service.db.transaction() as conn:
+            for ddl in RECORD_TABLES:
+                conn.execute(ddl)
+            conn.execute(WITHDRAWAL_TABLE)
         # Reuse the provider's existing transactional write-guard seam for both
         # immediate and background consolidation. No second processor/queue.
         service._pet_context_guard = self.context_write_guard
@@ -85,6 +170,180 @@ class MemoryPort:
             except ConflictError:
                 # Rejected/withdrawn source stays withheld, not reconstructed.
                 continue
+
+    def record_write(self, scope: dict, *, record: str, key: str, bytes: str, request_id: str,
+                     source: str, expected_version: str | None = None,
+                     open_days: list[str] = (), missing_days: list[str] = ()) -> dict:
+        self.authorize(scope)
+        path = record_path(record, key)
+        if source not in RECORD_SOURCES or not isinstance(request_id, str) or not request_id:
+            raise ValueError("invalid record request")
+        if expected_version is not None and (not isinstance(expected_version, str) or len(expected_version) > 256):
+            raise ValueError("invalid record version")
+        content = record_bytes(bytes)
+        sha256 = hashlib.sha256(content).hexdigest()
+        payload = [record, key, sha256, source, expected_version, sorted(set(open_days)), sorted(set(missing_days))]
+        digest = hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).hexdigest()
+        identity = (self.record_workspace, record, key)
+        request = (self.record_workspace, request_id)
+        with self.service.db.transaction() as conn:
+            previous = conn.execute("SELECT input_digest, result FROM pet_record_request WHERE workspace_id=? AND request_id=?", request).fetchone()
+            if previous:
+                if previous["input_digest"] != digest:
+                    raise ConflictError("record replay payload changed")
+                result = json.loads(previous["result"])
+            else:
+                current = conn.execute("SELECT version FROM pet_record WHERE workspace_id=? AND record=? AND key=?", identity).fetchone()
+                version = current["version"] if current else 0
+                status = self.record_write_status(record, key, source, version, expected_version, open_days, missing_days)
+                if status == "existing" and record == "self-snapshot" and source == "reupgrade":
+                    migration = conn.execute("SELECT phase FROM pet_record_migration WHERE workspace_id=?",
+                                             (self.record_workspace,)).fetchone()
+                    # The files remain authoritative until the initial migration has exported them.
+                    if migration and migration["phase"] == "imported":
+                        status = "written" if expected_version == str(version) else "stale"
+                if status == "written":
+                    version += 1
+                    text, _ = record_text(content)
+                    now = (self.clock() if self.clock else datetime.now(timezone.utc)).isoformat()
+                    values = (*identity, version, content, sha256, bool(text and text.strip()), request_id, source, now)
+                    conn.execute("INSERT INTO pet_record_version VALUES (?,?,?,?,?,?,?,?,?,?)", values)
+                    conn.execute("""INSERT INTO pet_record VALUES (?,?,?,?,?,?,?,?,?,?)
+                        ON CONFLICT(workspace_id,record,key) DO UPDATE SET version=excluded.version,
+                        content=excluded.content,sha256=excluded.sha256,nonempty=excluded.nonempty,
+                        request_id=excluded.request_id,source=excluded.source,written_at=excluded.written_at""", values)
+                    conn.execute("""INSERT INTO pet_record_export VALUES (?,?,?,?,NULL,NULL,?,?)
+                        ON CONFLICT(workspace_id,path) DO UPDATE SET target_version=excluded.target_version,
+                        target_sha256=excluded.target_sha256""", (self.record_workspace, path, record, key, version, sha256))
+                result = {"status": status, "version": str(version)}
+                conn.execute("INSERT INTO pet_record_request VALUES (?,?,?,?)", (*request, digest, json.dumps(result)))
+            # Immutable versions also preserve the exact response to a replayed conflict.
+            row = conn.execute("SELECT * FROM pet_record_version WHERE workspace_id=? AND record=? AND key=? AND version=?",
+                               (*identity, result["version"])).fetchone()
+            entry = record_wire(row, full=True)
+            if entry:
+                del entry["workspace_id"]
+            return {**result, "entry": entry}
+
+    @staticmethod
+    def record_write_status(record, key, source, version, expected, open_days, missing_days):
+        if record == "self-snapshot":
+            return "existing" if version else "written"
+        if record == "diary":
+            if source not in ("migrated", "reupgrade") and key not in open_days:
+                return "written" if key in missing_days and version == 0 else "closed"
+            if expected is None and version:
+                return "expected-version"
+        return "written" if str(version) == ("0" if record == "diary" and expected is None else expected) else "stale"
+
+    def record_read(self, scope: dict, *, record: str, key: str, version: int | None = None) -> dict | None:
+        self.authorize(scope)
+        record_path(record, key)
+        args = (self.record_workspace, record, key)
+        with self.service.db.exclusive() as conn:
+            if version is None:
+                row = conn.execute(f"SELECT {RECORD_METADATA}, content FROM pet_record WHERE workspace_id=? AND record=? AND key=?", args).fetchone()
+            else:
+                row = conn.execute(f"SELECT {RECORD_METADATA}, content FROM pet_record_version WHERE workspace_id=? AND record=? AND key=? AND version=?",
+                                   (*args, version)).fetchone()
+        return record_wire(row, full=True)
+
+    def record_list(self, scope: dict) -> dict:
+        self.authorize(scope)
+        with self.service.db.exclusive() as conn:
+            rows = conn.execute(f"SELECT {RECORD_METADATA}, length(content) AS size FROM pet_record WHERE workspace_id=? ORDER BY record,key",
+                                (self.record_workspace,)).fetchall()
+            exports = conn.execute("""SELECT path,record,key,confirmed_version,confirmed_sha256,target_version,target_sha256
+                FROM pet_record_export WHERE workspace_id=? ORDER BY path""", (self.record_workspace,)).fetchall()
+        return {"records": [record_wire(row) for row in rows], "exports": [dict(row) for row in exports]}
+
+    def record_versions(self, scope: dict, *, record: str, key: str) -> list[dict]:
+        self.authorize(scope)
+        record_path(record, key)
+        with self.service.db.exclusive() as conn:
+            rows = conn.execute(f"""SELECT {RECORD_METADATA}, length(content) AS size FROM pet_record_version
+                WHERE workspace_id=? AND record=? AND key=? ORDER BY version DESC""", (self.record_workspace, record, key)).fetchall()
+        return [record_wire(row) for row in rows]
+
+    def record_export_begin(self, scope: dict, *, record: str, key: str, version: int, sha256: str) -> bool:
+        self.authorize(scope)
+        path = record_path(record, key)
+        with self.service.db.transaction() as conn:
+            current = conn.execute("SELECT version,sha256 FROM pet_record WHERE workspace_id=? AND record=? AND key=?",
+                                   (self.record_workspace, record, key)).fetchone()
+            if not current or (current["version"], current["sha256"]) != (version, sha256):
+                return False
+            conn.execute("""INSERT INTO pet_record_export VALUES (?,?,?,?,NULL,NULL,?,?)
+                ON CONFLICT(workspace_id,path) DO UPDATE SET target_version=excluded.target_version,
+                target_sha256=excluded.target_sha256""", (self.record_workspace, path, record, key, version, sha256))
+            return True
+
+    def record_export_confirm(self, scope: dict, *, record: str, key: str, version: int, sha256: str) -> None:
+        self.authorize(scope)
+        path = record_path(record, key)
+        with self.service.db.transaction() as conn:
+            published = conn.execute("SELECT sha256 FROM pet_record_version WHERE workspace_id=? AND record=? AND key=? AND version=?",
+                                     (self.record_workspace, record, key, version)).fetchone()
+            if not published or published["sha256"] != sha256:
+                raise ConflictError("invalid record export confirmation")
+            conn.execute("""UPDATE pet_record_export SET confirmed_version=?,confirmed_sha256=?
+                WHERE workspace_id=? AND path=? AND (confirmed_version IS NULL OR confirmed_version<=?)""",
+                         (version, sha256, self.record_workspace, path, version))
+            conn.execute("""UPDATE pet_record_export SET target_version=NULL,target_sha256=NULL
+                WHERE workspace_id=? AND path=? AND target_version=?""", (self.record_workspace, path, version))
+
+    def record_migration_read(self, scope: dict) -> dict | None:
+        self.authorize(scope)
+        with self.service.db.exclusive() as conn:
+            row = conn.execute("SELECT phase,manifest FROM pet_record_migration WHERE workspace_id=?", (self.record_workspace,)).fetchone()
+        return {"phase": row["phase"], "manifest": json.loads(row["manifest"])} if row else None
+
+    def record_migration_put(self, scope: dict, *, previous: str | None, phase: str, manifest: dict) -> None:
+        self.authorize(scope)
+        if phase not in MIGRATION_PHASES or previous not in (phase, (None, *MIGRATION_PHASES)[MIGRATION_PHASES.index(phase)]):
+            raise ValueError("invalid record migration phase")
+        body = json.dumps(manifest, ensure_ascii=False)
+        with self.service.db.transaction() as conn:
+            row = conn.execute("SELECT phase,manifest FROM pet_record_migration WHERE workspace_id=?", (self.record_workspace,)).fetchone()
+            if row and row["phase"] == phase and row["manifest"] == body:
+                return
+            if (row["phase"] if row else None) != previous:
+                raise ConflictError("record migration phase changed")
+            conn.execute("""INSERT INTO pet_record_migration VALUES (?,?,?) ON CONFLICT(workspace_id)
+                DO UPDATE SET phase=excluded.phase,manifest=excluded.manifest""", (self.record_workspace, phase, body))
+
+    def record_notice_put(self, scope: dict, *, event_id: str, notice: dict) -> None:
+        self.authorize(scope)
+        with self.service.db.transaction() as conn:
+            conn.execute("INSERT OR IGNORE INTO pet_record_notice (workspace_id,event_id,notice) VALUES (?,?,?)",
+                         (self.record_workspace, event_id, json.dumps(notice, ensure_ascii=False)))
+
+    def record_notice_list(self, scope: dict) -> list[dict]:
+        self.authorize(scope)
+        with self.service.db.exclusive() as conn:
+            rows = conn.execute("SELECT event_id,notice FROM pet_record_notice WHERE workspace_id=? AND acknowledged=0 ORDER BY event_id",
+                                (self.record_workspace,)).fetchall()
+        return [{"event_id": row["event_id"], "notice": json.loads(row["notice"])} for row in rows]
+
+    def record_notice_ack(self, scope: dict, *, events: list[str]) -> None:
+        self.authorize(scope)
+        with self.service.db.transaction() as conn:
+            conn.executemany("UPDATE pet_record_notice SET acknowledged=1 WHERE workspace_id=? AND event_id=?",
+                             ((self.record_workspace, event) for event in events))
+
+    def record_notice_take(self, scope: dict) -> list[dict]:
+        self.authorize(scope)
+        with self.service.db.transaction():
+            notices = self.record_notice_list(scope)
+            self.record_notice_ack(scope, events=[notice["event_id"] for notice in notices])
+        return notices
+
+    def record_draft_put(self, scope: dict, *, event_id: str, record: str, key: str, bytes: str) -> None:
+        self.authorize(scope)
+        path = record_path(record, key)
+        content = record_bytes(bytes)
+        with self.service.db.transaction() as conn:
+            conn.execute("INSERT OR IGNORE INTO pet_record_draft VALUES (?,?,?,?)", (self.record_workspace, event_id, path, content))
 
     def context_write_guard(self, body) -> None:
         meta = body.metadata
@@ -781,6 +1040,170 @@ class MemoryPort:
                     (json.dumps(metadata), source["id"]))
                 self.derivations.mark_stale_for_source(dep["id"], new_revision=f"corrected:{sources[0]['id']}")
             return updated
+
+    @staticmethod
+    def withdrawal_keys(memory: dict) -> set[tuple[str, str]]:
+        meta = memory["metadata"]
+        source_ids = memory.get("source_ids", [])
+        root = meta.get("source_ref", {}).get("root_source_id") or next(iter(source_ids), f"mem:{memory['id']}")
+        keys = {(root, content_hash_of(memory.get("content", ""))), (root, "")}
+        keys.update((source_id, "") for source_id in source_ids)
+        keys.update((dep["id"], "") for dep in meta.get("pet_sources", []) + meta.get("pet_previous_sources", []))
+        return keys
+
+    def withdrawal_scope(self, memory: dict) -> dict:
+        memory_ids, observations, keys = set(), set(), set()
+        while memory:
+            memory_id = memory["id"]
+            if memory_id in memory_ids:
+                raise ConflictError("Withdrawal predecessor cycle")
+            meta = memory["metadata"]
+            if meta.get("pet_scope") != self.scope:
+                raise PermissionError("foreign withdrawal predecessor")
+            memory_ids.add(memory_id)
+            observations.update(memory.get("source_ids", []))
+            keys.update(self.withdrawal_keys(memory))
+            for dep in meta.get("pet_sources", []) + meta.get("pet_previous_sources", []):
+                source = self.source(dep["id"])
+                if source and source["metadata"].get("pet_scope") == self.scope:
+                    observations.add(source["id"])
+            predecessor = meta.get("pet_supersedes")
+            if not predecessor:
+                break
+            try:
+                memory = self.service.get_memory(predecessor)
+            except NotFoundError:
+                memory_ids.add(predecessor)
+                break
+        return {"ids": sorted(memory_ids | observations),
+                "tombstones": [{"root": root, "hash": digest} for root, digest in sorted(keys)]}
+
+    @staticmethod
+    def withdrawal_op_row(conn, op_id: str):
+        return conn.execute("SELECT * FROM pet_withdrawal_op WHERE op_id=?", (op_id,)).fetchone()
+
+    @staticmethod
+    def rejected_withdrawal(reason: str) -> dict:
+        return {"state": "rejected", "reason": reason}
+
+    @staticmethod
+    def withdrawal_result(result: dict, authorized: dict) -> dict:
+        return {"state": "completed" if result["withdrawal_state"] == "settled" else "accepted",
+                "withdrawalId": result["withdrawal_id"], "scope": authorized}
+
+    def withdraw_op(self, scope: dict, *, op_id: str, memory_id: str, expected_version: int) -> dict:
+        self.authorize(scope)
+        if not all(isinstance(value, str) and 0 < len(value) <= 256 for value in (op_id, memory_id)) or \
+                type(expected_version) is not int or not 0 < expected_version <= 2**53 - 1:
+            raise ValueError("invalid withdrawal request")
+        with self.service.db.transaction() as conn:
+            row = self.withdrawal_op_row(conn, op_id)
+            if row:
+                if json.loads(row["scope_json"]) != scope or row["memory_id"] != memory_id:
+                    return self.rejected_withdrawal("out_of_scope")
+                if row["expected_version"] != expected_version:
+                    return self.rejected_withdrawal("version_conflict")
+                return self.withdraw_op_status(scope, op_id=op_id)
+            try:
+                memory = self.service.get_memory(memory_id)
+            except NotFoundError:
+                result = self.rejected_withdrawal("target_missing")
+            else:
+                metadata = memory.get("metadata", {})
+                if metadata.get("pet_scope") != scope:
+                    result = self.rejected_withdrawal("out_of_scope")
+                elif expected_version != metadata.get("pet_version", memory["version"]):
+                    result = self.rejected_withdrawal("version_conflict")
+                else:
+                    try:
+                        authorized = self.withdrawal_scope(memory)
+                    except PermissionError:
+                        result = self.rejected_withdrawal("out_of_scope")
+                    else:
+                        result = self.withdrawal_result(self.service.forget_memory(memory_id), authorized)
+            conn.execute("INSERT INTO pet_withdrawal_op VALUES (?,?,?,?,?)",
+                         (op_id, json.dumps(scope), memory_id, expected_version, json.dumps(result)))
+            return result
+
+    def withdraw_op_status(self, scope: dict, *, op_id: str) -> dict:
+        self.authorize(scope)
+        with self.service.db.transaction() as conn:
+            row = self.withdrawal_op_row(conn, op_id)
+            if not row:
+                return {"found": False}
+            if json.loads(row["scope_json"]) != scope:
+                return self.rejected_withdrawal("out_of_scope")
+            result = json.loads(row["result_json"])
+            if result["state"] == "accepted":
+                result = self.withdrawal_result(self.service.forget_memory(row["memory_id"]), result["scope"])
+                conn.execute("UPDATE pet_withdrawal_op SET result_json=? WHERE op_id=?", (json.dumps(result), op_id))
+            return result
+
+    def replay_withdrawal(self, scope: dict, *, op_id: str, memory_id: str, expected_version: int,
+                          authorized: dict, original_bank: dict) -> dict:
+        self.authorize(scope)
+        if original_bank != scope or not isinstance(authorized, dict) or set(authorized) != {"ids", "tombstones"}:
+            raise PermissionError("withdrawal evidence is outside this Bank")
+        ids = authorized["ids"]
+        tombstones = authorized["tombstones"]
+        if not isinstance(ids, list) or not all(isinstance(item, str) and item for item in ids) or memory_id not in ids:
+            raise ValueError("invalid withdrawal evidence identities")
+        if not isinstance(tombstones, list) or not tombstones or any(
+            not isinstance(key, dict) or set(key) != {"root", "hash"} or
+            not isinstance(key["root"], str) or not key["root"] or
+            not isinstance(key["hash"], str) or (key["hash"] and not re.fullmatch(r"[0-9a-f]{64}", key["hash"]))
+            for key in tombstones
+        ):
+            raise ValueError("invalid withdrawal evidence tombstones")
+        keys = {(key["root"], key["hash"]) for key in tombstones}
+        roots = {root for root, _ in keys}
+        with self.service.db.transaction() as conn:
+            proof = self.withdrawal_op_row(conn, op_id)
+            if proof:
+                receipt = json.loads(proof["result_json"])
+                if (json.loads(proof["scope_json"]) != scope or proof["memory_id"] != memory_id or
+                    proof["expected_version"] != expected_version or receipt.get("scope") != authorized or
+                    receipt["state"] not in ("accepted", "completed")):
+                    raise PermissionError("withdrawal evidence does not match Bank receipt")
+            found = False
+            changed = False
+            banks = {key: {"personal"} for key in keys}
+            for ident in ids:
+                try:
+                    memory = self.service.get_memory(ident)
+                except NotFoundError:
+                    observation = conn.execute("SELECT metadata_json FROM observations WHERE id=?", (ident,)).fetchone()
+                    if observation and json.loads(observation["metadata_json"]).get("pet_scope") == scope:
+                        found = True
+                    continue
+                if memory.get("metadata", {}).get("pet_scope") != scope:
+                    raise PermissionError("foreign memory in withdrawal evidence")
+                found = True
+                actual = self.withdrawal_keys(memory)
+                for key in actual & keys:
+                    if key[1]:
+                        banks[key].add(memory.get("bank_id") or "personal")
+                previous = self.service._idempotent_get(conn, f"withdraw:{ident}:0", "withdrawal")
+                if memory["status"] != "invalidated" or not previous or previous.get("state") != "settled":
+                    if any(key not in keys and (key[0], "") not in keys for key in actual):
+                        raise ConflictError("restored memory has evidence outside the authorized withdrawal")
+                    if self.service.forget_memory(ident)["withdrawal_state"] != "settled":
+                        raise ConflictError("withdrawal cascade or tombstones remain incomplete")
+                    changed = True
+            for root in roots:
+                source = self.source(root)
+                if source and source["metadata"].get("pet_scope") == scope:
+                    found = True
+            for (root, digest), partitions in banks.items():
+                for bank_id in partitions:
+                    if not conn.execute("""SELECT 1 FROM source_revision_tombstones
+                        WHERE bank_id=? AND root_source_id=? AND content_hash=?""", (bank_id, root, digest)).fetchone():
+                        self.derivations.record_tombstone(root_source_id=root, content_hash=digest,
+                            bank_id=bank_id, reason="authorized_forget", actor="forget_memory")
+                        changed = True
+            # The presence of all exact tombstones makes repeated startup on the
+            # same restored Bank a no-op, including targets created after its backup.
+            return {"replayed": changed and found and not proof, "missing": changed and not found}
 
     def withdraw(self, scope: dict, *, memory_id: str, expected_version: int) -> dict:
         self.authorize(scope)

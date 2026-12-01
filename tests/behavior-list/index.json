@@ -7,6 +7,423 @@
   },
   "entries": [
     {
+      "id": "TS-1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-1 文件模式留下的原始字节在配置 Bank 后只迁移一次",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-2",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-2 迁移提交后遗失回执，冷启动从清单续做且不重复建版",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-3",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-3 热装载写文件并提示重启，下一次冷启动才迁移",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-4",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-4 提交早于导出，重启核对旧散列并补导出当前版",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-5",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-5 rename 后确认前退出时只补账本",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-6",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-6 版本 2 和 3 并发提交时导出只向前",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-7",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-7 Console 与自述工具同时改同一版本，恢复上一版保留原字节",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-8",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-8 记忆库起不来时文件仍可读，Life 就绪且记录拒写",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "TS-9",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-9 记录索引就绪之前，显式开启 Life 不会启动 home 投递",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "TS-10",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-10 A→B→A 后旧写入的迟到回执不刷新当前记录与回顾",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "TS-11",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-11 有 Bank 且 Memory 关闭时各主人入口读同一自述并共用导出守卫",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "TS-12",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-12 非普通文件与替换父目录不参加导出核对",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-13",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-13 第二版发布后尚未确认且第三版已入库，重启只补导出",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-14",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-14 文件缺失且从未确认时首次导出",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-15",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-15 旧版删除文件，重导出并且提示只结清一次",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-16",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-16 确认版本被旧版改动时按字节导入一次",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-17",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-17 旧版改动与新版未导出版本冲突时保存草稿",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-18",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-18 旧版新增记录与同日快照只导入一次",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-19",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-19 同日快照被旧版覆盖时保留首份，覆盖稿留档",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-20",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-20 记录有版本而缺账本时重建账本，字节不倒退",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-21",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-21 账本孤行只报异常，保留原文件",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-22",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-22 日记、自述和快照不进入召回、翻看与撤回候选",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "TS-23",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/review-driver.test.mjs",
+      "name": "TS-23 回顾入库后缺导出和工具回执，重启只补导出并结清原消息",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "TS-24",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-24 初始化补回缺失的自述后，从记录库恢复原字节",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-25",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-25 迁移从 copied 或 imported 续做时导入新版文件字节",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-26",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-26 保存设置后同一绑定仍就绪并保留日记请求号",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-27",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/review-driver.test.mjs",
+      "name": "TS-27 回顾提交后丢失 Bank 回执，在原消息内核对并结清",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-28",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-28 磁盘字节属于历史版本时只重新导出当前版",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-29",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-29 新工具发布自述前保留直接改动的字节并提示一次",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-30",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-30 换包核对区分文件模式、迁移中、已经切换及状态未知",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-31",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-31 准备换包等已接单导出完成并对账，新写入等待核对结束",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-32",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/room-cross-surface.test.mjs",
+      "name": "TS-32 Console 准备换包显示五种定稿结果与重试入口",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-33",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/setup-config.test.mjs",
+      "name": "TS-33 setup 对实际离开的 Bank 逐项处置，读到尚未合并的 WAL",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-34",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/setup-config.test.mjs",
+      "name": "TS-34 setup 核对旧绑定、被覆盖的恢复来源和最终指定的搬迁来源",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-35",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/setup-config.test.mjs",
+      "name": "TS-35 setup 换包前重读正式文件并阻止待导出的后续变化",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-36",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch-withdrawal.test.mjs",
+      "name": "TS-36 撤回工具保留完成、接受和拒绝凭据，查询失败仍保留意图",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-37",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch-withdrawal.test.mjs",
+      "name": "TS-37 恢复前身链和空散列墓碑，缺失条目和未确认意图各提示一次",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-38",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch-withdrawal.test.mjs",
+      "name": "TS-38 补做失败关闭所有资格入口，日记和普通聊天仍可用",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-39",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch-withdrawal.test.mjs",
+      "name": "TS-39 撤回意图转为未确认后另一条补做失败，下次成功启动仍提示一次",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
       "id": "C6-1",
       "categories": [],
       "level": "L1",
@@ -84,6 +501,15 @@
       "level": "L2",
       "file": "tests/behavior-list/records-move.test.mjs",
       "name": "Console 搜索同时找到当面原话和日记并返回命中处摘录",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "REC-1-BANK",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/records-move.test.mjs",
+      "name": "Console 保存自述后重启逐字读回并拒绝旧版本保存（有记忆库）",
       "l1Stage": "阶段 3",
       "families": []
     },

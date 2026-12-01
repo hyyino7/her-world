@@ -78,6 +78,7 @@ export async function apply(ctx, config) {
                 return { ...status, state: 'disabled', reason: 'Memory is off for the next turn in every conversation; retained Bank and native logs remain' };
             };
         return async () => {
+            host.records.seal();
             try {
                 await stopBatch();
                 await stopAdapter();

@@ -1,12 +1,10 @@
 import { createRequire } from 'node:module';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { companionPresets } from '../../core/companion-presets.js';
-import { closedDiaryRefusal } from '../../world/reflection.js';
 import { formatLocalTime } from '#dsh-world/timeContext';
 import { homeSpend } from '../../core/usage/totals.js';
 import { fail, object, requiredText } from '../../core/tables/console.js';
 import { reviewDiaryStatus } from './review-completion.js';
-import { reviewSnapshot } from './review-snapshot.js';
 import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -75,18 +73,6 @@ export class CompanionLife {
                 return;
             return this.runtime;
         };
-        ctx.effect(() => ctx.tools.guard(({ name, arguments: args, agent }) => {
-            if ((name !== 'write' && name !== 'edit') || !alarmHost(agent) || !this.binding)
-                return;
-            const bound = this.binding, state = bound.home.readRaw();
-            const today = formatLocalTime(new Date(), this.timeZone).slice(0, 10);
-            const open = new Set([today]);
-            if (state.review && state.review.day < today)
-                open.add(state.review.day);
-            if (state.reviewWake)
-                open.add(state.reviewWake.day);
-            return closedDiaryRefusal(name, args, bound.library.paths.diaryDir, agent?.session.header.cwd ?? bound.path, open, today, new Set(state.pendingReviews?.map(item => item.day)));
-        }));
         ctx.effect(() => ctx.tools.guard(({ name, agent }) => {
             if ((name !== 'plan_next' && name !== 'cancel_alarm') || !agent
                 || host.workspace.currentPreset(agent.session) !== companionPresets.life.id)
@@ -311,11 +297,33 @@ export class CompanionLife {
     notifyWorld(bound) {
         this.living.changed(bound.scope);
     }
+    diaryWindow(scope, today) {
+        const bound = this.binding;
+        if (!bound || !this.isCurrentBinding(bound) || !sameHomeBinding(bound.scope, scope))
+            return;
+        if (this.runtime)
+            return this.runtime.diaryWindow(today);
+        const state = bound.home.readRaw();
+        const open = new Set([today]);
+        if (state.review && state.review.day < today)
+            open.add(state.review.day);
+        if (state.reviewWake)
+            open.add(state.reviewWake.day);
+        return { open, backfill: new Set(state.pendingReviews?.map(item => item.day)) };
+    }
     async startRuntime(resumed = false) {
         if (this.runtime || !this.binding || !this.enabled || !this.isOpen())
             return;
         const bound = this.binding, native = this.native(), host = this.host;
         const canStart = () => this.isOpen() && this.enabled && this.isCurrentBinding(bound);
+        const recordsReady = host.native.companionPorts.get('recordsReady');
+        if (recordsReady?.(bound.scope) === false) {
+            // An explicit enable returns after its home has started when records
+            // become ready. Background ticks are woken by records.ready instead.
+            if (!resumed || !await host.records.forWorkspace(bound.id).awaitWriteReady() ||
+                !canStart() || !recordsReady(bound.scope))
+                return;
+        }
         lookupLifeOutlet(this.ctx, host, 'desktop')?.pause();
         await this.ctx.get('petTranscripts')?.restore();
         if (!canStart())
@@ -377,17 +385,14 @@ export class CompanionLife {
             },
             // The upstream runtime only forwards this store to photoTools.
             photos: () => bound.library.photoTools,
-            selfSnapshot: day => {
+            selfSnapshot: day => host.records.forWorkspace(bound.id).snapshot(day, () => {
                 if (!active())
                     throw Error('Review workspace changed');
-                return reviewSnapshot(host, { id: bound.id, directory: bound.library.paths.directory,
-                    timeZone: this.timeZone, sessionIds: this.current().sessionIds, isHome: id => this.isHome(id) }, day);
-            },
+            }),
             reviewDiaryStatus: (day, session, messageId) => {
                 if (!active() || !member(session.id))
                     throw Error('Review workspace or home changed');
-                return reviewDiaryStatus(host, { id: bound.id, directory: bound.library.paths.directory, timeZone: this.timeZone,
-                    sessionIds: this.current().sessionIds, isHome: id => this.isHome(id) }, day, session, messageId);
+                return reviewDiaryStatus(host.records.forWorkspace(bound.id), bound.scope.storageId, day, session, messageId);
             },
             afterReview: () => {
                 if (!active() || !this.preferences.compactAfterReview || !this.running())
@@ -1038,7 +1043,8 @@ export function apply(ctx, config = {}) {
         const album = ports.register('lifeOwnsAlbum', isHome);
         const review = ports.register('isRunningLifeHome', isHome);
         const arrival = ports.register('applyHomeArrival', (scope, sessionId) => view.lookup('plan')?.value === life && life.applyHomeArrival(scope, sessionId));
-        return () => settleCleanup(transactions.revoke, album.revoke, review.revoke, arrival.revoke);
+        const diary = ports.register('diaryWindow', (scope, today) => view.lookup('plan')?.value === life ? life.diaryWindow(scope, today) : undefined);
+        return () => settleCleanup(transactions.revoke, album.revoke, review.revoke, arrival.revoke, diary.revoke);
     });
 }
 //# sourceMappingURL=plugin.js.map

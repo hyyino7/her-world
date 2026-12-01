@@ -894,6 +894,7 @@ async function exerciseWithdrawalTiming({ctx,host,workspace,wire,open,send,fromP
 }
 
 async function rawWithdrawal(port, text) {
+  await until(() => port.eligibilityEpoch(), '撤回补做就绪后查询原话');
   const {records} = await port.call('recall',{query:text,limit:40,include_recent:true});
   const row = records.find(record => record.memory.metadata.pet_context &&
     record.conversation?.some(line => line.role==='user' && line.text.startsWith(text)));

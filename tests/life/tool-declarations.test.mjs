@@ -22,7 +22,7 @@ const ordinary = [
   'list_photos', 'pet_economy_state', 'pet_emotion_update', 'pet_memory_browse', 'pet_memory_people', 'pet_memory_read',
   'pet_memory_recall', 'pet_memory_remember', 'plan_next', 'reach_out', 'room_garden', 'room_state',
 ];
-const review = [...ordinary, 'read', 'write'].sort();
+const review = [...ordinary, 'read', 'pet_diary_write', 'pet_self_write'].sort();
 
 test('module registrations derive the ordinary Life and review allowlists', async t => {
   const {host} = await fixture(t, {policy:true, memory:true, room:true, emotion:true});
@@ -127,7 +127,8 @@ test('renaming a memory tool preserves schema and execution admission in Life an
       assert.ok(names.includes(renamed), branch);
       assert.ok(agent.ctx.tools.executable(renamed,agent,step), branch);
       assert.equal(names.includes('pet_memory_correct'),branch === 'owner',branch);
-      assert.equal(names.includes('write'),branch !== 'life',branch);
+      assert.equal(names.includes('write'),branch === 'owner',branch);
+      assert.equal(names.includes('pet_diary_write'),branch !== 'life',branch);
     } finally { step.dispose(); }
   }
 });

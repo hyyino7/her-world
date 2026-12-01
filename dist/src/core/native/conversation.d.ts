@@ -1,7 +1,7 @@
 import type { CoreRuntime } from '../runtime.js';
 import type { NativeRunResult } from './result.js';
 import type { UserMessage, SessionEvent } from '@deepseek-ai/dsh-session';
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
+import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools';
 import type { NativeMemory } from './memory.js';
 import { type CompanionFact } from '../../contracts/interaction.js';
 import { type CompanionToolDeclaration, type SourceAdmission } from '../../contracts/tables.js';
@@ -12,6 +12,7 @@ import { VoiceTable } from '../tables/voice.js';
 import { UsageEvidence } from '../usage/evidence.js';
 import { ConsoleTable } from '../tables/console.js';
 import { type Attention } from '../attention.js';
+import type { RecordKind } from '../../memory/records/store.js';
 export declare const OWNER_LIFE_TOOL_SOURCES: readonly ("life" | "owner" | "review")[];
 export interface NativeScope extends CompanionBinding {
     guest: boolean;
@@ -19,6 +20,7 @@ export interface NativeScope extends CompanionBinding {
 export declare function matchesNativeScope(current: NativeScope | undefined, expected: NativeScope): boolean;
 export interface NativeSourceContext {
     readonly policyKey: string;
+    readonly reviewDay?: string;
     readonly guardDuringTakeover?: boolean;
     fileAccessKey?(): string;
     continueAfterInterrupt?(scope: NativeScope): () => void;
@@ -26,6 +28,14 @@ export interface NativeSourceContext {
 export type NativeSourceSelection = Extract<SourceAdmission<NativeSourceContext>, {
     kind: 'accepted';
 }>;
+export declare const RECORD_OWNER = "owner";
+export declare const RECORD_REVIEW = "review";
+export type RecordToolSource = typeof RECORD_OWNER | typeof RECORD_REVIEW;
+export declare function companionRecordTools(write: (kind: Exclude<RecordKind, 'self-snapshot'>, args: {
+    day?: string;
+    text: string;
+    expected_version?: string;
+}, exec: ToolRunContext) => Promise<string>): (ToolDefinition & Pick<CompanionToolDeclaration, 'sources'>)[];
 type ResolvePlaybackEvidence = (sessionId: string, playbackId: string) => {
     text: string;
     occurredAt: number;

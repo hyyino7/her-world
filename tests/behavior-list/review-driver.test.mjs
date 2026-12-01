@@ -4,6 +4,7 @@ import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {companionRecordPaths} from '../../dist/src/core/record-paths.js';
 import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
+import {diaryRequestPrefix} from '../../dist/src/memory/records/store.js';
 import {formatLocalTime} from '#dsh-world/timeContext';
 import {fixture,ownerPlan,until,value} from './fixture.mjs';
 import {prepareMemory} from './policy-evidence.mjs';
@@ -18,14 +19,19 @@ const sent = f => f.sent.filter(row=>row.source?.purpose==='review');
 const diary = (f, day=date, root=f.repo) => join(companionRecordPaths(root).diaryDir,`${day}.md`);
 
 async function queuedReview(f) {
+  assert.ok(await f.host.records.forWorkspace('world').awaitWriteReady());
   const home = await f.home();
   await until(()=>reviews(home)[0],'回顾到达原生 home');
   return {home,message:reviews(home)[0]};
 }
 
 async function startReview(f,t,{time='23:00',compactAfterReview=false}={}) {
+  assert.ok(await f.host.records.forWorkspace('world').awaitWriteReady());
   await f.enable();
-  await ownerPlan(f,[],(await f.home()).id);
+  const home = await f.home();
+  const greeting = () => home.inbox.nextStep.find(message => message.source?.purpose === 'first');
+  await until(greeting, '新家的第一句话到达原生 home');
+  await ownerPlan(f,[],home.id,greeting());
   const {preferences} = await f.life.snapshot('world');
   await f.life.settings('world',preferences,{...preferences,review:time,compactAfterReview});
   t.mock.timers.tick(61_000);
@@ -37,7 +43,11 @@ async function startReview(f,t,{time='23:00',compactAfterReview=false}={}) {
 
 async function writeDiary(f, review, content) {
   const turn = await f.begin(review.home.id,review.message);
-  await f.tool(turn,'write',{file_path:diary(f),content});
+  const date = review.message.source.reviewDay;
+  const result = await f.tool(turn,'pet_diary_write',{day:date,text:content});
+  assert.match(result,/已保存/);
+  assert.equal((await f.host.records.forWorkspace('world').read({record:'diary',key:date})).text,content);
+  assert.equal(readFileSync(diary(f,date),'utf8'),content);
   return turn;
 }
 
@@ -53,6 +63,27 @@ test('回顾日记写好后轮次中断，重启只结清原日期',async t=>{
   assert.equal(readFileSync(diary(f),'utf8'),'Diary with a native write receipt.');
   assert.equal(raw(f).wakes().filter(row=>row.source==='review').length,1);
   assert.deepEqual(sent(f).map(row=>row.id),[review.message.id]);
+});
+
+test('TS-23 回顾入库后缺导出和工具回执，重启只补导出并结清原消息',async t=>{
+  const f=await setup(t,{memory:true}), review=await startReview(f,t), day=review.message.source.reviewDay;
+  const active=await f.begin(review.home.id,review.message);
+  const records=f.host.records.forWorkspace('world');
+  const key={record:'diary',key:day}, bytes=Buffer.from('入库之后没有接到回执。');
+  const requestId=diaryRequestPrefix(f.host.workspace.storageId(),review.home.id,active.turn)+'"lost-receipt"]';
+  const saved=await records.writeBank({...key,bytes,requestId,openDays:[day],source:'review'},false);
+  assert.equal(saved.status,'written');
+  assert.equal(existsSync(diary(f,day)),false);
+  assert.ok(await f.service('sessions').flush(review.home.session));
+  assert.equal(raw(f).read().reviewWake?.messageId,review.message.id);
+  records.reconcile=async()=>{};
+  await f.coldRestart();
+  await until(()=>raw(f).read().reviewWake===undefined,'记录索引就绪后结清原回顾',1200);
+  const reopened=f.host.records.forWorkspace('world');
+  assert.deepEqual(readFileSync(diary(f,day)),bytes);
+  assert.equal((await reopened.read(key)).version,'1');
+  assert.deepEqual(raw(f).read().pendingReviews,[]);
+  assert.deepEqual(sent(f).map(message=>message.id),[review.message.id]);
 });
 
 test('原生回顾输入未刷盘，重启保护已落盘日记且最多补投一次',async t=>{
@@ -76,7 +107,7 @@ test('原生回顾输入未刷盘，重启保护已落盘日记且最多补投�
   assert.equal(retry.message.source.reviewDay,date);
   assert.notEqual(retry.message.id,review.message.id);
   const turn=await f.begin(retry.home.id,retry.message);
-  await assert.rejects(f.tool(turn,'write',{file_path:diary(f),content:'Must never replace the first diary.'}));
+  assert.match(await f.tool(turn,'pet_diary_write',{day:date,text:'Must never replace the first diary.'}), /已经合上/);
   await f.end(turn);
   await f.restart();
   await f.life.control('world',true);
@@ -171,6 +202,7 @@ test('回顾后的整理请求重启只结清一次，并认可已完成的原�
     await f.life.control('world',true);
     const home=await f.home();
     assert.equal(home.id,id);
+    await until(()=>f.host.native.companionPorts.get('isRunningLifeHome')?.(id),'原 home 的生活线已启动');
     assert.deepEqual(request(),alreadyCommitted?undefined:original);
     const prepare = alreadyCommitted ? undefined : sub.mock.method(f.service('petMemory'),'prepare');
     sub.mock.timers.tick(1000);
@@ -239,4 +271,41 @@ test('回顾整理请求写入失败后仍结清日记并按时响铃',async t=>
   assert.ok(!f.sent.some(message=>message.content[0].text.includes('Existing plan')));
   t.mock.timers.tick(1);
   await until(()=>f.sent.some(message=>message.content[0].text.includes('Existing plan')),'整理请求失败后 Life 闹钟仍能触发');
+});
+
+test('TS-27 回顾提交后丢失 Bank 回执，在原消息内核对并结清', async t => {
+  for (const loseRead of [false,true]) await t.test(loseRead ? '首次重读也失败' : '重读成功', async t => {
+    const f = await setup(t,{memory:true}), review = await startReview(f,t);
+    const active = await f.begin(review.home.id,review.message), day = review.message.source.reviewDay;
+    const records = f.host.records.forWorkspace('world'), bank = records.bank;
+    const content = '合成日记已经入库。';
+    let committed = false;
+    records.bank = async (op,args,validate) => {
+      const result = await bank(op,args,validate);
+      if (op === 'record_write' && !committed) {
+        assert.equal(result.status,'written');
+        committed = true;
+        throw Error('synthetic lost write response');
+      }
+      if (committed && loseRead && op === 'record_read' && args.record === 'diary')
+        throw Error('synthetic lost read response');
+      return result;
+    };
+    try {
+      assert.equal(await f.tool(active,'pet_diary_write',{day,text:content}),
+        '这次写入结果未知，先读一下当前版本再决定。');
+      assert.ok(committed);
+      if (loseRead) {
+        assert.equal(records.diaryStatus(day),null);
+        assert.match(await f.tool(active,'pet_diary_write',{day,text:'不会覆盖已入库的内容'}),/已经有日记/);
+      }
+    } finally {
+      records.bank = bank;
+    }
+    await f.end(active);
+    assert.equal(raw(f).read().reviewWake,undefined);
+    assert.deepEqual(raw(f).read().pendingReviews,[]);
+    assert.deepEqual(sent(f).map(row => row.id),[review.message.id]);
+    assert.equal((await records.read({record:'diary',key:day})).text,content);
+  });
 });

@@ -97,11 +97,13 @@ test('native tools commit correction and a separate save in the same turn; later
   assert.equal(withdrawal.state,'pending');
   assert.equal(f.memory.context('later'),recalled,'A withdrawal leaves the already selected context intact');
   await f.restart();
-  recalled = await f.tool('during-withdrawal','recall',{query:'Hue'});
-  assert.ok(recalled.includes(separateFact) && !recalled.includes(correction) && !recalled.includes(oldFact));
+  await assert.rejects(f.tool('during-withdrawal','recall',{query:'Hue'}),/撤回补做尚未就绪/);
   rmSync(f.fault);
-  const settled = await f.port.call('recover',{});
-  assert.ok(settled.some(row => row.withdrawal_id === withdrawal.withdrawalId && row.withdrawal_state === 'settled'));
+  await f.restart();
+  await f.memory.prepare('after-recovery');
+  for (let retry=0; retry<100 && !f.port.eligibilityEpoch(f.host.workspace.storageId()); retry++)
+    await new Promise(resolve=>setTimeout(resolve,20));
+  assert.ok(f.port.eligibilityEpoch(f.host.workspace.storageId()));
   const afterRecovery = await f.tool('after-recovery','recall',{query:'Hue coffee'});
   assert.ok(afterRecovery.includes(separateFact) && !afterRecovery.includes(correction) && !afterRecovery.includes(oldFact));
   assert.equal(f.native.runtime.store.require('source',source).text,original);

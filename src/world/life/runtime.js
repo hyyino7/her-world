@@ -13,7 +13,6 @@ import { budgetText, cancelReply, greetingText, checkReply, earlyStopText, nextL
 import { summarizeSince } from "./activity.js";
 import { createAlarmTimer, realTimers } from "./alarmTimer.js";
 import { createEarlyStopWatch } from "./earlyStop.js";
-import { closedDiaryRefusal } from "./diary.js";
 import { createHome, markHomeArrival } from "./home.js";
 import { createJournal } from "./journal.js";
 import { stepCost } from "./pricing.js";
@@ -565,7 +564,9 @@ export function createLifeRuntime(deps) {
             agent = await home.open();
             if (stopped)
                 return;
-            take();
+            const prepared = take();
+            if (prepared) await prepared;
+            if (stopped) return;
             const now = clock();
             const message = createUserMessage({source:{kind:'dsh-world-life',purpose:source,
                 ...('review' in job ? {reviewDay:job.review.day} : {})},content:[{type:'text',text:text(now)}]});
@@ -724,12 +725,12 @@ export function createLifeRuntime(deps) {
             // A new daily opportunity also carries older unfinished dates.
             review = retry ? item : state.pendingReviews[0];
         }
-        const take = () => {
+        const take = async () => {
             // Startup recovery still needs retryAt while resolving the old home.
             if (deps.reviewDiaryStatus) delete review.retryAt;
             reviewing = review.day;
             try {
-                snapshot = deps.selfSnapshot?.(review.day);
+                snapshot = await deps.selfSnapshot?.(review.day);
                 faults.clear('snapshot');
             } catch (error) { faults.set('snapshot', `我是谁没能留底：${errorText(error)}`); ctx.logger.error(error); }
             advanceReviewSchedule();
@@ -1025,12 +1026,6 @@ export function createLifeRuntime(deps) {
         faults, logger: ctx.logger,
         inWorld: agent => !stopped && includes(agent.session),
         isHome: agent => agent.id === state.homeSessionId,
-        guard: ({ name, arguments: args, agent }) => {
-            refreshState();
-            const today = formatLocalTime(clock(), timeZone).slice(0, 10);
-            const backfill = new Set(deps.reviewDiaryStatus ? state.pendingReviews?.map(item => item.day) : []);
-            return closedDiaryRefusal(name, args, options.diaryDir, agent?.session.header.cwd ?? options.roomDir, openDiaryDays(today), today, backfill);
-        },
         tools: agent => [
             ...lifeTools({
                 planNext: (input, note, validate) => planNext(input, note, planChangeGuard(agent, validate)),
@@ -1213,6 +1208,10 @@ export function createLifeRuntime(deps) {
     }
     return {
         start, stop, planNext, checkAlarm, cancelAlarm, deliver, reschedule, reschedulePlan, notifyFacts, acceptsFactMessage,
+        diaryWindow: today => {
+            refreshState();
+            return {open:openDiaryDays(today), backfill:new Set(state.pendingReviews?.map(item => item.day))};
+        },
         snapshot: () => { refreshState(); planningFault(); return { homeSessionId: state.homeSessionId, alarm: state.alarm, review: state.review, pendingReviews: state.pendingReviews, spend: state.spend,
             currentPlan: state.currentPlan, planRevision: state.planRevision, planningRecovery: currentRecovery(), faults: faults.list() }; },
         /** Resolves once no alarm delivery is in flight (its durability flush can outlast the turn it starts). */
