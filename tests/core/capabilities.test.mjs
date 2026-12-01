@@ -269,25 +269,35 @@ function renderStatus(path, snapshot) {
 
 test('设置页缺席状态、哔哩哔哩和 Memory 使用各自的显示规则', async t => {
   const f = await pluginFixture(t);
+  const stopped = await f.snapshot();
   await f.bind();
-  const snapshot = await f.snapshot();
-  const capabilities = snapshot.capabilities.filter(({owner}) => !['emotion', 'desktop', 'life', 'voice'].includes(owner));
-  for (const path of ['../../src/console/client.js', '../../src/desktop/platform/client.js']) {
-    const {render, effects} = renderStatus(path, {...snapshot, capabilities});
-    const initial = render();
-    assert.ok(!initial.some(node => node?.props?.role === 'tab' && node.children[0] === '连接'));
-    assert.ok(!initial.some(node => node?.type === 'button' && node.children.includes('连接聊天渠道')));
-    // 通过实际的页面挂载、快照请求和工作区标签打开运行状态。
-    const cleanup = effects.map(effect => effect()).filter(Boolean);
-    t.after(() => cleanup.forEach(dispose => dispose()));
-    initial.find(node => node?.props?.role === 'tab' && node.children[0] === '工作区').props.onClick();
-    await new Promise(resolve => setImmediate(resolve));
-    const detail = render().find(node => node?.type === 'details' && node.children[0].children[0] === '运行状态');
-    const terms = descendants(detail).filter(node => ['dt', 'dd'].includes(node?.type)).map(node => node.children[0]);
-    assert.deepEqual(terms, [
-      '核心服务', '可用', '记忆', '未运行，按需启动', '情绪', '不可用', '桌宠', '不可用', '生活', '不可用',
-      '哔哩哔哩', '未报告', '语音', '不可用', 'World 基础组件', '已加载 ' + snapshot.worldModules.length + ' 项',
-    ], path);
+  await f.waitForBank();
+  const connected = await f.snapshot();
+  for (const [snapshot, coreLabel, providerLabel, statusLines] of [
+    [stopped, '不可用', '未运行，按需启动', []],
+    [connected, '可用', '已连接', ['记忆库进程就绪', '撤回补做就绪']],
+  ]) {
+    const capabilities = snapshot.capabilities.filter(({owner}) => !['emotion', 'desktop', 'life', 'voice'].includes(owner));
+    for (const path of ['../../src/console/client.js', '../../src/desktop/platform/client.js']) {
+      const {render, effects} = renderStatus(path, {...snapshot, capabilities});
+      const initial = render();
+      assert.ok(!initial.some(node => node?.props?.role === 'tab' && node.children[0] === '连接'));
+      assert.ok(!initial.some(node => node?.type === 'button' && node.children.includes('连接聊天渠道')));
+      // 通过实际的页面挂载、快照请求和工作区标签打开运行状态。
+      const cleanup = effects.map(effect => effect()).filter(Boolean);
+      t.after(() => cleanup.forEach(dispose => dispose()));
+      initial.find(node => node?.props?.role === 'tab' && node.children[0] === '工作区').props.onClick();
+      await new Promise(resolve => setImmediate(resolve));
+      const detail = render().find(node => node?.type === 'details' && node.children[0].children[0] === '运行状态');
+      assert.ok(detail, path);
+      const terms = descendants(detail).filter(node => ['dt', 'dd'].includes(node?.type));
+      const labels = terms.flatMap(node => descendants(node).filter(child => typeof child === 'string'));
+      assert.deepEqual(labels, [
+        '核心服务', coreLabel, '记忆', providerLabel, ...statusLines, '情绪', '不可用', '桌宠', '不可用', '生活', '不可用',
+        '哔哩哔哩', '未报告', '语音', '不可用', 'World 基础组件', '已加载 ' + snapshot.worldModules.length + ' 项',
+      ], path);
+      assert.deepEqual(descendants(terms[3]).filter(node => node?.props?.role === 'status').map(node => node.children[0]), statusLines, path);
+    }
   }
 });
 
