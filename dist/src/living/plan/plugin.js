@@ -394,12 +394,12 @@ export class CompanionLife {
                     throw Error('Review workspace or home changed');
                 return reviewDiaryStatus(host.records.forWorkspace(bound.id), bound.scope.storageId, day, session, messageId);
             },
-            afterReview: () => {
+            afterReview: day => {
                 if (!active() || !this.preferences.compactAfterReview || !this.running())
                     return;
                 const id = host.workspace.readCompanionHome(bound.scope)?.sessionId;
                 if (id)
-                    host.native.requestReviewCompaction(id);
+                    host.native.requestReviewCompaction(id, day);
             },
             inWorkspace: id => canWrite()
                 && eligible(id) && !host.native.isGuest(id),

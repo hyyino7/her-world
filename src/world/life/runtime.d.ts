@@ -25,7 +25,7 @@ export interface LifeDeps {
     /** Current home ledger total. Unavailable leaves today's spend and reminder untouched. */
     spentToday?: (homeSessionId: string, day: string) => {yuan: number} | {unavailable: true};
     /** Called after verified diary completion when reviewDiaryStatus is provided; legacy hosts receive it on review delivery. */
-    afterReview?: () => void;
+    afterReview?: (day?: string) => void;
     /** Opt-in native write receipt verification; existing old diaries are retained. */
     reviewDiaryStatus?: (day:string,session:Agent['session'],messageId:string) => 'written'|'existing'|'missing';
     selfSnapshot?: (day: string) => string | undefined | Promise<string | undefined>;

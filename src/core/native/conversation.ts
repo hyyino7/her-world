@@ -142,7 +142,7 @@ export class CoreNative {
   warnAttentionUnavailable = () => console.warn('Companion attention sequence unavailable');
   private readonly playbackProviders = new RegistrationTable<ResolvePlaybackEvidence>();
   private readonly reviewCompaction = new RegistrationTable<{
-    request(sessionId: string): void;
+    request(sessionId: string, day?: string): void;
   }>();
   resolveNativeScope?: (sessionId: string) => NativeScope | undefined;
   private readonly turns = new Map<string, NativeTurn>();
@@ -189,11 +189,11 @@ export class CoreNative {
     // The current component switch applies at the next turn, including retained chats.
     return this.memoryEnabled ? this.memory : undefined;
   }
-  registerReviewCompaction(request: (sessionId: string) => void) {
+  registerReviewCompaction(request: (sessionId: string, day?: string) => void) {
     return this.reviewCompaction.register('review', {request});
   }
-  requestReviewCompaction(sessionId: string): void {
-    this.reviewCompaction.get('review')?.value.request(sessionId);
+  requestReviewCompaction(sessionId: string, day?: string): void {
+    this.reviewCompaction.get('review')?.value.request(sessionId, day);
   }
   /** Native DSH owns the turn. Core retains only input references and selected policy metadata. */
   observeInputs(sessionId: string, turn: number, messages: readonly UserMessage[], scope = this.current(sessionId),

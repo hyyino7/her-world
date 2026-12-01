@@ -144,8 +144,8 @@ export class CoreNative {
     registerReviewCompaction(request) {
         return this.reviewCompaction.register('review', { request });
     }
-    requestReviewCompaction(sessionId) {
-        this.reviewCompaction.get('review')?.value.request(sessionId);
+    requestReviewCompaction(sessionId, day) {
+        this.reviewCompaction.get('review')?.value.request(sessionId, day);
     }
     /** Native DSH owns the turn. Core retains only input references and selected policy metadata. */
     observeInputs(sessionId, turn, messages, scope = this.current(sessionId), companionPreset = false, freshInbox = new Set()) {

@@ -120,9 +120,13 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
       }
     }
     const declarations=parse(readFileSync(new URL('../../cordis.patch.yml',import.meta.url),'utf8'))[0].insert;
-    const engines=new Map(Object.values(companionPresets).map(({id})=>[
-      id,Object.assign(Object.create(CompanionCompactionEngine.prototype),{compactNow}),
-    ]));
+    const engines=new Map(Object.values(companionPresets).map(({id})=>{
+      const replacement = new WeakMap();
+      return [id,Object.assign(Object.create(CompanionCompactionEngine.prototype),{
+        useReplacement(session,text){if(text===undefined)replacement.delete(session);else replacement.set(session,text);},
+        compactNow(agent,signal){return compactNow(agent,signal,replacement.get(agent.session));},
+      })];
+    }));
     services.set('agentPresets',{
       serviceFor(agent,name){
         return name==='compaction' ? engines.get(recordedPreset(agent.session.header,agent.session.snapshotEvents())) : undefined;

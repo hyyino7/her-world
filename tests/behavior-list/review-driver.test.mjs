@@ -195,6 +195,7 @@ test('回顾后的整理请求重启只结清一次，并认可已完成的原�
     const original=request();
     assert.equal(original?.afterSeq,review.home.session.seq-1);
     assert.equal(original?.sessionId,id);
+    assert.equal(original?.day,date);
     if (alreadyCommitted) await nativeCompaction(f,review.home,'before-restart');
     else assert.ok(await f.service('sessions').flush(review.home.session));
 

@@ -702,7 +702,7 @@ export function createLifeRuntime(deps) {
             if (state.pendingReviews[0]) state.pendingReviews[0].retryAt = new Date(clock().getTime()+60_000).toISOString();
             faults.clear('review');
             store.write(state);
-            deps.afterReview?.();
+            deps.afterReview?.(wake.day);
         } else {
             const why = wake.ownerInterrupted ? 'owner-interrupted' : reason ?? end?.data.reason.kind ?? 'interrupted';
             item.failure = `日记 ${item.day} 尚无成功写入回执（${why}）；保留补写任务`;
