@@ -373,7 +373,10 @@ async function seedReviewRequest(p, agent) {
   p.trace.reply = () => {
     if (!wrote && store.read().reviewWake?.day === day) {
       wrote = true;
-      return {id:'c4-review-compaction-write',name:'write',input:{file_path:file,content}};
+      const recordTool = typeof p.host.records.forWorkspace === 'function';
+      return recordTool
+        ? {id:'c4-review-compaction-write',name:'pet_diary_write',input:{day,text:content}}
+        : {id:'c4-review-compaction-write',name:'write',input:{file_path:file,content}};
     }
     return {text:'SYNTHETIC_C4_REVIEW_COMPLETE'};
   };
