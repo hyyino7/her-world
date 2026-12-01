@@ -126,6 +126,10 @@ async function importLegacy(records, key, path, bytes, expected) {
         throw Error(`${path} 的旧版内容无法导入。`);
     await exportRecord(records, key);
 }
+async function hasRecordVersion(records, { record, key }, hash) {
+    const versions = await records.call('record_versions', { record, key });
+    return versions.some(version => version.sha256 === hash);
+}
 export async function reconcileRecordExports(records) {
     const index = await records.bankIndex();
     const stored = new Map(index.records.map(row => [recordPath(row), row]));
@@ -160,27 +164,26 @@ export async function reconcileRecordExports(records) {
                 await importLegacy(records, key, path, bytes, 0);
             continue;
         }
-        const actual = bytes && sha256(bytes);
-        if (actual === current.sha256)
-            await confirmBytes(records, current, ledger);
-        else if (!bytes) {
+        if (!bytes) {
             if (ledger?.confirmed_version)
                 await records.call('record_notice_put', {
                     event_id: `deleted:${path}:${ledger.confirmed_version}:${current.version}`, notice: { kind: 'deleted', path },
                 });
             await exportRecord(records, key);
+            continue;
         }
-        else if (actual === ledger?.confirmed_sha256 || actual === ledger?.target_sha256) {
+        const actual = sha256(bytes);
+        if (actual === current.sha256)
+            await confirmBytes(records, current, ledger);
+        else if (actual === ledger?.confirmed_sha256 || actual === ledger?.target_sha256 ||
+            await hasRecordVersion(records, key, actual)) {
             await exportRecord(records, key);
         }
         else if (key.record !== 'self-snapshot' && current.version === ledger?.confirmed_version) {
             await importLegacy(records, key, path, bytes, current.version);
         }
         else {
-            const known = !ledger && (await records.call('record_versions', { record: key.record, key: key.key }))
-                .some(version => version.sha256 === actual);
-            if (!known)
-                await holdDraft(records, key, path, current, bytes);
+            await holdDraft(records, key, path, current, bytes);
             await exportRecord(records, key);
         }
     }

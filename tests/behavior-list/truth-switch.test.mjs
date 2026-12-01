@@ -35,6 +35,13 @@ function updateBank(f, sql, ...parameters) {
   try {return db.prepare(sql).run(...parameters);}
   finally {db.close();}
 }
+function drafts(f, key=self) {
+  const db = new DatabaseSync(join(f.config.memory.dataDir,'data/memory.db'),{readOnly:true});
+  try {
+    return db.prepare('SELECT content FROM pet_record_draft WHERE path=?').all(recordPath(key))
+      .map(row => Buffer.from(row.content));
+  } finally { db.close(); }
+}
 async function checkRecord(f, records, key, expected, raw) {
   const found=await records.read(key);
   assert.equal(found?.version,expected);
@@ -322,18 +329,30 @@ test('TS-12 非普通文件与替换父目录不参加导出核对', async t => 
   rmSync(historyDir,{recursive:true}); renameSync(moved,historyDir);
 });
 
-test('TS-13 账本 target 的旧散列只补导出当前版', async t => {
-  const f=await setup(t), records=await ready(f);
-  const prior=bytes('上一个 target');
+test('TS-13 第二版发布后尚未确认且第三版已入库，重启只补导出', async t => {
+  const f = await setup(t), records = await ready(f);
+  const second = bytes('已发布的第二版'), third = bytes('已入库的第三版');
   await write(records,self,contents,'0','target-one');
-  await write(records,self,prior,'1','target-two',false);
-  writeFileSync(file(f),prior);
-  await write(records,self,bytes('当前 target'),'2','target-three',false);
-  // Keep the previous target receipt to emulate an older publication on disk.
-  assert.equal(updateBank(f,'UPDATE pet_record_export SET target_version=2,target_sha256=? WHERE path=?',sha256(prior),'self.md').changes,1);
-  await records.reconcile();
-  await checkRecord(f,records,self,'3',bytes('当前 target'));
-  assert.equal((await history(records)).length,3);
+  const bank = records.bank;
+  records.bank = (op,args,validate) => op === 'record_export_confirm' && args.version === 2
+    ? Promise.reject(Error('synthetic interruption after rename'))
+    : bank(op,args,validate);
+  const saved = await write(records,self,second,'1','target-two');
+  assert.equal(saved.status,'written');
+  assert.equal(saved.exported,false);
+  assert.deepEqual(readFileSync(file(f)),second);
+  await write(records,self,third,'2','target-three',false);
+  const receipt = await ledger(records);
+  assert.equal(receipt.confirmed_version,1);
+  assert.equal(receipt.target_version,3);
+  assert.deepEqual(readFileSync(file(f)),second);
+  records.reconcile = async () => {};
+  await f.coldRestart();
+  const resumed = await ready(f);
+  await checkRecord(f,resumed,self,'3',third);
+  assert.equal((await history(resumed)).length,3);
+  assert.deepEqual(await resumed.takeNoticeMessages(),[]);
+  assert.deepEqual(drafts(f),[]);
 });
 
 test('TS-14 文件缺失且从未确认时首次导出', async t => {
@@ -508,4 +527,19 @@ test('TS-26 保存设置后同一绑定仍就绪并保留日记请求号', async
     }),/已保存/);
     await f.end(updated);
   });
+});
+
+test('TS-28 磁盘字节属于历史版本时只重新导出当前版', async t => {
+  const f = await setup(t), records = await ready(f);
+  const second = bytes('已确认的第二版');
+  await write(records,self,contents,'0','known-v1');
+  await write(records,self,second,'1','known-v2');
+  assert.equal((await ledger(records)).confirmed_version,2);
+  writeFileSync(file(f),contents);
+
+  await records.reconcile();
+  await checkRecord(f,records,self,'2',second);
+  assert.equal((await history(records)).length,2);
+  assert.deepEqual(await records.takeNoticeMessages(),[]);
+  assert.deepEqual(drafts(f),[]);
 });
