@@ -278,13 +278,26 @@
 
 ## 执行结果
 
-- 起点 `ab1e4d4`，分支 `codex/truth-switch`。起点工作树干净。
-- 环境恢复通过：`mise install`、`uv venv --managed-python`、`uv pip install --python .venv/bin/python -r vendor/mnemosyne/requirements-test.lock`、`pnpm install --frozen-lockfile --ignore-scripts`。
-- 起点 `pnpm run build` 通过，构建后工作树干净。
-- 停在 T1 建表前。T1 开头和执行要求写六张表，紧接着逐名定义七张：`pet_record`、`pet_record_version`、`pet_record_request`、`pet_record_export`、`pet_record_migration`、`pet_record_notice`、`pet_record_draft`。经逐项计数确认；`pet_record_notice` 和 `pet_record_draft` 是同一项目符号下的两个表名。
-- 建议确认以七个具名表为准，将总数更正为七。这样 T6 的一次性提示和冲突草稿各有方案指定的表。若总数必须为六，需要先明确合并哪两项及合并后的持久格式。
-- T1–T9 待执行，无实现提交。T9 的现有条目和 TS 场景均待处理。
-- 验收未运行：各提交后的快测（含 Python 适配层和架构检查）、最终行为清单、`test:native-life`、C5 直换旧包矩阵、打包与包检查。
-- 未验证：第二段全部、C4、真实副本、L3、主人验收。
+- 分支 `codex/truth-switch`，执行起点 `6a6f848`，方案确认的七张独立表已创建。T1–T7 已提交，T8 待续，T9 尚未开始集中验收。
+- T1：`1bc5559` 在记忆库建立独立记录表和事务协议；`f40723d` 验证记录版本、原字节与记忆隔离。
+- T2：`99242e4` 为文件模式共用安全写盘和版本比较；`944e8e2` 连接记忆库提交并串行发布导出；`a30330c` 接入自述保存和 Core 卸载排空。
+- T3：`64e6947` 识别冷启动并为迁移期间的写入限时排队；`239a54f` 冷启动逐项迁移并核对原字节导出。
+- T4：`e162849` 将自述、日记和检索切到记录服务读取。
+- T5：`e4a954c` 让生活线等待本工作区记录索引就绪；`d941f44` 按原回顾轮的记录回执结算日记；`0f0412e` 等同日首份自述快照发布后组装回顾。
+- T6：`48b3515` 在启动和卸载时核对导出账本；`adeeaec` 导入降级改动并保留冲突草稿。
+- T7：`0d2716c` 登记日记和自述的原生写入工具；`8a892fb` 保护原生写入和编辑的三个导出路径；`43857ca` 回顾按新工具和定稿提示处理记录。
+- 停在 T8 提交前。`src/console/client.js` 的恢复按钮、只读提示和状态行由 `scripts/build/build-pet-platform.mjs:474–475` 编入 `src/desktop/platform/client.js`；该生成文件在 `arch/layers.json:78` 登记，实际差异为 18 行新增、6 行删除。
+- `package.json:13,42` 将该文件作为 `./client` 的正式包入口；隔离安装的 `scripts/checks/lib/c4-packages.mjs:34–39` 从提交归档直接打包。只提交 Console 源码会让该包继续运行旧界面。
+- 建议给 T8 允许清单补上 `src/desktop/platform/client.js`，只接收 `pnpm run build` 的生成结果。T8 源码和 `dist/src/**` 草稿保留在工作树，本次生成客户端的差异已恢复。
+- 执行取舍：冷启动标记补用 DSH `appReady`，识别旧版本无标记时的首次热换包。记录启动接在常驻 Core 适配器，Memory 开关仍只管召回和提炼。
+- 执行取舍：沿用宿主执行令牌，增查 `fs/write-intent` 和 `fs/edit-intent` 的最终写入目标；R8 用工具移除了旧守卫消失的 4 项。C6 夹具先结清初次入家问候，重启后等原 home 就绪再推进整理时钟。
+- T9 已提前处理：`C6-1`–`C6-7` 的回顾写入改用 `pet_diary_write`，读取记录服务并比对导出；`REC-2` 由记录服务写入后核对当面原话和日记摘录。
+- T9 待处理：`B07`、`M2A-16`、`M2A-17`、`2A1A-14`、`2A1A-15`（新工具和导出）；`M2A-22`、`M2A-28`（跨重启和原生拒写）；`C1-PRESET-17`、`C1-PRESET-20`（日期和补投）。
+- T9 待处理：`2A1A-16`、`2A1A-17`（暂停与卸载读取）；`M2A-19`（前台 schema）；`M2A-30`（关闭提炼的跨入口自述）；`REC-1` 保留无 Bank 原用例，有 Bank 用例待加；C11 导出核对、TS 场景、C5 驱动及正式文档待做。
+- 环境与起点：`mise install`、`uv venv --clear --managed-python`（现有 .venv 需清理）、`uv pip install --python .venv/bin/python -r vendor/mnemosyne/requirements-test.lock`、`pnpm install --frozen-lockfile --ignore-scripts`、`pnpm run build` 通过。
+- 截至 `43857ca`：`pnpm run build`、`.venv/bin/python tests/memory/memory_provider_test.py`（39 项）、`pnpm run check:arch` 通过。T2、T3、T7 的中间 R8 失败已在后续提交消除；T8 草稿构建和架构检查通过。
+- 截至 `43857ca`：`node --test tests/behavior-list/records-move.test.mjs tests/behavior-list/review-driver.test.mjs`（11 项）和 `node --test tests/life/life-review-runtime.test.mjs dist/tests/life/life-review-files.test.js`（27 项）通过；中间的回顾夹具失败在后续运行通过。
+- 待跑：`node --test tests/behavior-list/truth-switch.test.mjs`、`pnpm run build && pnpm run test:behavior-list`、`pnpm run test:native-life`、`pnpm run check:truth-switch`（v0.12.0、v0.13.0-rc.1、0.6.0 正式原包）、最终 Python 回归、`pnpm pack --pack-destination <临时目录>` 和 `pnpm run check:package <本次 .tgz>`。
+- 未验证：T8 安装包界面、T6 表逐行及 TS 全套场景、第二段全部、C4、真实副本、L3、主人验收。
 
 ## 审查结论
