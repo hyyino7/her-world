@@ -173,7 +173,7 @@ export async function migrateRecords(records, cold) {
                 current = result.entry;
             }
             if (current) {
-                await exportRecord(records, key);
+                await exportRecord(records, key, 'migration');
                 const exported = read();
                 if (!exported || sha256(exported) !== current.sha256)
                     throw Error(`${path} 的导出和记忆库对不上。`);

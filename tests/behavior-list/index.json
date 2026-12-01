@@ -303,6 +303,17 @@
       ]
     },
     {
+      "id": "TS-29",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-29 新工具发布自述前保留直接改动的字节并提示一次",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
       "id": "C6-1",
       "categories": [],
       "level": "L1",

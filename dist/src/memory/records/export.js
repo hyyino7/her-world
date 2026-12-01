@@ -79,15 +79,24 @@ export function clearSnapshotPartial(target, day) {
     return partial;
 }
 const publishing = new Map();
-export async function exportRecord(records, key) {
-    const file = join(records.scope.directory, recordPath(key));
+export async function exportRecord(records, key, origin = 'write') {
+    const path = recordPath(key), file = join(records.scope.directory, path);
     const pending = (publishing.get(file) ?? Promise.resolve()).catch(() => { }).then(async () => {
         let entry = await records.readBank(key);
         while (entry) {
             const confirmation = { record: key.record, key: key.key, version: Number(entry.version), sha256: entry.sha256 };
             if (await records.call('record_export_begin', confirmation)) {
-                const actual = records.file(key);
-                publishRecord(actual, entry.bytes, () => records.file(key));
+                const checkPath = () => records.file(key);
+                const actual = checkPath(), before = fileStat(actual);
+                const disk = readRecordFile(checkPath);
+                if (disk)
+                    await preserveExportEdit(records, path, entry, disk, origin);
+                publishRecord(actual, entry.bytes, () => {
+                    const now = fileStat(checkPath());
+                    if (before ? !now || !sameInode(now, before) || now.size !== before.size ||
+                        now.mtimeMs !== before.mtimeMs || now.ctimeMs !== before.ctimeMs : now)
+                        throw Error('Companion record file changed during export');
+                });
                 await records.call('record_export_confirm', confirmation);
             }
             const latest = await records.readBank(key);
@@ -113,10 +122,10 @@ async function confirmBytes(records, current, ledger) {
         ledger.target_version === current.version)
         await records.call('record_export_confirm', confirmation);
 }
-async function holdDraft(records, key, path, current, bytes) {
-    const event_id = `conflict:${path}:${current.version}:${sha256(bytes)}`;
+async function holdDraft(records, key, path, version, bytes, notify) {
+    const event_id = `conflict:${path}:${version}:${sha256(bytes)}`;
     await records.call('record_draft_put', { event_id, record: key.record, key: key.key, bytes: bytes.toString('base64') });
-    if (key.record !== 'self-snapshot')
+    if (notify)
         await records.call('record_notice_put', { event_id, notice: { kind: 'conflict', path } });
 }
 async function importLegacy(records, key, path, bytes, expected) {
@@ -124,11 +133,28 @@ async function importLegacy(records, key, path, bytes, expected) {
         source: 'reupgrade', requestId: `reupgrade:${path}:${expected}:${sha256(bytes)}` }, false);
     if (result.status !== 'written')
         throw Error(`${path} 的旧版内容无法导入。`);
-    await exportRecord(records, key);
+    await exportRecord(records, key, 'reconcile');
 }
 async function hasRecordVersion(records, { record, key }, hash) {
     const versions = await records.call('record_versions', { record, key });
     return versions.some(version => version.sha256 === hash);
+}
+async function preserveExportEdit(records, path, entry, bytes, origin) {
+    const actual = sha256(bytes);
+    if (actual === entry.sha256)
+        return;
+    // Migration imports edits before calling the exporter. A newer edit must be
+    // left in place for migration to pick up when it resumes.
+    if (origin === 'migration')
+        throw Error('Migration source changed');
+    if (await hasRecordVersion(records, entry, actual))
+        return;
+    const ledger = (await records.bankIndex()).exports.find(row => row.path === path);
+    if (entry.record === 'self' && bytes.length === 0 && (records.recreatedSelf || !ledger?.confirmed_version))
+        return;
+    if (actual === ledger?.confirmed_sha256 || actual === ledger?.target_sha256)
+        return;
+    await holdDraft(records, entry, path, entry.version, bytes, origin !== 'reconcile' || entry.record !== 'self-snapshot');
 }
 export async function reconcileRecordExports(records) {
     const index = await records.bankIndex();
@@ -169,22 +195,19 @@ export async function reconcileRecordExports(records) {
                 await records.call('record_notice_put', {
                     event_id: `deleted:${path}:${ledger.confirmed_version}:${current.version}`, notice: { kind: 'deleted', path },
                 });
-            await exportRecord(records, key);
+            await exportRecord(records, key, 'reconcile');
             continue;
         }
         const actual = sha256(bytes);
         if (actual === current.sha256)
             await confirmBytes(records, current, ledger);
-        else if (actual === ledger?.confirmed_sha256 || actual === ledger?.target_sha256 ||
-            await hasRecordVersion(records, key, actual)) {
-            await exportRecord(records, key);
-        }
-        else if (key.record !== 'self-snapshot' && current.version === ledger?.confirmed_version) {
+        else if (key.record !== 'self-snapshot' && current.version === ledger?.confirmed_version &&
+            actual !== ledger.confirmed_sha256 && actual !== ledger.target_sha256 &&
+            !await hasRecordVersion(records, key, actual)) {
             await importLegacy(records, key, path, bytes, current.version);
         }
         else {
-            await holdDraft(records, key, path, current, bytes);
-            await exportRecord(records, key);
+            await exportRecord(records, key, 'reconcile');
         }
     }
     records.recreatedSelf = false;

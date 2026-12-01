@@ -7,7 +7,8 @@ export declare function syncRecordDirectory(path: string, expected: Stats): void
  * and publishing a first snapshot. Keep the parent pinned through publication. */
 export declare function publishRecord(file: string, contents: Buffer | ((fd: number) => void), checkPath: () => unknown, link?: typeof linkSync, partial?: string): void;
 export declare function clearSnapshotPartial(target: string, day: string): string;
-export declare function exportRecord(records: MemoryRecords, key: RecordKey): Promise<void>;
+type ExportOrigin = 'write' | 'reconcile' | 'migration';
+export declare function exportRecord(records: MemoryRecords, key: RecordKey, origin?: ExportOrigin): Promise<void>;
 type RecordNotice = {
     kind: 'deleted' | 'conflict';
     path: string;

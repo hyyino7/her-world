@@ -543,3 +543,26 @@ test('TS-28 磁盘字节属于历史版本时只重新导出当前版', async t 
   assert.deepEqual(await records.takeNoticeMessages(),[]);
   assert.deepEqual(drafts(f),[]);
 });
+
+test('TS-29 新工具发布自述前保留直接改动的字节并提示一次', async t => {
+  const f = await setup(t), records = await ready(f);
+  const first = await f.begin('owner-b');
+  assert.equal(await f.tool(first,'pet_self_write',{text:'合成第一版',expected_version:'0'}),'已保存：自述第 1 版。');
+  await f.end(first);
+  assert.deepEqual(drafts(f),[]);
+  assert.deepEqual(await records.takeNoticeMessages(),[]);
+
+  const edit = bytes('\ufeff编辑器直接改的内容\r\n\r\n');
+  writeFileSync(file(f),edit);
+  const second = await f.begin('owner-b'), text = '工具提交的第二版';
+  assert.equal(await f.tool(second,'pet_self_write',{text,expected_version:'1'}),'已保存：自述第 2 版。');
+  await f.end(second);
+  await checkRecord(f,records,self,'2',bytes(text));
+  assert.deepEqual(drafts(f),[edit]);
+  assert.deepEqual(await records.takeNoticeMessages(),[
+    '降级期间改过的 self.md 和新版的修改冲突，旧版改的内容另存了，没有生效。',
+  ]);
+  await records.reconcile();
+  assert.deepEqual(drafts(f),[edit]);
+  assert.deepEqual(await records.takeNoticeMessages(),[]);
+});
