@@ -33,9 +33,10 @@ export function c5Offline(dir, app, scripts, env, baseline) {
   ],dir,configEnv);
   const bindings=join(dir,'backup-bindings.json');
   save(bindings,{registry:join(dir,'workspace/storage/workspace.json'),sessions:join(dir,'workspace/sessions')});
+  const backupEnv={...configEnv,PATH:configEnv.PATH+':/usr/sbin'};
   const backup=(script,args)=>cli(process.execPath,script,[
     ...args,'--installation',installation,'--bindings',bindings,
-  ],dir,configEnv);
+  ],dir,backupEnv);
   return {
     repair() {
       setup(['repair-core-config','--apply']);
