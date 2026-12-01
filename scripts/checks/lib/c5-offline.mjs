@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {spawnSync,execFileSync} from 'node:child_process';
 import {mkdirSync} from 'node:fs';
 import {dirname,join} from 'node:path';
-import {read} from './c4-packages.mjs';
+import {read,save} from './c4-packages.mjs';
 
 export function extractCandidateScripts(candidate, output, env) {
   const root=join(output,'candidate-scripts');
@@ -31,7 +31,8 @@ export function c5Offline(dir, app, scripts, env, baseline) {
   const setup=(args)=>cli(binary,join(scripts,'install-dsh.mjs'),[
     ...args,'--dsh-app',dirname(app),'--dsh-home',dshHome,'--profile','desktop',
   ],dir,configEnv);
-  const bindings=JSON.stringify({registry:join(dir,'workspace/storage/workspace.json'),sessions:join(dir,'workspace/sessions')});
+  const bindings=join(dir,'backup-bindings.json');
+  save(bindings,{registry:join(dir,'workspace/storage/workspace.json'),sessions:join(dir,'workspace/sessions')});
   const backup=(script,args)=>cli(process.execPath,script,[
     ...args,'--installation',installation,'--bindings',bindings,
   ],dir,configEnv);
