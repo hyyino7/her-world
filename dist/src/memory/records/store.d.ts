@@ -3,6 +3,7 @@ import { type CompanionWritingScope } from './companion-writing.js';
 export declare const RECORD_BYTES: number;
 export declare const RECORD_TEXT_ERROR = "\u8FD9\u4E00\u4EFD\u4E0D\u662F\u6709\u6548\u7684\u6587\u5B57\uFF0C\u53EA\u80FD\u6309\u539F\u6837\u5BFC\u51FA\u3002";
 export declare const RECORDS_UNAVAILABLE = "\u8BB0\u5FC6\u5E93\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u7A0D\u540E\u518D\u5199\u3002";
+export declare const RECORDS_MIGRATING = "\u6B63\u5728\u628A\u65E5\u8BB0\u548C\u81EA\u8FF0\u8FC1\u8FDB\u8BB0\u5FC6\u5E93\uFF0C\u7A0D\u540E\u518D\u5199\u3002";
 export declare const sha256: (bytes: Buffer) => string;
 export type RecordKind = 'diary' | 'self' | 'self-snapshot';
 export type RecordSource = 'migrated' | 'review' | 'owner' | 'console' | 'restore' | 'reupgrade';
@@ -31,7 +32,7 @@ export interface RecordWrite extends RecordKey {
     validate?: () => void;
 }
 export interface RecordReceipt {
-    status: 'written' | 'existing' | 'stale' | 'expected-version' | 'closed' | 'unavailable' | 'unknown';
+    status: 'written' | 'existing' | 'stale' | 'expected-version' | 'closed' | 'unavailable' | 'unknown' | 'migrating';
     entry?: RecordEntry;
     exported?: boolean;
 }
@@ -63,9 +64,13 @@ export declare class MemoryRecords {
     readonly assertCurrent: () => void;
     mode: RecordMode;
     bank?: RecordBank;
+    status?: string;
+    private starting?;
     private sealed;
     private readonly pending;
     constructor(host: RecordHost, scope: CompanionWritingScope, assertCurrent: () => void);
+    start(activate: (records: MemoryRecords) => Promise<void>): Promise<void>;
+    awaitWriteReady(): Promise<boolean>;
     file(key: RecordKey): string;
     readFile(key: RecordKey): RecordEntry | undefined;
     read(key: RecordKey, version?: string): Promise<RecordEntry | undefined>;

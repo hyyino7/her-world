@@ -5,6 +5,7 @@ import { clearSnapshotPartial, exportRecord, fileStat, publishRecord, sameInode 
 export const RECORD_BYTES = 2 * 1024 * 1024;
 export const RECORD_TEXT_ERROR = '这一份不是有效的文字，只能按原样导出。';
 export const RECORDS_UNAVAILABLE = '记忆库暂时不可用，稍后再写。';
+export const RECORDS_MIGRATING = '正在把日记和自述迁进记忆库，稍后再写。';
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const fromBank = ({ record, key, version, bytes, text, text_error, sha256, nonempty, request_id }) => ({
     record, key, version: String(version), bytes: Buffer.from(bytes, 'base64'), text, textError: text_error,
@@ -58,12 +59,33 @@ export class MemoryRecords {
     assertCurrent;
     mode = 'file';
     bank;
+    status;
+    starting;
     sealed = false;
     pending = new Set();
     constructor(host, scope, assertCurrent) {
         this.host = host;
         this.scope = scope;
         this.assertCurrent = assertCurrent;
+    }
+    start(activate) {
+        this.starting ??= activate(this).catch(error => {
+            this.mode = 'readonly';
+            this.status = `日记和自述：迁移暂停：${error instanceof Error ? error.message : String(error)}`;
+        });
+        return this.starting;
+    }
+    async awaitWriteReady() {
+        if (!this.starting)
+            return true;
+        let timeout;
+        try {
+            return await Promise.race([this.starting.then(() => true),
+                new Promise(resolve => { timeout = setTimeout(() => resolve(false), 30_000); })]);
+        }
+        finally {
+            clearTimeout(timeout);
+        }
     }
     file(key) {
         this.assertCurrent();
@@ -93,6 +115,8 @@ export class MemoryRecords {
         return this.call('record_list');
     }
     async write(input) {
+        if (!await this.awaitWriteReady())
+            return { status: 'migrating' };
         this.assertCurrent();
         if (this.sealed)
             return { status: 'unavailable' };
@@ -150,6 +174,7 @@ export class MemoryRecords {
     }
     async close() {
         this.seal();
+        await this.starting;
         await Promise.allSettled(this.pending);
         if (this.mode !== 'bank')
             return;

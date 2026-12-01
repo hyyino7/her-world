@@ -1,4 +1,4 @@
-import type { CoreWorkspace } from './workspace.js';
+import type { CoreWorkspace, HomeBinding } from './workspace.js';
 import type { CoreNative } from './native/conversation.js';
 import type { ActivityReader } from './tables/companion-ports.js';
 import { companionRecordPaths } from './record-paths.js';
@@ -51,6 +51,7 @@ export declare class CoreRecords {
     private native;
     private closed;
     private active?;
+    activate?: (records: MemoryRecords, binding: HomeBinding) => Promise<void>;
     private current?;
     private lookup;
     readonly timeZone: string;

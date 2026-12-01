@@ -7,6 +7,7 @@ import {clearSnapshotPartial, exportRecord, fileStat, publishRecord, sameInode} 
 export const RECORD_BYTES = 2 * 1024 * 1024;
 export const RECORD_TEXT_ERROR = '这一份不是有效的文字，只能按原样导出。';
 export const RECORDS_UNAVAILABLE = '记忆库暂时不可用，稍后再写。';
+export const RECORDS_MIGRATING = '正在把日记和自述迁进记忆库，稍后再写。';
 export const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 export type RecordKind = 'diary' | 'self' | 'self-snapshot';
 export type RecordSource = 'migrated' | 'review' | 'owner' | 'console' | 'restore' | 'reupgrade';
@@ -23,7 +24,7 @@ export interface RecordWrite extends RecordKey {
   validate?: () => void;
 }
 export interface RecordReceipt {
-  status: 'written' | 'existing' | 'stale' | 'expected-version' | 'closed' | 'unavailable' | 'unknown';
+  status: 'written' | 'existing' | 'stale' | 'expected-version' | 'closed' | 'unavailable' | 'unknown' | 'migrating';
   entry?: RecordEntry; exported?: boolean;
 }
 export type RecordHost = Pick<PetCoreHost, 'workspace'>;
@@ -80,10 +81,29 @@ function fileEntry(key: RecordKey, bytes: Buffer, requestId = ''): RecordEntry {
 export class MemoryRecords {
   mode: RecordMode = 'file';
   bank?: RecordBank;
+  status?: string;
+  private starting?: Promise<void>;
   private sealed = false;
   private readonly pending = new Set<Promise<unknown>>();
 
   constructor(readonly host: RecordHost, readonly scope: CompanionWritingScope, readonly assertCurrent: () => void) {}
+
+  start(activate: (records: MemoryRecords) => Promise<void>) {
+    this.starting ??= activate(this).catch(error => {
+      this.mode = 'readonly';
+      this.status = `日记和自述：迁移暂停：${error instanceof Error ? error.message : String(error)}`;
+    });
+    return this.starting;
+  }
+
+  async awaitWriteReady(): Promise<boolean> {
+    if (!this.starting) return true;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([this.starting.then(() => true),
+        new Promise<boolean>(resolve => { timeout = setTimeout(() => resolve(false), 30_000); })]);
+    } finally { clearTimeout(timeout); }
+  }
 
   file(key: RecordKey) {
     this.assertCurrent();
@@ -117,6 +137,7 @@ export class MemoryRecords {
   }
 
   async write(input: RecordWrite): Promise<RecordReceipt> {
+    if (!await this.awaitWriteReady()) return {status:'migrating'};
     this.assertCurrent();
     if (this.sealed) return {status:'unavailable'};
     const write = this.mode === 'bank' ? this.writeBank(input) : Promise.resolve(this.writeFile(input));
@@ -160,6 +181,7 @@ export class MemoryRecords {
 
   async close() {
     this.seal();
+    await this.starting;
     await Promise.allSettled(this.pending);
     if (this.mode !== 'bank') return;
     const {exports} = await this.bankIndex();

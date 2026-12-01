@@ -9,8 +9,9 @@ import type { ActivityReader, CompanionBinding } from './tables/companion-ports.
 import { COMPANION_ALBUM_FILES, checked, companionRecordPaths, prepareRecordDirectory } from './record-paths.js';
 import { checkJournalDay, diaryDates, readSelf } from '../memory/records/journal.js';
 import { readCompanionWriting, type CompanionWritingScope } from '../memory/records/companion-writing.js';
-import {MemoryRecords, RECORDS_UNAVAILABLE} from '../memory/records/store.js';
+import {MemoryRecords, RECORDS_MIGRATING, RECORDS_UNAVAILABLE} from '../memory/records/store.js';
 import { bytesDigest, check } from './storage.js';
+import {preferences} from './preferences.js';
 
 /** The original diary reader and album store, owned by Core rather than a scheduler. */
 export class CompanionRecordLibrary {
@@ -44,7 +45,8 @@ type NativeWorkspace = {path: string; sessionIds: readonly string[]};
 
 export class CoreRecords {
   private closed = false;
-  private active?: {binding:HomeBinding; records:MemoryRecords};
+  private active?: {binding:HomeBinding; revision:number; records:MemoryRecords};
+  activate?: (records: MemoryRecords, binding: HomeBinding) => Promise<void>;
   private current?: {id:string; root:string; library:CompanionRecordLibrary};
   private lookup: (id:string) => NativeWorkspace | undefined = () => undefined;
   readonly timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -70,18 +72,21 @@ export class CoreRecords {
   forWorkspace(workspaceId: string) {
     const binding = this.workspace.homeScope();
     if (this.closed || binding?.workspaceId !== workspaceId) throw {code:'STALE_BINDING'};
-    if (this.active && sameHomeBinding(this.active.binding, binding)) return this.active.records;
+    const revision = preferences(this.workspace.runtime).revision;
+    if (this.active?.revision === revision && sameHomeBinding(this.active.binding, binding)) return this.active.records;
     this.active?.records.seal();
     const records = new MemoryRecords({workspace:this.workspace}, this.scope(workspaceId), () => {
       if (this.closed || !sameHomeBinding(this.workspace.homeScope(), binding)) throw {code:'STALE_BINDING'};
     });
-    this.active = {binding, records};
+    this.active = {binding, revision, records};
+    if (this.activate) void records.start(service => this.activate!(service, binding));
     return records;
   }
   async saveSelf(workspaceId:string, expectedRevision:string, value:string, validate?: () => void, requestId: string = randomUUID()) {
     validate?.();
     check(typeof value === 'string' && Buffer.byteLength(value) <= 64 * 1024, 'Invalid self-description');
     const records = this.forWorkspace(workspaceId);
+    if (!await records.awaitWriteReady()) throw Error(RECORDS_MIGRATING);
     const identity = {record:'self', key:'self'} as const;
     const fileMode = records.mode === 'file';
     const receipt = await records.write({...identity, bytes:Buffer.from(value), requestId, source:'console',
@@ -90,6 +95,7 @@ export class CoreRecords {
     records.assertCurrent();
     if (receipt.status === 'stale') throw {code:'STALE_REVISION'};
     if (receipt.status === 'unavailable') throw {code:'MEMORY_UNAVAILABLE', message:RECORDS_UNAVAILABLE};
+    if (receipt.status === 'migrating') throw Error(RECORDS_MIGRATING);
     if (receipt.status !== 'written' || !receipt.entry) throw Error('这次写入结果未知，先读一下当前版本再决定。');
     return {text:value, revision:fileMode ? bytesDigest(Buffer.from(value)) : receipt.entry.version,
       path:join(records.scope.directory, 'self.md')};
