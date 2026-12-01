@@ -1,0 +1,207 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {companionRecordPaths} from '../../dist/src/core/record-paths.js';
+import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
+import {formatLocalTime} from '#dsh-world/timeContext';
+import {fixture,ownerPlan,until,value} from './fixture.mjs';
+import {prepareMemory} from './policy-evidence.mjs';
+
+const date = '2026-11-15';
+const beforeEvening = new Date(2026,10,15,22,59).toISOString();
+const requestKind = 'review-compaction-request';
+const setup = (t, options={}) => fixture(t,{policy:true,economy:false,now:beforeEvening,...options});
+const raw = (f, root=f.repo) => createLifeStore(companionRecordPaths(root).lifeDirectory,f.life.timeZone);
+const reviews = agent => agent.inbox.nextStep.filter(row=>row.source?.purpose==='review');
+const sent = f => f.sent.filter(row=>row.source?.purpose==='review');
+const diary = (f, day=date, root=f.repo) => join(companionRecordPaths(root).diaryDir,`${day}.md`);
+
+async function queuedReview(f) {
+  const home = await f.home();
+  await until(()=>reviews(home)[0],'回顾到达原生 home');
+  return {home,message:reviews(home)[0]};
+}
+
+async function startReview(f,t,{time='23:00',compactAfterReview=false}={}) {
+  await f.enable();
+  await ownerPlan(f,[],(await f.home()).id);
+  const {preferences} = await f.life.snapshot('world');
+  await f.life.settings('world',preferences,{...preferences,review:time,compactAfterReview});
+  t.mock.timers.tick(61_000);
+  await f.restart();
+  const review = await queuedReview(f);
+  assert.equal(review.message.source.reviewDay,date);
+  return review;
+}
+
+async function writeDiary(f, review, content) {
+  const turn = await f.begin(review.home.id,review.message);
+  await f.tool(turn,'write',{file_path:diary(f),content});
+  return turn;
+}
+
+test('回顾日记写好后轮次中断，重启只结清原日期',async t=>{
+  const f=await setup(t), review=await startReview(f,t);
+  await writeDiary(f,review,'Diary with a native write receipt.');
+  assert.ok(await f.service('sessions').flush(review.home.session));
+  assert.equal(raw(f).read().reviewWake?.messageId,review.message.id);
+
+  await f.restart();
+  await until(()=>raw(f).read().reviewWake===undefined,'启动结清已写日记');
+  assert.deepEqual(raw(f).read().pendingReviews,[]);
+  assert.equal(readFileSync(diary(f),'utf8'),'Diary with a native write receipt.');
+  assert.equal(raw(f).wakes().filter(row=>row.source==='review').length,1);
+  assert.deepEqual(sent(f).map(row=>row.id),[review.message.id]);
+});
+
+test('原生回顾输入未刷盘，重启保护已落盘日记且最多补投一次',async t=>{
+  const f=await setup(t), review=await startReview(f,t);
+  f.flushAllowed=false;
+  await writeDiary(f,review,'Disk was ahead of the native log.');
+  assert.ok(!JSON.parse(readFileSync(f.logFile(review.home.id),'utf8')).some(row=>row.data?.id===review.message.id));
+
+  // The fixture closes plugins gracefully. Keep only the last durable host
+  // log through that close to reproduce power loss before the native flush.
+  f.service('sessions').flush=async()=>true;
+  await f.restart(()=>{f.flushAllowed=true;});
+  await f.life.control('world',true);
+  assert.ok(raw(f).read().pendingReviews.some(row=>row.day===date));
+  assert.deepEqual(sent(f).map(row=>row.id),[review.message.id]);
+
+  t.mock.timers.tick(86_400_000);
+  await f.restart();
+  const retry=await queuedReview(f);
+  assert.equal(retry.home.id,review.home.id);
+  assert.equal(retry.message.source.reviewDay,date);
+  assert.notEqual(retry.message.id,review.message.id);
+  const turn=await f.begin(retry.home.id,retry.message);
+  await assert.rejects(f.tool(turn,'write',{file_path:diary(f),content:'Must never replace the first diary.'}));
+  await f.end(turn);
+  await f.restart();
+  await f.life.control('world',true);
+  assert.equal(readFileSync(diary(f),'utf8'),'Disk was ahead of the native log.');
+  assert.ok(!raw(f).read().pendingReviews.some(row=>row.day===date));
+  assert.deepEqual(sent(f).filter(row=>row.source.reviewDay===date).map(row=>row.id),[review.message.id,retry.message.id]);
+});
+
+test('凌晨回顾重启后只认前一天，启动补待办不会新增当天日期',async t=>{
+  const f=await setup(t,{now:new Date(2026,10,16,0,4).toISOString()});
+  const review=await startReview(f,t,{time:'00:05'});
+  await f.end(await writeDiary(f,review,'Diary for the previous day.'));
+  assert.ok(await f.service('sessions').flush(review.home.session));
+  assert.deepEqual(raw(f).read().pendingReviews,[]);
+  const [wake]=raw(f).wakes().filter(row=>row.source==='review');
+  assert.equal(formatLocalTime(new Date(wake.scheduledAt),f.life.timeZone).slice(0,16),'2026-11-16T00:05');
+
+  await f.restart();
+  await f.life.control('world',true);
+  assert.deepEqual((await f.life.snapshot('world')).life.pendingReviews,[], '凌晨回顾不能凭空留下当天待办');
+  assert.equal(readFileSync(diary(f),'utf8'),'Diary for the previous day.');
+  assert.equal(existsSync(diary(f,'2026-11-16')),false);
+  assert.equal(sent(f).length,1);
+});
+
+test('换绑再换回后原回顾日期只在原工作区的 home 续做',async t=>{
+  const f=await setup(t), review=await startReview(f,t);
+  await f.end(await f.begin(review.home.id,review.message),'aborted');
+  assert.ok(raw(f).read().pendingReviews.some(row=>row.day===date));
+  const other=join(f.root,'workspace-b');
+  mkdirSync(other);
+  const otherWorkspace=await f.registry.create(other);
+  const op=label=>f.host.operator.request(`C6-4-${label}`);
+  const before=value(await f.host.services.preferences.read(op('read'),{}));
+  const bound=value(await f.host.services.preferences.save(op('bind'),{expectedRevision:before.revision,
+    workspace:{id:otherWorkspace.id,path:other,title:'Workspace B'},conversation:before.conversation}));
+  value(await f.host.services.workspace.initialize(op('init'),{expectedPreferencesRevision:bound.revision}));
+  const otherHome=await f.home();
+  assert.notEqual(otherHome.id,review.home.id);
+  assert.equal(otherHome.session.header.cwd,other);
+  assert.equal(f.host.native.acceptsInput(otherHome.id,review.message),false);
+  assert.equal(raw(f,other).read().pendingReviews?.some(row=>row.day===date) ?? false,false);
+
+  await f.bind(f.repo);
+  assert.equal((await f.home()).id,review.home.id);
+  t.mock.timers.tick(86_400_000);
+  await f.restart();
+  const retry=await queuedReview(f);
+  assert.equal(retry.home.id,review.home.id);
+  assert.equal(retry.message.source.reviewDay,date);
+  await f.end(await writeDiary(f,retry,'Diary completed back in workspace A.'));
+  assert.equal(readFileSync(diary(f),'utf8'),'Diary completed back in workspace A.');
+  assert.equal(existsSync(diary(f,date,other)),false);
+  assert.equal(raw(f,other).wakes().some(row=>row.source==='review'),false);
+});
+
+async function nativeCompaction(f,agent,compactionId) {
+  const shadowedSeqs=[], shadowedRange={start:0,end:0};
+  const start=agent.session.append('compaction/start',{compactionId});
+  const summary=[{type:'text',text:'Synthetic compacted review context.'}];
+  const event=agent.session.append('compaction/summary',{compactionId,summary,shadowedSeqs,shadowedRange});
+  const replace=agent.session.append('user/message',{source:{kind:'compact-checkpoint',compactionId},content:summary});
+  Object.assign(replace,{surfaceOp:{op:'replace',startSeq:0,endSeq:0},sourceEventSeqs:[start.seq,event.seq]});
+  agent.session.append('compaction/end',{compactionId});
+  assert.ok(await f.service('sessions').flush(agent.session));
+  return {summarySeq:event.seq,summary};
+}
+
+test('回顾后的整理请求重启只结清一次，并认可已完成的原生替换',async t=>{
+  for (const alreadyCommitted of [false,true]) await t.test(alreadyCommitted?'宿主已压缩':'重启后续做',async sub=>{
+    let f, attempts=0;
+    f=await setup(sub,{memory:true,intervals:true,async compactNow(agent){
+      attempts++;
+      return nativeCompaction(f,agent,'candidate-'+attempts);
+    }});
+    const config=f.host.workspace.companionConfiguration();
+    value(await f.host.services.workspace.saveCompanion(f.host.operator.request('C6-5-hold'),{
+      workspaceId:'world',expectedSettings:config,
+      settings:{...config,memorySummaryTurns:null,memorySummaryIdleMinutes:null,memorySummaryMinimumMinutes:0},
+    }));
+    const review=await startReview(f,sub,{compactAfterReview:true}), id=review.home.id;
+    await prepareMemory(f,id);
+    await f.end(await writeDiary(f,review,'This review requests an early compaction.'));
+    const request=()=>f.host.workspace.runtime.store.get(requestKind,id);
+    const original=request();
+    assert.equal(original?.afterSeq,review.home.session.seq-1);
+    assert.equal(original?.sessionId,id);
+    if (alreadyCommitted) await nativeCompaction(f,review.home,'before-restart');
+    else assert.ok(await f.service('sessions').flush(review.home.session));
+
+    await f.restart();
+    await f.life.control('world',true);
+    const home=await f.home();
+    assert.equal(home.id,id);
+    assert.deepEqual(request(),alreadyCommitted?undefined:original);
+    sub.mock.timers.tick(1000);
+    await until(()=>!request(),'Memory 结清原 home 的回顾整理请求');
+    await f.restart();
+    sub.mock.timers.tick(2000);
+    assert.equal(request(),undefined);
+    assert.equal(attempts,alreadyCommitted?0:1);
+    const log=JSON.parse(readFileSync(f.logFile(id),'utf8'));
+    const tx=alreadyCommitted?'before-restart':'candidate-1';
+    assert.deepEqual(log.filter(row=>row.seq>original.afterSeq&&row.surfaceOp?.op==='replace')
+      .map(row=>row.data.source.compactionId),[tx]);
+    assert.deepEqual(log.filter(row=>row.seq>original.afterSeq&&row.type==='compaction/end').map(row=>row.data.compactionId),[tx]);
+  });
+});
+
+test('同日回顾重投沿用第一次的自述路径和内容',async t=>{
+  const f=await setup(t);
+  const {selfFile,directory}=companionRecordPaths(f.repo);
+  const snapshot=join(directory,'self.history',`${date}.md`);
+  writeFileSync(selfFile,'Original self before the first review.');
+  const review=await startReview(f,t);
+  assert.ok(review.message.content[0].text.includes(snapshot));
+  await f.end(await f.begin(review.home.id,review.message));
+  assert.ok(raw(f).read().pendingReviews[0].retryAt);
+  writeFileSync(selfFile,'Self changed before retry.');
+  t.mock.timers.tick(60_000);
+  await f.restart();
+  const retry=await queuedReview(f);
+  assert.equal(retry.message.source.reviewDay,date);
+  assert.ok(retry.message.content[0].text.includes(snapshot));
+  await f.end(await writeDiary(f,retry,'Same day after retry.'));
+  assert.equal(sent(f).length,2);
+  assert.equal(readFileSync(snapshot,'utf8'),'Original self before the first review.');
+});

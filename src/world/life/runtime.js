@@ -1153,8 +1153,13 @@ export function createLifeRuntime(deps) {
             if (deps.reviewDiaryStatus) {
                 const today = formatLocalTime(clock(),timeZone).slice(0,10);
                 for (const wake of store.wakes()) {
-                    if (wake.source !== 'review' || !Number.isFinite(Date.parse(wake.scheduledAt))) continue;
-                    const day = formatLocalTime(new Date(wake.scheduledAt),timeZone).slice(0,10);
+                    if (wake.source !== 'review') continue;
+                    const scheduled = Date.parse(wake.scheduledAt);
+                    if (!Number.isFinite(scheduled)) continue;
+                    const time = formatLocalTime(new Date(scheduled),timeZone).slice(11,16);
+                    // Replay the historical schedule from just before its minute.
+                    const before = new Date(Math.floor(scheduled / 60_000) * 60_000 - 1);
+                    const {day} = nextReview(before,timeZone,time);
                     if (day > today || state.pendingReviews?.some(item => item.day === day)) continue;
                     if (reviewStatus(day,agent.session,'') === 'missing') {
                         state.pendingReviews ??= [];

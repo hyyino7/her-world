@@ -7,6 +7,60 @@
   },
   "entries": [
     {
+      "id": "C6-1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/review-driver.test.mjs",
+      "name": "回顾日记写好后轮次中断，重启只结清原日期",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "C6-2",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/review-driver.test.mjs",
+      "name": "原生回顾输入未刷盘，重启保护已落盘日记且最多补投一次",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "C6-3",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/review-driver.test.mjs",
+      "name": "凌晨回顾重启后只认前一天，启动补待办不会新增当天日期",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "C6-4",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/review-driver.test.mjs",
+      "name": "换绑再换回后原回顾日期只在原工作区的 home 续做",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "C6-5",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/review-driver.test.mjs",
+      "name": "回顾后的整理请求重启只结清一次，并认可已完成的原生替换",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "C6-6",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/review-driver.test.mjs",
+      "name": "同日回顾重投沿用第一次的自述路径和内容",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
       "id": "REC-1",
       "categories": [],
       "level": "L2",
