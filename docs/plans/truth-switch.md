@@ -278,20 +278,19 @@
 
 ## 执行结果
 
-- 分支 `codex/truth-switch`，本轮从 `70e05bf` 接手。保留 T1–T8 和 T9 首批。两条回顾失败已修，T9 验收被完整行为清单的 6 条失败挡住。
-- 根因是旧夹具从未消费原生问候。原驱动先写主人计划，再推进时钟并重启。假宿主只把 `first` 放入内存收件箱，重启重建收件箱（`tests/behavior-list/fixture.mjs:78,88–89,333`）。
-- 对照 `ab1e4d4` 与 `70e05bf`。旧版无记录就绪门，问候先记计划版本 0，主人计划升至 1，重启丢弃旧凭证。当前在无 Bank、有 Bank 但关闭 Memory 组件两种配置下，问候可以晚到，写下版本 1；重启按同版本恢复问候并启动一分钟退避，问候排在到期回顾之前。强制旧版晚发得到同一超时（`src/world/life/runtime.js:215–247,276–309,319–329,560–577`）。
-- 现行记录就绪登记随 Core 适配器，无 Bank 从文件构建索引，有 Bank 即使关闭 Memory 组件仍打开记录库；工具独立登记（`src/core/native/agent.ts:70–100,291–335`、`src/memory/records/store.ts:125–145`、`src/memory/plugin.ts:25–30`）。只换新工具先复现了两个超时。随后夹具等待并结清真实 `first`，两条通过（`tests/behavior-list/policy-evidence.mjs:26–39`）。
-- `dce67c9` 完成回顾与记忆撤回的驱动；`65d8bbc` 修复另一个真实宿主时序，显式开启 Life 复用记录服务的等待，记录就绪后打开 home（`src/living/plan/plugin.ts:293–309`）。
-- `1b44812`、`fb20d4f`、`6c8c44b` 登记 TS-1 至 TS-24，含跨入口自述、T6 表逐行、C11、C6 原消息、初始化恢复。Room 合成夹具在冻结定时器前等待已配置的 Bank；`node --test tests/room-migration/drills.test.mjs` 18 通过。
-- `99926e9` 完成 Life 快测、原生回顾与 C4 驱动适配；`a026d79` 增加 C5 及合成副本；`81a4ae3` 更新架构、决定、开发说明和产品文档。
-- `node --test tests/behavior-list/truth-switch.test.mjs tests/behavior-list/records-move.test.mjs tests/behavior-list/review-driver.test.mjs` 35 通过，随后单独通过 TS-24 的行为清单执行。索引校验 11 通过。Life、工具声明与存储架构定向快测 48 通过。
-- `pnpm run build`、`pnpm run check:arch` 通过（新增违规 0）。`.venv/bin/python tests/memory/memory_provider_test.py` 39 通过。`pnpm run test:native-life` 在 rc.5 通过主流程、历史维护和原生回顾，核对撤回前后导出字节。
-- `pnpm run check:truth-switch --candidate <候选.tgz> --official-v060 <0.6.0 正式原包>` 52 通过、0 失败。v0.12.0、v0.13.0-rc.1、v0.13.0-rc.2、0.6.0 正式原包各 13 项。宿主 rc.1 未适用。报告位于 `/private/var/folders/3y/j8zdfcfs23n4dy7fxyhhc_ph0000gn/T/her-world-c5-ObSEFL/result.json`。
-- C4 定向调用 `runProfile(..., 'diary-before-completion')`，新写法分别往返 rc.2 和 0.6.0 正式原包，旧写法以 rc.2 候选往返 0.6.0 正式原包。三次各六阶段、每阶段四条回执全过。全套 C4 留在第二段。
-- `pnpm pack --pack-destination <临时目录>`、`pnpm run check:package <候选.tgz>` 通过，包内 1013 项。包检查首轮与构建清理重叠，构建结束复跑通过。文档链接校验 15 项及 `git diff --check` 通过。
-- `pnpm run build && pnpm run test:behavior-list` 构建、索引通过，行为清单 262 通过、6 失败；完整运行载入的是登记 TS-24 之前的索引。失败为 SEQ-19/20/21（等待主人闹钟入队）、M2A-02（电视文件工具拒绝消息）、M2A-26、C2-PRESET-2。
-- 停止条件触发。M2A-26 的夹具在 `tests/regressions/audit-r6-memory-scope.test.mjs:159–170` 传入空 `records`，现行 Core 启动需要 `forWorkspace`。C2-PRESET-2 调用的 `scripts/measure/companion-requests.mjs:6–9,78` 未登记两个新工具。两处均在允许修改之外。
-- 待验证为完整清单绿灯、第二段、恢复旧备份的 C5、全套 C4、L3、真实副本和主人验收。所有本轮运行均用合成数据和假模型。
+- `codex/truth-switch` 第一段 T1–T9 的实现和自动检查已完成，待审查验收。上一轮行为清单 262 通过、6 失败，运行时尚未登记 TS-24。
+- 上一轮两条回顾超时源于夹具先写主人计划，再重启并丢弃内存收件箱里未结清的原生问候。对照 `ab1e4d4` 与 `70e05bf`，旧版问候先记计划版本 0，主人计划升至 1，重启丢弃旧凭证。记录启动加了就绪门后，无 Bank 和有 Bank 但关闭 Memory 组件两种配置下，问候都可以晚到并记版本 1，重启恢复问候并退避一分钟，挡住到期回顾。强制旧版晚发也复现超时（`src/world/life/runtime.js:215–247,276–309,319–329,560–577`）。
+- `dce67c9` 的回顾夹具先等待并结清真实的 `first`（`tests/behavior-list/policy-evidence.mjs:26–39`）。`65d8bbc` 修复真实宿主显式开启 Life 的时序，复用记录服务等待就绪后打开 home（`src/living/plan/plugin.ts:293–309`）。无 Bank 从文件建索引，有 Bank 即使关闭提炼也打开记录库。Room 合成夹具在冻结时钟前等待 Bank，Room 迁移定向测试 18 通过。
+- `482490b` 修 M2A-26。原夹具的空 `records` 让 Core 在准入前报错，现用真实 `CoreRecords`，等合成 Bank 的记录初始化完成再测试回想和换绑。相关回归 22 通过。
+- `53d3f21` 修 C2-PRESET-2。伙伴请求的断言名单漏了 `pet_diary_write` 和 `pet_self_write`，已按实际 POST 补齐。出厂与覆盖两种 standard 的字节对照和伙伴请求均通过。
+- `6bcb523` 修 SEQ-19/20/21。记录就绪阶段的后台 Life tick 和闹钟共用入队方法，原夹具轮询总调用次数会错过目标值。现分别观察两次工具调用入队，再放开队列核对旧写入拒绝、新闹钟和版本。隔离归档中的 `main`（`e7e6d34`）没有 `records.ready` 通知，原夹具三条均通过。当前顺序号文件 21 通过。
+- `87fd53f` 修 M2A-02。共同文件守卫先返回缺路径或导出只读，覆盖了电视原拒绝。已准入的 `tv` 轮交由原来源策略拒绝，断言空参数和合成工作区里的正式导出路径沿用原文案，两个新工具既不展示也不能调用。Room 策略测试 10 通过。
+- `pnpm run build && pnpm run test:behavior-list` 构建通过，索引 11 通过，L1/L2 行为 269 通过、0 失败，包含 TS-24。
+- `node --test tests/behavior-list/truth-switch.test.mjs` 23 通过。`pnpm run check:arch` 新增违规 0。`.venv/bin/python tests/memory/memory_provider_test.py` 39 通过。
+- `pnpm pack --out <候选.tgz>` 和 `pnpm run check:package <候选.tgz>` 通过，包内 1013 项。
+- 上一轮 `pnpm run test:native-life` 通过。电视修复后在 DSH rc.5 复验通过主流程、历史维护和原生回顾，含撤回前后导出字节核对。
+- 上一轮 C5 直接换旧包 52 通过、0 失败。电视修复后用 `pnpm run check:truth-switch --official-v060 <0.6.0 正式原包>` 复验仍为 52 通过、0 失败。0.12.0、0.13.0-rc.1、0.13.0-rc.2、0.6.0 正式原包各 13 项，DSH rc.1 未适用。
+- 上一轮 C4 定向演练涵盖新写法分别往返 rc.2 和 0.6.0 正式原包，以及旧 rc.2 写法往返 0.6.0 正式原包。三次各六阶段、每阶段四条回执全过。
+- 第二段、C5 恢复旧备份、全套 C4、L3、真实副本和主人验收待验证。本段自动检查使用合成数据和假模型。
 
 ## 审查结论
