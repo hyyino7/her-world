@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {mkdirSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
@@ -309,14 +310,23 @@ async function queuedAlarmChange(t, beginOlder, tool = 'plan_next', args = {afte
   const previousEffect = lastEffect(f);
   const gate = Promise.withResolvers();
   const blocked = f.life.enqueue(async () => gate.promise);
-  const queue = t.mock.method(f.life,'enqueue');
-  const submit = (active, name, input) => f.tool(active,name,input).then(() => ({}), error => ({error}));
+  // Life's background ticks share this queue. Watch only the two tool calls.
+  const submitting = new AsyncLocalStorage();
+  const queued = new Set();
+  const enqueue = f.life.enqueue;
+  const queue = t.mock.method(f.life,'enqueue',function (...args) {
+    const active = submitting.getStore();
+    if (active) queued.add(active);
+    return enqueue.apply(this,args);
+  });
+  const submit = (active, name, input) => submitting.run(active,() => f.tool(active,name,input))
+    .then(() => ({}), error => ({error}));
   let first, second;
   try {
     first = submit(owner,'plan_next',{after_minutes:30,note:'主人队列先设的闹钟'});
-    await until(() => queue.mock.callCount() === 1,'主人闹钟已排队');
+    await until(() => queued.has(owner),'主人闹钟已排队');
     second = submit(older,tool,args);
-    await until(() => queue.mock.callCount() === 2,'旧轮闹钟已排队');
+    await until(() => queued.has(older),'旧轮闹钟已排队');
     assert.equal(lastEffect(f),previousEffect,'主人安排尚未生效');
   } finally {
     queue.mock.restore();
