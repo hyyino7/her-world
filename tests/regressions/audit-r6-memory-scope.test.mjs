@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync,realpathSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {CoreRuntime} from '../../dist/src/core/runtime.js';
+import {CoreRecords} from '../../dist/src/core/records.js';
 import {DEFAULT_COMPANION_SETTINGS} from '../../dist/src/core/companion-settings.js';
 import {MemoryProcessHost} from '../../vendor/mnemosyne/src/memory-process.js';
 import {MemoryClient} from '../../vendor/mnemosyne/src/memory-client.js';
@@ -23,7 +24,10 @@ function deferred(){let resolve;const promise=new Promise(done=>{resolve=done;})
 const flush=async()=>{for(let i=0;i<8;i++)await new Promise(done=>setImmediate(done));};
 async function fixture(t) {
   const root=realpathSync(mkdtempSync(join(tmpdir(),'r6-memory-scope-'))),paths={A:join(root,'a'),B:join(root,'b')};
-  for(const path of Object.values(paths))mkdirSync(path);
+  for(const path of Object.values(paths)) {
+    mkdirSync(join(path,'.chatpet','diary'),{recursive:true});
+    writeFileSync(join(path,'.chatpet','self.md'),'');
+  }
   const runtime=new CoreRuntime({dataDir:join(root,'core'),companionId:'fish',scopeId:'owner',ownerActorId:'human',displayName:'Fixture',character:'Fixture'});
   let selected='A';const requests=[],observations=new Map(),gates=new Map();let starts=0;
   const scope=()=>({workspaceId:selected,path:paths[selected],storageId:'bank-'+selected,guest:false});
@@ -57,6 +61,8 @@ async function fixture(t) {
     if(operation==='archive')return {archived:true};
     if(operation==='summary')return {id:'summary-'+bank+'-'+body.summary_seq};
     if(operation==='propose')return {id:'preference-'+bank,version:1,content:body.content};
+    if(operation==='record_migration_read')return {phase:'switched',manifest:{files:[]}};
+    if(operation==='record_list')return {records:[],exports:[]};
     throw Error('Unexpected fixture operation '+operation);
   });
   const memory=new NativeMemory(runtime,{dataDir:join(paths.A,'.chatpet/data/memory'),python:resolve('/inert/python')});
@@ -156,23 +162,29 @@ test('R6-02: the actual connection rejects late replies after replacing A with a
   gate.release.resolve();await assert.rejects(pending,error=>error.code==='STALE_BINDING');
 });
 
-function agentFixture(f) {
+async function agentFixture(t,f) {
   const listeners=new Map(),agents=new Map(),warnings=[];
   const registry={get:id=>id===f.scope().workspaceId?{id,path:f.scope().path,sessionIds:['owner']}:undefined,archivedSessionIds:[]};
   const ctx={get:name=>name==='workspaceRegistry'?registry:undefined,agents:{get:id=>agents.get(id)},sessions:{get:()=>undefined,flush:async()=>true},
-    tools:{register:()=>()=>{},guard:()=>()=>{},definitions:()=>[]},systemPrompt:{section:()=>()=>{}},effect(){},
+    tools:{register:()=>()=>{},guard:()=>()=>{},definitions:()=>[]},systemPrompt:{section:()=>()=>{}},effect(){},emit(){},
     on(name,handler){const rows=listeners.get(name)??[];rows.push(handler);listeners.set(name,rows);return()=>{};},
     logger:()=>({warn:(...args)=>warnings.push(args)})};
   const events=[],replacements=[];
   const session={id:'owner',header:{cwd:f.scope().path,agentPreset:'chatpet-companion-face'},surface:{nodes:[]},snapshotEvents:()=>events,eventAt:seq=>events[seq],append:(type,data,intent)=>replacements.push({type,data,intent})};
   const agent={id:'owner',session,ctx,status:'running'};agents.set('owner',agent);
-  const host={workspace:f.files,native:f.native,records:{}},world={sessionStatus:()=>({state:'ready'})};
+  const records=new CoreRecords(f.files,f.native);
+  records.connect(registry.get);
+  const host={workspace:f.files,native:f.native,records},world={sessionStatus:()=>({state:'ready'})};
   const stop=applyAgent(ctx,host,world),step=listeners.get('agent/pre-step').at(-1);
+  t.after(()=>stop());
+  const activeRecords=records.forWorkspace(f.scope().workspaceId);
+  assert.equal(await activeRecords.awaitWriteReady(),true);
+  assert.equal(activeRecords.progressMessage,undefined);
   const payload={agent,turn:1,step:1,signal:new AbortController().signal,messages:[{role:'user',id:'input',source:{kind:'user'},content:[{type:'text',text:'Question'}]}]};
-  return {ctx,agent,stop,step,payload,warnings,events,replacements,request:listeners.get('agent/request').at(-1)};
+  return {ctx,agent,step,payload,warnings,events,replacements,request:listeners.get('agent/request').at(-1)};
 }
 test('R6-02: actual native admission continues ordinary chat with empty recall after provider failure',async t=>{
-  const f=await fixture(t),a=agentFixture(f);t.after(()=>a.stop());
+  const f=await fixture(t),a=await agentFixture(t,f);
   a.events.push({type:'user/message',data:{id:'old-recall',source:{kind:'chatpet-recall'},content:[{type:'text',text:'Previous recall'}]}});
   a.agent.session.surface.nodes.push(0);
   t.mock.method(f.memory.connection,'call',async()=>{throw Error('fixture provider unavailable');});
@@ -183,7 +195,7 @@ test('R6-02: actual native admission continues ordinary chat with empty recall a
   assert.ok(a.warnings.length>0);
 });
 test('R6-02: actual native admission strips recalled text if binding changes while next middleware awaits',async t=>{
-  const f=await fixture(t),a=agentFixture(f);t.after(()=>a.stop());
+  const f=await fixture(t),a=await agentFixture(t,f);
   const decision=await a.step(a.payload,async()=>{f.move('B');f.move('A');return {kind:'enter',messages:[]};});
   assert.equal(decision.kind,'enter');assert.deepEqual(decision.messages,[]);assert.equal(f.memory.context('owner'),'');
 });
@@ -234,7 +246,7 @@ for(const change of ['none','provider','binding'])test(`Playback preference asso
 test('R6-02: registered guest chat retains the selected shared Bank without creating another Memory scope',async t=>{
   const f=await fixture(t);
   const source=f.native.sourceTable.register({id:'guest-scope-fixture',order:10,sources:[],isGuest:()=>true,branches:{},admit:()=>({kind:'unclaimed'})});
-  const a=agentFixture(f);t.after(()=>a.stop());t.after(()=>source.revoke());
+  const a=await agentFixture(t,f);t.after(()=>source.revoke());
   const decision=await a.step(a.payload,async()=>({kind:'enter',messages:[]}));
   assert.equal(decision.kind,'enter');assert.equal(decision.messages[0].source.bank,'bank-A');
   assert.ok(f.requests.some(row=>row.operation==='context'));assert.ok(f.requests.every(row=>row.bank==='bank-A'));
