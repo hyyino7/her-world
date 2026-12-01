@@ -61,6 +61,15 @@
       "families": []
     },
     {
+      "id": "C6-7",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/review-driver.test.mjs",
+      "name": "回顾整理请求写入失败后仍结清日记并按时响铃",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
       "id": "REC-1",
       "categories": [],
       "level": "L2",

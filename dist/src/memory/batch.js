@@ -103,12 +103,21 @@ export function installMemoryBatch(ctx, host) {
     const store = host.workspace.runtime.store;
     const running = new Map();
     const generations = new Map();
+    function reportStorageFault(message, error) {
+        host.native.memory?.unavailable(error);
+        ctx.logger('chatpet-memory').warn(message, error);
+    }
     const requests = host.native.registerReviewCompaction(id => {
         const session = ctx.agents.get(id)?.session;
         if (!session || !host.native.memoryFor(id))
             return;
         const request = { version: 1, sessionId: id, requestedAt: new Date().toISOString(), afterSeq: session.seq - 1 };
-        store.put(reviewRequestKind, id, request);
+        try {
+            store.put(reviewRequestKind, id, request);
+        }
+        catch (error) {
+            reportStorageFault('Could not save review compaction request', error);
+        }
     });
     const deleteRequest = (request) => {
         // Use Core's existing transaction connection and preserve any newer request for this session.
@@ -130,7 +139,17 @@ export function installMemoryBatch(ctx, host) {
                 store.transaction(() => deleteRequest(request));
         }
     }
-    clearSatisfiedRequests();
+    function reconcileReviewRequests() {
+        try {
+            clearSatisfiedRequests();
+            return true;
+        }
+        catch (error) {
+            reportStorageFault('Could not reconcile review compaction requests', error);
+            return false;
+        }
+    }
+    reconcileReviewRequests();
     for (const material of store.all('companion-compaction-material')) {
         if (material.state !== 'ready' && material.state !== 'pending')
             continue;
@@ -410,7 +429,8 @@ export function installMemoryBatch(ctx, host) {
         return true;
     }
     const interval = setInterval(() => {
-        clearSatisfiedRequests();
+        if (!reconcileReviewRequests())
+            return;
         for (const row of store.all('memory-batch')) {
             if (!row.turns || !matches(row) || running.has(row.sessionId))
                 continue;
@@ -445,11 +465,17 @@ export function installMemoryBatch(ctx, host) {
                 : (companion || event.time >= row.lastActivity) && event.seq > (row.lastSummary?.seq ?? -1));
             if (!compaction && !recovered) {
                 const { summary: _invalid, ...rest } = row;
-                store.transaction(() => {
-                    store.put('memory-batch', row.sessionId, { ...rest, turns: 0, failures: 0, retryAt: 0, error: 'no_compaction_service' });
-                    if (request)
-                        deleteRequest(request);
-                });
+                try {
+                    store.transaction(() => {
+                        store.put('memory-batch', row.sessionId, { ...rest, turns: 0, failures: 0, retryAt: 0, error: 'no_compaction_service' });
+                        if (request)
+                            deleteRequest(request);
+                    });
+                }
+                catch (error) {
+                    reportStorageFault('Could not settle batch without a compaction service', error);
+                    return;
+                }
                 continue;
             }
             if (!due && !settle)

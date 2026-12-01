@@ -205,3 +205,31 @@ test('同日回顾重投沿用第一次的自述路径和内容',async t=>{
   assert.equal(sent(f).length,2);
   assert.equal(readFileSync(snapshot,'utf8'),'Original self before the first review.');
 });
+
+test('回顾整理请求写入失败后仍结清日记并按时响铃',async t=>{
+  const f=await setup(t,{memory:true});
+  const review=await startReview(f,t,{compactAfterReview:true});
+  const turn=await writeDiary(f,review,'The diary is independent of the compaction request.');
+  const store=f.host.workspace.runtime.store;
+  const failure=new Error('Synthetic compaction request write failure');
+  const put=store.put.bind(store);
+  t.mock.method(store,'put',(kind,...args)=>{
+    if(kind===requestKind) throw failure;
+    return put(kind,...args);
+  });
+  raw(f).update(state=>{
+    state.alarm={at:new Date(Date.now()+100).toISOString(),setAt:new Date().toISOString(),note:'Existing plan',source:'plan'};
+  });
+
+  await f.end(turn);
+  assert.equal(raw(f).read().reviewWake,undefined);
+  assert.deepEqual(raw(f).read().pendingReviews,[]);
+  assert.equal(readFileSync(diary(f),'utf8'),'The diary is independent of the compaction request.');
+  assert.equal(store.get(requestKind,review.home.id),undefined);
+  assert.equal(f.host.native.memory.lastError,failure.message);
+  assert.ok(f.warnings.some(row=>row.includes(failure)));
+  t.mock.timers.tick(99);
+  assert.ok(!f.sent.some(message=>message.content[0].text.includes('Existing plan')));
+  t.mock.timers.tick(1);
+  await until(()=>f.sent.some(message=>message.content[0].text.includes('Existing plan')),'整理请求失败后 Life 闹钟仍能触发');
+});
