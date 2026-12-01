@@ -39,12 +39,16 @@ export class NativeMemory {
         return binding;
     }
     assertBinding(binding) {
+        this.assertWorkspaceBinding(binding);
+        if (preferences(this.runtime).revision !== binding.preferencesRevision)
+            reject('STALE_BINDING', 'Memory Bank changed during the operation');
+    }
+    assertWorkspaceBinding(binding) {
         if (this.closed)
             reject('STALE_BINDING', 'Memory has closed');
         const files = this.runtime.files, status = files?.status();
         if (!binding || status?.state !== 'ready' || status.target?.id !== binding.workspaceId
-            || status.target.path !== binding.path || files?.storageId() !== binding.storageId
-            || preferences(this.runtime).revision !== binding.preferencesRevision)
+            || status.target.path !== binding.path || files?.storageId() !== binding.storageId)
             reject('STALE_BINDING', 'Memory Bank changed during the operation');
     }
     connect(workspace, binding) {
@@ -71,7 +75,7 @@ export class NativeMemory {
         const binding = this.binding(expected), connection = this.connection;
         assertHome();
         await this.connect({ id: binding.workspaceId, path: binding.path }, binding);
-        const checkBank = () => { assertHome(); this.assertBinding(binding); };
+        const checkBank = () => { assertHome(); this.assertWorkspaceBinding(binding); };
         checkBank();
         return async (operation, args = {}, validate) => {
             checkBank();

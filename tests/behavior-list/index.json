@@ -270,6 +270,17 @@
       ]
     },
     {
+      "id": "TS-26",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-26 保存设置后同一绑定仍就绪并保留日记请求号",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
       "id": "C6-1",
       "categories": [],
       "level": "L1",

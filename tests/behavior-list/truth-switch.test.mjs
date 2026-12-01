@@ -482,3 +482,30 @@ test('TS-25 迁移从 copied 或 imported 续做时导入新版文件字节', as
     assert.deepEqual(await resumed.takeNoticeMessages(),[]);
   });
 });
+
+test('TS-26 保存设置后同一绑定仍就绪并保留日记请求号', async t => {
+  for (const memory of [true,false]) await t.test(memory ? '有 Bank' : '文件模式', async t => {
+    const f = await setup(t,{memory,console:true}), records = await ready(f,memory ? 'bank' : 'file');
+    f.workspace.status = async () => 'ok';
+    f.workspace.title = 'Synthetic';
+    const active = await f.begin('owner-b');
+    assert.match(await f.tool(active,'pet_diary_write',{day:diary().key,text:'保存设置前的合成日记'}),/已保存/);
+    await f.end(active);
+    const before = records.diaryStatus(diary().key);
+    assert.ok(before?.nonempty && before.requestId);
+    const {revision,conversation} = value(await f.host.services.preferences.read(f.host.operator.request('read-settings'),{}));
+    const saved = value(await f.settings('preferences',{expectedRevision:revision,workspaceId:'world',
+      conversation:{...conversation,maxSteps:conversation.maxSteps + 1}}));
+    assert.ok(saved.revision > revision);
+
+    const binding = f.host.workspace.homeScope();
+    assert.equal(f.host.native.companionPorts.get('recordsReady')(binding),true);
+    const current = f.host.records.forWorkspace(binding.workspaceId);
+    assert.deepEqual(current.diaryStatus(diary().key),before);
+    const updated = await f.begin('owner-b');
+    assert.match(await f.tool(updated,'pet_diary_write',{
+      day:diary().key,text:'保存设置后的合成日记',expected_version:before.version,
+    }),/已保存/);
+    await f.end(updated);
+  });
+});

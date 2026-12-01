@@ -13,7 +13,6 @@ import type { CompanionWritingScope } from '../memory/records/companion-writing.
 import {MemoryRecords, RECORDS_MIGRATING, RECORDS_UNAVAILABLE, RECORDS_UNKNOWN, type RecordReceipt} from '../memory/records/store.js';
 import { check, Rejection } from './storage.js';
 import {unknownEffect} from '../contracts/common.js';
-import {preferences} from './preferences.js';
 
 /** The original diary reader and album store, owned by Core rather than a scheduler. */
 export class CompanionRecordLibrary {
@@ -48,7 +47,7 @@ type NativeWorkspace = {path: string; sessionIds: readonly string[]};
 export class CoreRecords {
   private closed = false;
   private missingSelf?: {id:string;path:string};
-  private active?: {binding:HomeBinding; revision:number; records:MemoryRecords};
+  private active?: {binding:HomeBinding; records:MemoryRecords};
   activate?: (records: MemoryRecords, binding: HomeBinding) => Promise<void>;
   private current?: {id:string; root:string; library:CompanionRecordLibrary};
   private lookup: (id:string) => NativeWorkspace | undefined = () => undefined;
@@ -75,8 +74,7 @@ export class CoreRecords {
   forWorkspace(workspaceId: string) {
     const binding = this.workspace.homeScope();
     if (this.closed || binding?.workspaceId !== workspaceId) throw {code:'STALE_BINDING'};
-    const revision = preferences(this.workspace.runtime).revision;
-    if (this.active?.revision === revision && sameHomeBinding(this.active.binding, binding)) return this.active.records;
+    if (this.active && sameHomeBinding(this.active.binding, binding)) return this.active.records;
     this.active?.records.seal();
     const records = new MemoryRecords({workspace:this.workspace}, this.scope(workspaceId), () => {
       if (this.closed || !sameHomeBinding(this.workspace.homeScope(), binding)) throw {code:'STALE_BINDING'};
@@ -85,7 +83,7 @@ export class CoreRecords {
       records.recreatedSelf = true;
       this.missingSelf = undefined;
     }
-    this.active = {binding, revision, records};
+    this.active = {binding, records};
     if (this.activate) void records.start(service => this.activate!(service, binding));
     return records;
   }

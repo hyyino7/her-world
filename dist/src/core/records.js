@@ -8,7 +8,6 @@ import { checkJournalDay, diaryDates, readSelf, recordDiaryDates, selfFormValue 
 import { MemoryRecords, RECORDS_MIGRATING, RECORDS_UNAVAILABLE, RECORDS_UNKNOWN } from '../memory/records/store.js';
 import { check, Rejection } from './storage.js';
 import { unknownEffect } from '../contracts/common.js';
-import { preferences } from './preferences.js';
 /** The original diary reader and album store, owned by Core rather than a scheduler. */
 export class CompanionRecordLibrary {
     root;
@@ -81,8 +80,7 @@ export class CoreRecords {
         const binding = this.workspace.homeScope();
         if (this.closed || binding?.workspaceId !== workspaceId)
             throw { code: 'STALE_BINDING' };
-        const revision = preferences(this.workspace.runtime).revision;
-        if (this.active?.revision === revision && sameHomeBinding(this.active.binding, binding))
+        if (this.active && sameHomeBinding(this.active.binding, binding))
             return this.active.records;
         this.active?.records.seal();
         const records = new MemoryRecords({ workspace: this.workspace }, this.scope(workspaceId), () => {
@@ -93,7 +91,7 @@ export class CoreRecords {
             records.recreatedSelf = true;
             this.missingSelf = undefined;
         }
-        this.active = { binding, revision, records };
+        this.active = { binding, records };
         if (this.activate)
             void records.start(service => this.activate(service, binding));
         return records;

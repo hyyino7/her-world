@@ -40,11 +40,15 @@ export class NativeMemory {
     this.assertBinding(binding);return binding;
   }
   assertBinding(binding: NativeMemoryBinding): void {
+    this.assertWorkspaceBinding(binding);
+    if (preferences(this.runtime).revision !== binding.preferencesRevision)
+      reject('STALE_BINDING','Memory Bank changed during the operation');
+  }
+  private assertWorkspaceBinding(binding: Omit<NativeMemoryBinding, 'preferencesRevision'>): void {
     if(this.closed)reject('STALE_BINDING','Memory has closed');
     const files=this.runtime.files,status=files?.status();
     if(!binding || status?.state!=='ready' || status.target?.id!==binding.workspaceId
-      || status.target.path!==binding.path || files?.storageId()!==binding.storageId
-      || preferences(this.runtime).revision!==binding.preferencesRevision)
+      || status.target.path!==binding.path || files?.storageId()!==binding.storageId)
       reject('STALE_BINDING','Memory Bank changed during the operation');
   }
   private connect(workspace: { id: string; path: string }, binding: NativeMemoryBinding): Promise<void> {
@@ -71,7 +75,7 @@ export class NativeMemory {
     const binding = this.binding(expected), connection = this.connection;
     assertHome();
     await this.connect({id:binding.workspaceId, path:binding.path}, binding);
-    const checkBank = () => { assertHome(); this.assertBinding(binding); };
+    const checkBank = () => { assertHome(); this.assertWorkspaceBinding(binding); };
     checkBank();
     return async <T>(operation: string, args: Record<string, unknown> = {}, validate?: () => void): Promise<T> => {
       checkBank();

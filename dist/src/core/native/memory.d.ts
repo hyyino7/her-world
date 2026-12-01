@@ -25,6 +25,7 @@ export declare class NativeMemory {
     context(sessionId: string): string;
     private binding;
     assertBinding(binding: NativeMemoryBinding): void;
+    private assertWorkspaceBinding;
     private connect;
     private ownerBank;
     openRecordBank(expected: {
