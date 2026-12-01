@@ -29,6 +29,8 @@ const disabledMemory = ['disabled', 'Memory is off for the next turn in every co
 const closedDesktop = ['disabled', 'Desktop window is closed'];
 const unboundDesktop = ['unavailable', 'Bind a workspace to open the desktop'];
 const unavailableExpression = ['unavailable', 'Requires a bound workspace and expression assets'];
+const recordsRow = ['memory.records', 'memory'];
+const unavailableRecord = ['unavailable', null];
 const rowOrder = [
   ['core.conversation', 'core'], ['memory.lifecycle', 'memory'], ['life.pursuits', 'life'],
   ['desktop.presentation', 'desktop'], ['desktop.body', 'desktop'], ['desktop.room', 'desktop'],
@@ -87,7 +89,7 @@ test('独立 createCore 只返回当前由 Core 登记的能力', async t => {
   const host = createCore(temp.config);
   t.after(async () => {try {await host.close();} finally {temp.cleanup();}});
   const actual = value(await host.services.core.listCapabilities(host.operator.request('capabilities'), {}));
-  assert.deepEqual(actual, rows(rowOrder.slice(0, 2), {}));
+  assert.deepEqual(actual, rows([...rowOrder.slice(0, 2), recordsRow], {'memory.records': unavailableRecord}));
 });
 
 async function pluginFixture(t) {
