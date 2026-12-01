@@ -595,3 +595,7 @@
 #### 复核的检查
 
 在 worktree 里重跑：`pnpm run build` 通过且 `dist` 无差异；Python 41 通过；`check:arch` 新增 0（R5 实时报告见必须修第 3 条）；`truth-switch`、`truth-switch-withdrawal`、`native-memory-flow`、`setup-config`、`core-install-config`、`audit-r3`、`audit-r5`、`offline-backup`、`capabilities`、`known-violations`、`life-source-adapter` 共 149 通过、0 失败；`pnpm run test:behavior-list` 索引 11 通过、行为 283 条全部通过。`pnpm run verify`、C4、C5、检查点测试未重跑，沿用执行结果。未手动验证：真实 DSH 里的 Console「准备换包」、实机 `dafeiyu-setup --apply`；C5 恢复旧备份路线按拍板点 19 未验证。拍板点 18 要求的发版证据（C4、C5、包检查）要在返工后的最终源提交上重跑，执行结果里的 C4 早于 `7d073f1`。
+
+#### 复查（返工 `eb31396..09e9cef`，只读 diff）
+
+4 条必须修逐条对应且已修好：`eb31396` C5 恢复路线改为 `--route restore`、默认只跑直接换旧包并在报告标「未执行」，`development.md`、`decisions.md` 按拍板 19、20 改写；`a296ba7` 缺 DSH 或缺 `v0.13.0-rc.2` 标签时跳过检查点测试；`421bbfd` 撤回日志登记为原位例外；`09e9cef` 待提示结果存在 Core 撤回日志条目的 `pendingNotice` 上，Console 取走后结清，回执改为在当前条目上更新、保留标记，补 2 条行为条目。没看到会让日常使用出错的问题（正常启动补做全为无变化时不写标记、不出提示）。按主人要求本轮只读 diff，未跑测试；Codex 的返工运行在最后的整套验证中途被终止（退出 143，行为清单跑到 268 项全过、`verify` 未完成），「执行结果」的返工段也没写。`development.md` 里「rc.3 发布说明注明……」随 rc.3 取消需在合并时顺手改写。
