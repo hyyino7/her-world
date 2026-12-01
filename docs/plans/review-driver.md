@@ -289,17 +289,20 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
 - `pnpm run test:native-life` 本次跳过，main 的 `agent-preset/not-found` 夹具缺口仍使原生 home 创建和闹钟接线待验。L3、真实模型和主人验收未做。架构措辞及 `worldSwitch.js` 与副本 `alarm.js` 的一致性按原分工留待 Claude。临时产品文案无。
 - 合并前单独修复原生夹具：Life 和 Room 共用「当面」「生活」预设的挂载、解析和宿主模块加载；Life 初始化临时宿主配置，回顾场景改用「当面」采集原话，并核对纠正和撤回保留独立原话。`pnpm run test:native-life` 通过（含闹钟、原生历史和回顾）；`node scripts/checks/check-native-room.mjs` 通过，`pnpm run test:native-room` 的拍照需独立 Electron 窗口进程，待验。`node --test tests/behavior-list/attention-sequence.test.mjs` 21 项通过。
 
-**第二段完成 B2，在 B3 开工核对时停止。**
+**第二段 B2–B7 已实现。**
 
-- 起点 `c1aa708`，分支 `codex/review-driver`。B2 `7b4da0d`「回顾投递失败后按原会话确认并独立补投」。B3–B7 未改动、未提交。
-- B2 修前记录沿用 `9940722`：`pnpm run build` 通过，`node --test tests/life/life-review-runtime.test.mjs` 13 通过、5 失败。未入队、`expect()` 写盘失败均遗留 `reviewWake`，已入队、仍运行的回顾均丢失 `delivering`，已入队问候投递 3 次（预期 1 次）。已准入回顾原样通过。
-- B2 失败去向补充：打开 home 失败也会先推进已到期的日程，再按原日期独立补投。首轮复测的旧 home 回顾误投到新 home，原因是 `lookBack()` 过早清除 `retryAt`。改为在打开旧 home 之后由 `take()` 清除。
-- B2 修后 `pnpm run build` 通过，`node --test tests/life/life-review-runtime.test.mjs tests/behavior-list/attention-sequence.test.mjs dist/tests/memory/memory-batch.test.js dist/tests/life/life-review-files.test.js` 47 通过、0 失败。
-- `node --test --test-name-pattern='C1 启动时未准入' tests/behavior-list/companion-preset.test.mjs` 修后 3 通过、0 失败（闹钟和回顾子例均通过）。
-- B3 停止原因：本方案第 40 行要求取第一次成功投递时的自述，第 134–140 行却要求 `take()` 直接建立最终路径，重试遇已有目标原样返回。`src/world/life/runtime.js:569–577,724–736` 显示快照写在消息构造、`expect()` 和 `say()` 之前。
-- `node --input-type=module --test-name-pattern='B3 快照时点'` 用合成夹具探测 1 通过：首次 `expect()` 失败，发送数为 0、`reviewWake` 已清，最终快照却已写出；两次尝试间修改自述，随后第一次准入。按 B3 的不覆盖规则会沿用失败那次的内容。需明确快照以首次生成还是首次成功投递为准，以及采用后者时未准入的快照如何处理。
-- `git diff --check` 通过；`git diff c1aa708..HEAD --stat` 显示 B2 的 7 个文件及本结果记录。
-- 凌晨日期未运行，尚未判断是否复现。架构检查、完整行为清单、原生 Life、打包和包检查、C4 场景及实机往返、L3、主人验收均未验证。临时产品文案无。
+- 原有 B2 `7b4da0d`「回顾投递失败后按原会话确认并独立补投」；本轮起点 `eb29100`。B3 `631a08d`「保留回顾第一次投递尝试的自述快照」。
+- B4 `6b08daf`「持久化回顾后的生活会话整理请求」；B5 `7db15b5`「用 C6 行为清单验证回顾恢复并修正凌晨归日」。
+- B6 `e15ec90`「为回顾整理请求加入两条降级往返场景」；B7 `a03f3aa`「更新回顾驱动的架构、决定和验收说明」。
+- B2 修前证据沿用 `9940722`。构建通过，`node --test tests/life/life-review-runtime.test.mjs` 13 通过、5 失败。未入队及 `expect()` 写盘失败遗留 `reviewWake`，仍入队及仍运行的回顾丢 `delivering`，已入队问候发送 3 次（预期 1 次）。修后 `node --test --test-name-pattern='C1 启动时未准入' tests/behavior-list/companion-preset.test.mjs` 3 通过。
+- B2 打开 home 失败会推进到期日程并保留原日补投，`take()` 在打开旧 home 后才清 `retryAt`。B3 快照复核用既有路径守卫，新校验诊断见 `src/living/plan/review-snapshot.ts:11,23,26,33,48,51,66`、`src/living/plan/plugin.ts:355`，复用既有快照故障提示。
+- B4 使用 CoreStore 现有 SQLite 连接在同一事务删行并扣轮次，按已读取的请求值删除以保留较新的请求。C6-2 确认未刷盘时日记保留，下一次日程只补投一次。凌晨日期已复现，00:05 的前一日日记已写却多出当天待办，C6-3 修前失败、修后通过。
+- 每步 `pnpm run build` 通过。`node --test tests/life/life-review-runtime.test.mjs tests/behavior-list/attention-sequence.test.mjs dist/tests/memory/memory-batch.test.js dist/tests/life/life-review-files.test.js`，B2 47 项、B3 51 项、B4–B7 各 60 项全部通过。
+- B4–B7 `pnpm run check:arch` 通过，规则 8 条、词表 413 条，基线新增和消失均为 0。B5–B7 `node --test tests/behavior-list/review-driver.test.mjs tests/behavior-list/policy-life.test.mjs` 各 28 项通过。
+- B6 两种旧版结果用独立隔离场景覆盖。两份脚本分别 `node --check` 通过。`node --input-type=module` 用合成日志校验两场景登记、按事务号及序号区分已提交和未闭合替换，通过。B7 文档新增或更新行的 10 个链接目标通过。
+- `pnpm run build && pnpm run test:behavior-list` 通过，索引 11 项、行为清单 243 条。`pnpm run test:native-life` 通过，含真实宿主中的合成回顾、同日重投以及快照路径和内容核对，付费调用 0。
+- `pnpm pack --pack-destination .cache/review-driver-final-pack.iCOfyn` 与 `pnpm run check:package .cache/review-driver-final-pack.iCOfyn/her-world-0.13.0-rc.1.tgz` 通过。`git diff eb29100..HEAD --stat`、`git diff --check` 和允许范围、每提交阈值核对通过。
+- 待验：C4 两条实机往返（主人终端 `pnpm run check:downgrade`）、L3、隔离机上的真实模型及主人验收。
 
 ## 审查结论
 
