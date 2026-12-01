@@ -1,0 +1,66 @@
+import {closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync,
+  renameSync, unlinkSync, writeFileSync, type Stats} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {dirname, join} from 'node:path';
+
+export const fileStat = (file: string) => lstatSync(file, {throwIfNoEntry:false});
+export const sameInode = (left: Stats | undefined, right: Stats) => left?.dev === right.dev && left.ino === right.ino;
+
+export function syncRecordDirectory(path: string, expected: Stats) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    if (!sameInode(fstatSync(fd), expected)) throw Error('Companion record directory changed');
+    fsyncSync(fd);
+  } finally { closeSync(fd); }
+}
+
+/** Reuse the review snapshot's durable publication for both replacing an export
+ * and publishing a first snapshot. Keep the parent pinned through publication. */
+export function publishRecord(file: string, contents: Buffer, checkPath: () => unknown,
+  link?: typeof linkSync, partial = file + '.' + randomUUID() + '.tmp') {
+  checkPath();
+  const directory = dirname(file);
+  mkdirSync(directory, {recursive:true, mode:0o700});
+  const parent = lstatSync(directory);
+  const checkParent = () => {
+    if (!parent.isDirectory() || !sameInode(fileStat(directory), parent)) throw Error('Companion record directory changed');
+  };
+  checkPath();
+  const output = openSync(partial, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  let owned: Stats | undefined;
+  try {
+    owned = fstatSync(output);
+    writeFileSync(output, contents);
+    fsyncSync(output);
+    checkParent();
+    checkPath();
+    if (!sameInode(fileStat(partial), owned) || fstatSync(output).nlink !== 1)
+      throw Error('Companion record temporary file changed');
+    if (!link) renameSync(partial, file);
+    else try { link(partial, file); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  } finally {
+    closeSync(output);
+    checkParent();
+    if (owned && sameInode(fileStat(partial), owned)) unlinkSync(partial);
+    syncRecordDirectory(directory, parent);
+  }
+}
+
+export function clearSnapshotPartial(target: string, day: string) {
+  const directory = dirname(target), partial = join(directory, `.${day}.md.partial`);
+  const parent = fileStat(directory);
+  if (parent) {
+    if (!parent.isDirectory()) throw Error('Review snapshot directory changed');
+    const left = fileStat(partial), saved = fileStat(target);
+    if (left) {
+      if (!left.isFile() || (left.nlink !== 1 && !(left.nlink === 2 && sameInode(saved, left))))
+        throw Error('Unexpected review snapshot partial file');
+      if (!sameInode(fileStat(directory), parent) || !sameInode(fileStat(partial), left))
+        throw Error('Review snapshot directory changed');
+      unlinkSync(partial);
+      syncRecordDirectory(directory, parent);
+    }
+  }
+  return partial;
+}

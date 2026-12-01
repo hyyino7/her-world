@@ -1,0 +1,105 @@
+import { createHash } from 'node:crypto';
+import { closeSync, constants, fstatSync, linkSync, openSync, readFileSync } from 'node:fs';
+import { companionWritingFile } from './companion-writing.js';
+import { clearSnapshotPartial, fileStat, publishRecord, sameInode } from './export.js';
+export const RECORD_BYTES = 2 * 1024 * 1024;
+export const RECORD_TEXT_ERROR = '这一份不是有效的文字，只能按原样导出。';
+export const RECORDS_UNAVAILABLE = '记忆库暂时不可用，稍后再写。';
+export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+export function recordPath({ record, key }) {
+    if (record === 'self' && key === 'self')
+        return 'self.md';
+    if (record !== 'self' && /^\d{4}-\d{2}-\d{2}$/.test(key))
+        return `${record === 'diary' ? 'diary' : 'self.history'}/${key}.md`;
+    throw Error('日期无效');
+}
+export function readRecordFile(checkPath, limit = RECORD_BYTES) {
+    const file = checkPath();
+    const before = fileStat(file);
+    if (!before)
+        return;
+    if (before.size > limit)
+        throw Object.assign(new Error('Companion record exceeds 2 MiB'), { code: 'RECORD_OVERSIZE' });
+    const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+        const opened = fstatSync(fd);
+        if (!opened.isFile() || opened.nlink !== 1 || !sameInode(opened, before) || opened.size !== before.size)
+            throw Error('Companion record file changed');
+        const bytes = readFileSync(fd), after = fstatSync(fd);
+        checkPath();
+        if (!sameInode(fileStat(file), opened) || after.size !== opened.size ||
+            after.mtimeMs !== opened.mtimeMs || after.ctimeMs !== opened.ctimeMs || bytes.length !== opened.size)
+            throw Error('Companion record file changed');
+        return bytes;
+    }
+    finally {
+        closeSync(fd);
+    }
+}
+function fileEntry(key, bytes, requestId = '') {
+    let text;
+    try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    }
+    catch {
+        text = null;
+    }
+    return { ...key, bytes, text, ...(text === null ? { textError: RECORD_TEXT_ERROR } : {}),
+        version: key.record === 'self' && !bytes.length ? '0' : sha256(Buffer.from(text ?? bytes)).slice(0, 12),
+        sha256: sha256(bytes), nonempty: Boolean(text?.trim()), requestId };
+}
+export class MemoryRecords {
+    host;
+    scope;
+    assertCurrent;
+    mode = 'file';
+    constructor(host, scope, assertCurrent) {
+        this.host = host;
+        this.scope = scope;
+        this.assertCurrent = assertCurrent;
+    }
+    file(key) {
+        this.assertCurrent();
+        return companionWritingFile(this.host, this.scope, recordPath(key));
+    }
+    readFile(key) {
+        const bytes = readRecordFile(() => this.file(key));
+        return bytes && fileEntry(key, bytes);
+    }
+    async read(key) {
+        return this.readFile(key);
+    }
+    async write(input) {
+        return this.writeFile(input);
+    }
+    writeFile(input) {
+        input.validate?.();
+        const { record, key, bytes, expected, openDays, missingDays, requestId, source } = input;
+        const identity = { record, key }, checkPath = () => this.file(identity);
+        const file = checkPath();
+        if (this.mode === 'readonly')
+            return { status: 'unavailable' };
+        if (bytes.length > RECORD_BYTES)
+            throw Error('Companion record exceeds 2 MiB');
+        let partial;
+        if (record === 'self-snapshot')
+            partial = clearSnapshotPartial(file, key);
+        const entry = this.readFile(identity), current = entry?.version ?? '0';
+        if (record === 'self-snapshot' && entry)
+            return { status: 'existing', entry, exported: true };
+        if (record === 'diary' && source !== 'migrated' && source !== 'reupgrade' && !openDays?.includes(key)) {
+            if (!missingDays?.includes(key) || entry)
+                return { status: 'closed' };
+        }
+        else if (record === 'diary' && entry && expected === undefined) {
+            return { status: 'expected-version', entry };
+        }
+        else if (record !== 'self-snapshot' && (expected ?? '0') !== current) {
+            return { status: 'stale', entry };
+        }
+        publishRecord(file, bytes, checkPath, partial ? linkSync : undefined, partial);
+        const saved = partial ? this.readFile(identity) : fileEntry(identity, bytes, requestId);
+        return { status: 'written', entry: saved, exported: true };
+    }
+}
+//# sourceMappingURL=store.js.map

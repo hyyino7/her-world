@@ -1,0 +1,51 @@
+import type { PetCoreHost } from '../../core/index.js';
+import { type CompanionWritingScope } from './companion-writing.js';
+export declare const RECORD_BYTES: number;
+export declare const RECORD_TEXT_ERROR = "\u8FD9\u4E00\u4EFD\u4E0D\u662F\u6709\u6548\u7684\u6587\u5B57\uFF0C\u53EA\u80FD\u6309\u539F\u6837\u5BFC\u51FA\u3002";
+export declare const RECORDS_UNAVAILABLE = "\u8BB0\u5FC6\u5E93\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u7A0D\u540E\u518D\u5199\u3002";
+export declare const sha256: (bytes: Buffer) => string;
+export type RecordKind = 'diary' | 'self' | 'self-snapshot';
+export type RecordSource = 'migrated' | 'review' | 'owner' | 'console' | 'restore' | 'reupgrade';
+export type RecordMode = 'file' | 'bank' | 'readonly';
+export interface RecordKey {
+    record: RecordKind;
+    key: string;
+}
+export interface RecordEntry extends RecordKey {
+    version: string;
+    bytes: Buffer;
+    text: string | null;
+    textError?: string;
+    sha256: string;
+    nonempty: boolean;
+    requestId: string;
+}
+export interface RecordWrite extends RecordKey {
+    bytes: Buffer;
+    requestId: string;
+    source: RecordSource;
+    expected?: string;
+    openDays?: readonly string[];
+    missingDays?: readonly string[];
+    validate?: () => void;
+}
+export interface RecordReceipt {
+    status: 'written' | 'existing' | 'stale' | 'expected-version' | 'closed' | 'unavailable' | 'unknown';
+    entry?: RecordEntry;
+    exported?: boolean;
+}
+export type RecordHost = Pick<PetCoreHost, 'workspace'>;
+export declare function recordPath({ record, key }: RecordKey): string;
+export declare function readRecordFile(checkPath: () => string, limit?: number): NonSharedBuffer | undefined;
+export declare class MemoryRecords {
+    readonly host: RecordHost;
+    readonly scope: CompanionWritingScope;
+    readonly assertCurrent: () => void;
+    mode: RecordMode;
+    constructor(host: RecordHost, scope: CompanionWritingScope, assertCurrent: () => void);
+    file(key: RecordKey): string;
+    readFile(key: RecordKey): RecordEntry | undefined;
+    read(key: RecordKey): Promise<RecordEntry | undefined>;
+    write(input: RecordWrite): Promise<RecordReceipt>;
+    private writeFile;
+}
