@@ -56,6 +56,7 @@ interface BankIndex {
     records: BankRecord[];
     exports: ExportReceipt[];
 }
+export declare function diaryRequestPrefix(storageId: string, sessionId: string, turn: number): string;
 export declare function recordPath({ record, key }: RecordKey): string;
 export declare function readRecordFile(checkPath: () => string, limit?: number): NonSharedBuffer | undefined;
 type DiaryIndexEntry = Pick<RecordEntry, 'requestId' | 'version' | 'nonempty'>;
@@ -76,6 +77,7 @@ export declare class MemoryRecords {
     pause(error: unknown): void;
     loadDiaryIndex(): Promise<void>;
     diaryStatus(day: string): DiaryIndexEntry | null | undefined;
+    private rememberDiary;
     awaitWriteReady(): Promise<boolean>;
     file(key: RecordKey): string;
     readFile(key: RecordKey): RecordEntry | undefined;

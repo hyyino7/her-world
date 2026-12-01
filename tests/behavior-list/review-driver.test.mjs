@@ -7,6 +7,7 @@ import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
 import {formatLocalTime} from '#dsh-world/timeContext';
 import {fixture,ownerPlan,until,value} from './fixture.mjs';
 import {prepareMemory} from './policy-evidence.mjs';
+import {diaryRequestPrefix} from '../../dist/src/memory/records/store.js';
 
 const date = '2026-11-15';
 const beforeEvening = new Date(2026,10,15,22,59).toISOString();
@@ -40,7 +41,15 @@ async function startReview(f,t,{time='23:00',compactAfterReview=false}={}) {
 
 async function writeDiary(f, review, content) {
   const turn = await f.begin(review.home.id,review.message);
-  await f.tool(turn,'write',{file_path:diary(f),content});
+  const records = f.host.records.forWorkspace('world');
+  if (records.mode === 'bank') {
+    const binding = f.host.workspace.homeScope();
+    const requestId = diaryRequestPrefix(binding.storageId, review.home.id, turn.turn) + '"synthetic-call"]';
+    const result = await records.write({record:'diary',key:review.message.source.reviewDay,bytes:Buffer.from(content),
+      requestId,source:'review',openDays:[review.message.source.reviewDay]});
+    assert.equal(result.status,'written');
+    assert.equal(result.exported,true);
+  } else await f.tool(turn,'write',{file_path:diary(f),content});
   return turn;
 }
 
@@ -174,6 +183,7 @@ test('回顾后的整理请求重启只结清一次，并认可已完成的原�
     await f.life.control('world',true);
     const home=await f.home();
     assert.equal(home.id,id);
+    await until(()=>f.host.native.companionPorts.get('isRunningLifeHome')?.(id),'原 home 的生活线已启动');
     assert.deepEqual(request(),alreadyCommitted?undefined:original);
     sub.mock.timers.tick(1000);
     await until(()=>!request(),'Memory 结清原 home 的回顾整理请求');

@@ -12,6 +12,9 @@ const fromBank = ({ record, key, version, bytes, text, text_error, sha256, nonem
     record, key, version: String(version), bytes: Buffer.from(bytes, 'base64'), text, textError: text_error,
     sha256, nonempty, requestId: request_id,
 });
+export function diaryRequestPrefix(storageId, sessionId, turn) {
+    return 'turn:' + JSON.stringify([storageId, sessionId, turn]).slice(0, -1) + ',';
+}
 export function recordPath({ record, key }) {
     if (record === 'self' && key === 'self')
         return 'self.md';
@@ -112,6 +115,13 @@ export class MemoryRecords {
         this.assertCurrent();
         return this.diaryIndex.get(day);
     }
+    rememberDiary(entry) {
+        if (entry.record !== 'diary')
+            return;
+        const previous = this.diaryIndex.get(entry.key);
+        if (this.mode !== 'bank' || !previous || Number(entry.version) >= Number(previous.version))
+            this.diaryIndex.set(entry.key, entry.text === null ? null : entry);
+    }
     async awaitWriteReady() {
         if (!this.starting)
             return true;
@@ -188,6 +198,8 @@ export class MemoryRecords {
         }
         this.assertCurrent();
         const entry = saved.entry ? fromBank(saved.entry) : undefined;
+        if (entry && saved.status === 'written')
+            this.rememberDiary(entry);
         if (!publish || !entry || (saved.status !== 'written' && saved.status !== 'existing'))
             return { status: saved.status, entry };
         let exported = false;
@@ -251,6 +263,8 @@ export class MemoryRecords {
         }
         publishRecord(file, bytes, checkPath, partial ? linkSync : undefined, partial);
         const saved = partial ? this.readFile(identity) : fileEntry(identity, bytes, requestId);
+        if (saved)
+            this.rememberDiary(saved);
         return { status: 'written', entry: saved, exported: true };
     }
 }

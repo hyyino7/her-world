@@ -389,7 +389,7 @@ export class CompanionLife {
                 if (!active() || !member(session.id))
                     throw Error('Review workspace or home changed');
                 return reviewDiaryStatus(host, { id: bound.id, directory: bound.library.paths.directory, timeZone: this.timeZone,
-                    sessionIds: this.current().sessionIds, isHome: id => this.isHome(id) }, day, session, messageId);
+                    sessionIds: this.current().sessionIds, isHome: id => this.isHome(id) }, day, session, messageId, host.records.forWorkspace(bound.id), bound.scope.storageId);
             },
             afterReview: () => {
                 if (!active() || !this.preferences.compactAfterReview || !this.running())
