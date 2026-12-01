@@ -26,7 +26,7 @@ export interface Appointment extends AppointmentReference {id: string; version: 
 
 interface OpeningLine {text: string; at: string; dependencies: Dependencies}
 interface OpeningProjection {
-  people: OpeningLine[];
+  people: {name: string; directory: string; dependencies: Dependencies}[];
   notes: OpeningLine[];
   dialogue: (OpeningLine & {role: (UserMessage | AssistantMessage)['role']; occasion: string})[];
 }
@@ -37,7 +37,7 @@ export function formatOpening(projection: OpeningProjection | undefined, ownerAt
   const time = (at: string) => formatLocalTime(new Date(at), zone).slice(0, 16).replace('T', ' ');
   const lines = ['【开场】'];
   if (ownerAt !== undefined && now - ownerAt > dayMs) lines.push(`上次和主人说话是${relativeTime(ownerAt, now, zone)}。`);
-  if (people.length) lines.push('人物：', ...people.map(row => row.text));
+  if (people.length) lines.push('人物：', ...people.map(row => `- ${row.name}：${row.directory}`));
   if (missed.length) lines.push('错过的约定：', ...missed.map(row => `- ${row.text}（约在 ${appointmentTime(row.when, zone)}）`));
   if (notes.length) lines.push('我最近记下的：', ...notes.map(row => `- ${time(row.at)} ${row.text}`));
   if (dialogue.length) lines.push(

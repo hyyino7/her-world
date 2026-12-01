@@ -968,10 +968,8 @@ class MemoryPort:
                      "dependencies": self.memory_dependencies(row)} for row in self.authored_rows(conn, EPISODE)]
 
     @staticmethod
-    def person_directory(row: dict) -> tuple[str, str, str]:
-        meta = row["metadata"]
-        name = meta["pet_person_key"]
-        return name, row["content"], f"id={row['id']} version={meta.get('pet_version', row['version'])}"
+    def person_directory(row: dict) -> tuple[str, str]:
+        return row["metadata"]["pet_person_key"], row["content"]
 
     def opening(self, scope: dict, *, notes: int, turns: int) -> dict:
         self.authorize(scope)
@@ -979,25 +977,25 @@ class MemoryPort:
             raise ValueError("invalid opening limits")
         result = {"notes": [], "people": [], "dialogue": []}
         with self.service.db.exclusive() as conn:
-            def project(row, text):
+            def project(row, fields):
                 dependencies = self.memory_dependencies(row)
                 if self.validate(scope, **dependencies)["decision"] == "eligible":
-                    return {"text": text, "at": row["created_at"], "dependencies": dependencies}
+                    return {**fields, "dependencies": dependencies}
             if notes:
                 authored = sorted((row for kind in (FACT, PROMISE, EPISODE) for row in self.authored_rows(conn, kind)),
                                   key=lambda row: (row["created_at"], row["id"]), reverse=True)
                 for row in authored:
-                    item = project(row, row["content"])
+                    item = project(row, {"text": row["content"], "at": row["created_at"]})
                     if item:
                         result["notes"].append(item)
                     if len(result["notes"]) == notes:
                         break
                 result["notes"].reverse()
             for row in sorted(self.authored_rows(conn, PERSON), key=lambda row: row["metadata"]["pet_person_key"]):
-                name, directory, reference = self.person_directory(row)
-                item = project(row, f"{name}｜目录：{directory}｜{reference}")
+                name, directory = self.person_directory(row)
+                item = project(row, {"name": name, "directory": directory})
                 if item:
-                    result["people"].append({**item, "name": name})
+                    result["people"].append(item)
             if turns:
                 result["dialogue"] = self.opening_dialogue(scope, turns)
         return result
@@ -1097,12 +1095,13 @@ class MemoryPort:
                 return re.sub(r"\s*(?:（[^）]*）|\([^)]*\))$", "", key)
             lines = []
             for row in sorted(cards, key=lambda card: card["metadata"]["pet_person_key"]):
-                key, content, reference = self.person_directory(row)
+                key, content = self.person_directory(row)
                 if name and name not in key:
                     continue
                 decision = self.validate(scope, **self.memory_dependencies(row))["decision"]
                 directory = content if decision == "eligible" else ""
-                lines.append(f"{key}｜目录：{directory}｜{reference}")
+                version = row["metadata"].get("pet_version", row["version"])
+                lines.append(f"{key}｜目录：{directory}｜id={row['id']} version={version}")
                 if decision == "ineligible":
                     lines.append("  需要看看：依据的原话已经撤回或改过")
                 elif decision == "unknown":

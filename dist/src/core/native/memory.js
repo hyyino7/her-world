@@ -16,7 +16,7 @@ export function formatOpening(projection, ownerAt, now, zone, name, missed = [])
     if (ownerAt !== undefined && now - ownerAt > dayMs)
         lines.push(`上次和主人说话是${relativeTime(ownerAt, now, zone)}。`);
     if (people.length)
-        lines.push('人物：', ...people.map(row => row.text));
+        lines.push('人物：', ...people.map(row => `- ${row.name}：${row.directory}`));
     if (missed.length)
         lines.push('错过的约定：', ...missed.map(row => `- ${row.text}（约在 ${appointmentTime(row.when, zone)}）`));
     if (notes.length)

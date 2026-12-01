@@ -25,7 +25,11 @@ interface OpeningLine {
     dependencies: Dependencies;
 }
 interface OpeningProjection {
-    people: OpeningLine[];
+    people: {
+        name: string;
+        directory: string;
+        dependencies: Dependencies;
+    }[];
     notes: OpeningLine[];
     dialogue: (OpeningLine & {
         role: (UserMessage | AssistantMessage)['role'];

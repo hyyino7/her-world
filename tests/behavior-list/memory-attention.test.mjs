@@ -39,15 +39,26 @@ test('MA-B1 开场附最近自写记忆和原话，第二轮只追加提醒', as
   const saved = await f.tool(seed, 'pet_memory_remember', {kind:'事实', subject:'主人', mode:'本人说',
     content:'主人明天去见同事。', evidence_quotes:['我明天去见同事。']});
   assert.ok(saved.memoryId, JSON.stringify(saved));
+  const directory = '我和主人提到的工作伙伴';
+  const card = await f.tool(seed, 'pet_memory_remember', {kind:'人物', subject:'同事',
+    content:directory, evidence_quotes:['我明天去见同事。']});
+  assert.ok(card.memoryId, JSON.stringify(card));
   const takeover = owner('合成补充，我还要带纸灯。');
   await f.emit('agent/inbox/inserted', {agent:seed.agent, message:takeover});
   await f.step(seed, [takeover]);
   await f.end(seed, 'completed', '合成旧回复');
   const one = await f.service('petMemory').connection.call('opening', {notes:1, turns:1});
+  assert.equal(one.people.length, 1);
+  assert.deepEqual(Object.keys(one.people[0]).sort(), ['dependencies','directory','name']);
+  assert.equal(one.people[0].name, '同事');
+  assert.equal(one.people[0].directory, directory);
   assert.deepEqual(one.dialogue.map(row => row.text), ['合成旧原话，我明天去见同事。', '合成补充，我还要带纸灯。', '合成旧回复']);
   const id = await f.create('opening-face');
   const first = await f.begin(id, owner('合成新问题'));
   const [block] = opening(first.injections);
+  assert.deepEqual(text(block).split('\n').slice(1, 3), ['人物：', `- 同事：${directory}`]);
+  assert.ok(!text(block).includes(card.memoryId));
+  assert.equal(await f.tool(first, 'pet_memory_people', {name:'同事'}), `同事｜目录：${directory}｜id=${card.memoryId} version=${card.revision}`);
   assert.match(text(block), /我最近记下的：[\s\S]+主人明天去见同事。/);
   assert.match(text(block), /主人（当面）：合成旧原话，我明天去见同事。/);
   assert.match(text(block), /Fixture（当面）：合成旧回复/);
