@@ -60,7 +60,7 @@ export function createLifeSourceAdapter(ctx:Context,host:PetCoreHost,accepts:(se
         install:agent=>!review && host.native.measureOff?.has('lifeTools') ? () => {} : restrictLifeTools(host.native.toolTable,agent.ctx.tools,lifeInheritedToolNames(ctx.tools,agent,review),review),
         allows:exec=>lifeToolAllowed(host.native.toolTable,exec.name,review),
         denial:review
-          ?'自主回顾不能使用 bash、edit 或编程工具；读日记和自述用原生 read，写日记用 pet_diary_write，改自述用 pet_self_write。'
+          ?'自主回顾不能使用 write、edit、bash 或编程工具；读日记和自述用原生 read，写日记用 pet_diary_write，改自述用 pet_self_write。'
           :'自主生活仅使用当前生活能力；普通主人对话仍沿用原生工具权限',
       },
       memoryObservation:{

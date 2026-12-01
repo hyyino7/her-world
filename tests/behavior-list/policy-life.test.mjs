@@ -107,6 +107,9 @@ async function reviewFiles(t, now = new Date(2026,10,13,12).toISOString()) {
 test('回顾文件守卫按 cwd 解析，以原 token 复核软链并在主人接管后释放权限',async t=>{
   const {f,home,diary,setCwd,begin,prepare} = await reviewFiles(t);
   let active = await begin('2026-11-12');
+  await assert.rejects(f.tool(active,'bash',{}),{
+    message:'自主回顾不能使用 write、edit、bash 或编程工具；读日记和自述用原生 read，写日记用 pet_diary_write，改自述用 pet_self_write。',
+  });
   const self = await prepare(active,'.chatpet/self.md');
   assert.equal(self.check(),undefined);
   await self.finish();
