@@ -7,6 +7,15 @@
   },
   "entries": [
     {
+      "id": "MA-B9",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B9 动静和上次主人发言只逐条读取会话末尾",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
       "id": "MA-B4",
       "categories": [],
       "level": "L1",

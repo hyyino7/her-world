@@ -172,6 +172,44 @@ test('MA-B6 别处原话只报条数和说话人，按场合翻过后清零', as
   await f.end(second);
 });
 
+test('MA-B9 动静和上次主人发言只逐条读取会话末尾', async t => {
+  const f = await fixture(t, {life:false, economy:false});
+  const native = f.host.native, reader = 'owner-b', other = await f.create('bounded-dialogue');
+  const scope = native.nativeScopeFor(reader);
+  assert.ok(scope);
+  const store = f.host.workspace.runtime.store, now = Date.now();
+  const ids = [];
+  const put = (id, at, origin = 'owner_statement', locator = `dsh:${other}:${id}`) => {
+    ids.push(id);
+    store.put('source', id, {sourceId:id, origin, actorId:'fixture', recordedAt:new Date(at).toISOString(),
+      occasion:'当面', locator, rootSourceIds:[], text:id});
+  };
+  store.transaction(() => {
+    for (let i = 0; i < 1000; i++) put(`old-${i}`, now - 2000 + i);
+    store.put('native-session-sources', other, ids);
+  });
+  const reads = [], get = store.get.bind(store);
+  t.mock.method(store, 'get', (kind, id) => {
+    if (kind === 'source') reads.push(id);
+    return get(kind, id);
+  });
+  assert.equal(native.activityContext(reader, scope, 'UTC'), '');
+  assert.deepEqual(reads.splice(0), ['old-999']);
+
+  put('recent-owner', now);
+  put('recent-reply', now, 'model_interpretation');
+  put('late-attached-fact', now - 5000, 'virtual_action', 'companion-fact:body:fixture');
+  store.put('native-session-sources', other, ids);
+  assert.match(native.activityContext(reader, scope, 'UTC'), /当面 有 2 条我在这边没看到，最后是Fixture（刚刚）/);
+  assert.deepEqual(reads.splice(0), ['late-attached-fact', 'recent-reply', 'recent-owner', 'old-999']);
+
+  t.mock.timers.tick(1);
+  put('current-owner', Date.now());
+  store.put('native-session-sources', other, ids);
+  assert.equal(native.lastOwnerDialogue(scope, ['current-owner']), now);
+  assert.deepEqual(reads, ['current-owner', 'late-attached-fact', 'recent-reply', 'recent-owner']);
+});
+
 test('MA-B8 生活开场没有每轮提醒，主人输入前的提醒不会成为原话', async t => {
   const f = await fixture(t, {policy:true, economy:false});
   await f.enable();

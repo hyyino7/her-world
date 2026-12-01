@@ -89,6 +89,7 @@ export declare class CoreNative {
     clearPreparedFacts(sessionId: string): void;
     observeFacts(sessionId: string, facts: readonly CompanionFact[], scope?: NativeScope): string[];
     private workspaceDialogue;
+    private sessionDialogue;
     lastOwnerDialogue(scope: NativeScope, exclude: readonly string[]): number | undefined;
     activityContext(sessionId: string, scope: NativeScope, zone: string): string;
     private markActivityRead;

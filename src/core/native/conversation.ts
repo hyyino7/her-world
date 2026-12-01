@@ -320,59 +320,86 @@ export class CoreNative {
     this.runtime.store.put('native-session-sources',sessionId,[...new Set([...previous,...factIds])]);
     return factIds;
   }
-  private *workspaceDialogue(scope: NativeScope, except?: string) {
-    const store = this.runtime.store;
+  private *workspaceDialogue(scope: NativeScope, except?: string, oldest = -Infinity) {
     for (const id of this.browseSessions?.(scope) ?? []) {
-      if (id === except || this.isGuest(id)) continue;
-      for (const sourceId of store.get<string[]>('native-session-sources', id) ?? []) {
-        const source = store.get<EvidenceSource>('source', sourceId);
-        if (!source?.locator?.startsWith(`dsh:${id}:`) ||
-          (source.origin !== 'owner_statement' && source.origin !== 'model_interpretation')) continue;
-        if (source.occasion === evidenceOccasions.tv || source.occasion === evidenceOccasions.envelope) continue;
-        yield source;
-      }
+      if (id !== except && !this.isGuest(id)) yield {id, rows: this.sessionDialogue(id, oldest)};
+    }
+  }
+  private *sessionDialogue(sessionId: string, oldest: number) {
+    const store = this.runtime.store;
+    const ids = store.get<string[]>('native-session-sources', sessionId) ?? [];
+    const locator = `dsh:${sessionId}:`;
+    for (let index = ids.length - 1; index >= 0; index--) {
+      const source = store.get<EvidenceSource>('source', ids[index]);
+      // Native dialogue is appended when observed. A shared fact may be attached
+      // to this session long after its original observation, so it cannot end the scan.
+      if (!source?.locator?.startsWith(locator) ||
+        (source.origin !== 'owner_statement' && source.origin !== 'model_interpretation')) continue;
+      const at = Date.parse(source.recordedAt);
+      if (at < oldest) break;
+      if (!Number.isFinite(at) || source.occasion === evidenceOccasions.tv || source.occasion === evidenceOccasions.envelope) continue;
+      yield {source, at};
     }
   }
   lastOwnerDialogue(scope: NativeScope, exclude: readonly string[]): number | undefined {
     const skipped = new Set(exclude);
     let last: number | undefined;
-    for (const source of this.workspaceDialogue(scope)) {
-      if (source.origin !== 'owner_statement' || skipped.has(source.sourceId)) continue;
-      const at = Date.parse(source.recordedAt);
-      if (at > (last ?? -Infinity)) last = at;
+    for (const {rows} of this.workspaceDialogue(scope)) {
+      for (const {source, at} of rows) {
+        if (source.origin !== 'owner_statement' || skipped.has(source.sourceId)) continue;
+        if (last === undefined || at > last) last = at;
+        break;
+      }
     }
     return last;
   }
   activityContext(sessionId: string, scope: NativeScope, zone: string): string {
-    const at = Date.now(), rows = [...this.workspaceDialogue(scope, sessionId)];
-    let view = this.activityReads.get(sessionId);
+    const now = Date.now(), view = this.activityReads.get(sessionId);
     if (!view || !matchesNativeScope(view.scope, scope)) {
-      view = {scope, positions: new Map()};
-      for (const occasion of browseOccasions) view.positions.set(occasion, {
-        at, seen: new Set(rows.filter(row => row.occasion === occasion && Date.parse(row.recordedAt) === at).map(row => row.sourceId)),
-      });
-      this.activityReads.set(sessionId, view);
+      const positions = new Map<EvidenceOccasion, {at: number; seen: Set<string>}>();
+      for (const occasion of browseOccasions) positions.set(occasion, {at:now, seen:new Set()});
+      for (const {rows} of this.workspaceDialogue(scope, sessionId, now)) {
+        for (const {source, at} of rows) {
+          if (at === now && source.occasion) positions.get(source.occasion)?.seen.add(source.sourceId);
+        }
+      }
+      this.activityReads.set(sessionId, {scope, positions});
       return '';
     }
-    const lines = [];
-    for (const occasion of browseOccasions) {
-      const position = view.positions.get(occasion)!;
-      const unread = rows.filter(row => row.occasion === occasion && (Date.parse(row.recordedAt) > position.at ||
-        Date.parse(row.recordedAt) === position.at && !position.seen.has(row.sourceId)));
-      if (!unread.length) continue;
-      const newest = unread.reduce((a, b) => a.recordedAt > b.recordedAt ? a : b);
-      const speaker = newest.origin === 'owner_statement' ? '主人' : this.runtime.identity().displayName;
-      lines.push(`- ${occasion} 有 ${unread.length} 条我在这边没看到，最后是${speaker}（${relativeTime(Date.parse(newest.recordedAt), at, zone)}）。要看就用 pet_memory_browse 按这个场合翻。`);
+    const oldest = Math.min(...Array.from(view.positions.values(), position => position.at));
+    const unread = new Map<EvidenceOccasion, {count: number; at: number; source: EvidenceSource; sessionId: string}>();
+    for (const {id, rows} of this.workspaceDialogue(scope, sessionId, oldest)) {
+      for (const {source, at} of rows) {
+        const occasion = source.occasion;
+        if (!occasion) continue;
+        const position = view.positions.get(occasion);
+        if (!position || at < position.at || at === position.at && position.seen.has(source.sourceId)) continue;
+        const group = unread.get(occasion);
+        if (!group || at > group.at || at === group.at && id !== group.sessionId) {
+          unread.set(occasion, {count:(group?.count ?? 0) + 1, at, source, sessionId:id});
+        } else {
+          group.count++;
+        }
+      }
     }
+    const lines = browseOccasions.flatMap(occasion => {
+      const group = unread.get(occasion);
+      if (!group) return [];
+      const speaker = group.source.origin === 'owner_statement' ? '主人' : this.runtime.identity().displayName;
+      return [`- ${occasion} 有 ${group.count} 条我在这边没看到，最后是${speaker}（${relativeTime(group.at, now, zone)}）。要看就用 pet_memory_browse 按这个场合翻。`];
+    });
     return lines.length ? ['别处的动静（只是让我知道，不是对我说的话，看不看由我决定）：', ...lines].join('\n') : '';
   }
   private markActivityRead(sessionId: string, scope: NativeScope, occasion: EvidenceOccasion) {
     const view = this.activityReads.get(sessionId);
     if (!view || !matchesNativeScope(view.scope, scope)) return;
-    const at = Date.now(), seen = new Set<string>();
-    for (const source of this.workspaceDialogue(scope, sessionId))
-      if (source.occasion === occasion && Date.parse(source.recordedAt) === at) seen.add(source.sourceId);
-    view.positions.set(occasion, {at, seen});
+    const now = Date.now(), seen = new Set<string>();
+    for (const {rows} of this.workspaceDialogue(scope, sessionId, now)) {
+      for (const {source, at} of rows) {
+        if (source.occasion === occasion && at === now) seen.add(source.sourceId);
+      }
+    }
+    view.positions.set(occasion, {at:now, seen});
   }
   async finishTurn(sessionId: string, turn: number, result: NativeRunResult): Promise<void> {
     this.#attention.finishTurn(sessionId, turn);
