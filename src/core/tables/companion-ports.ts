@@ -25,6 +25,7 @@ interface Ports {
   isRunningLifeHome(sessionId: string): boolean;
   lifeTransactionsBusy(scope: HomeBinding): boolean;
   applyHomeArrival(scope: HomeBinding, sessionId: string): boolean;
+  recordsReady(scope: HomeBinding): boolean;
   readyCompactionMaterial(agent: Agent): ReadyCompaction | undefined;
   reportCompactionLanding(agent: Agent, materialId: string, compactionId: string | null): void;
 }
@@ -43,6 +44,7 @@ export class CompanionPorts {
     isRunningLifeHome: new RegistrationTable(),
     lifeTransactionsBusy: new RegistrationTable(),
     applyHomeArrival: new RegistrationTable(),
+    recordsReady: new RegistrationTable(),
     readyCompactionMaterial: new RegistrationTable(),
     reportCompactionLanding: new RegistrationTable(),
   };

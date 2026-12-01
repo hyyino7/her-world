@@ -91,6 +91,15 @@ export class CoreRecords {
             void records.start(service => this.activate(service, binding));
         return records;
     }
+    isCurrent(records) {
+        try {
+            records.assertCurrent();
+            return this.active?.records === records;
+        }
+        catch {
+            return false;
+        }
+    }
     async saveSelf(workspaceId, expectedRevision, value, validate, requestId = randomUUID()) {
         validate?.();
         check(typeof value === 'string' && Buffer.byteLength(value) <= 64 * 1024, 'Invalid self-description');

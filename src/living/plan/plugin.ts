@@ -295,6 +295,7 @@ export class CompanionLife {
   private async startRuntime(resumed = false) {
     if (this.runtime || !this.binding || !this.enabled || !this.isOpen()) return;
     const bound = this.binding, native = this.native(), host = this.host;
+    if (host.native.companionPorts.get('recordsReady')?.(bound.scope) === false) return;
     const canStart = () => this.isOpen() && this.enabled && this.isCurrentBinding(bound);
     lookupLifeOutlet(this.ctx, host, 'desktop')?.pause();
     await this.ctx.get('petTranscripts')?.restore();

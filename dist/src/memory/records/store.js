@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, linkSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, linkSync, openSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { companionWritingFile } from './companion-writing.js';
 import { clearSnapshotPartial, exportRecord, fileStat, publishRecord, sameInode } from './export.js';
 export const RECORD_BYTES = 2 * 1024 * 1024;
@@ -60,6 +61,8 @@ export class MemoryRecords {
     mode = 'file';
     bank;
     progressMessage;
+    ready = false;
+    diaryIndex = new Map();
     starting;
     sealed = false;
     pending = new Set();
@@ -69,11 +72,45 @@ export class MemoryRecords {
         this.assertCurrent = assertCurrent;
     }
     start(activate) {
-        this.starting ??= activate(this).catch(error => {
-            this.mode = 'readonly';
-            this.progressMessage = `日记和自述：迁移暂停：${error instanceof Error ? error.message : String(error)}`;
-        });
+        this.starting ??= activate(this);
         return this.starting;
+    }
+    pause(error) {
+        this.mode = 'readonly';
+        this.progressMessage = `日记和自述：迁移暂停：${error instanceof Error ? error.message : String(error)}`;
+    }
+    async loadDiaryIndex() {
+        this.assertCurrent();
+        const entries = new Map();
+        if (this.mode === 'bank') {
+            const { records } = await this.bankIndex();
+            for (const row of records)
+                if (row.record === 'diary')
+                    entries.set(row.key, { requestId: row.request_id, version: String(row.version), nonempty: row.nonempty });
+        }
+        else {
+            const directory = join(this.scope.directory, 'diary');
+            for (const name of readdirSync(directory)) {
+                const day = /^(\d{4}-\d{2}-\d{2})\.md$/.exec(name)?.[1];
+                if (!day)
+                    continue;
+                try {
+                    const entry = this.readFile({ record: 'diary', key: day });
+                    if (entry)
+                        entries.set(day, entry.text === null ? null : entry);
+                }
+                catch {
+                    entries.set(day, null);
+                }
+            }
+        }
+        this.assertCurrent();
+        this.diaryIndex = entries;
+        this.ready = true;
+    }
+    diaryStatus(day) {
+        this.assertCurrent();
+        return this.diaryIndex.get(day);
     }
     async awaitWriteReady() {
         if (!this.starting)

@@ -13,6 +13,7 @@ import { registerWorldPrompt, retireLegacyPrompt, retireDynamicContext } from '.
 import { WorldRecall } from './recall.js';
 import { NativeMemory } from './memory.js';
 import {coldRecordStart, migrateRecords} from '../../memory/records/migrate.js';
+import {sameHomeBinding} from '../home-binding.js';
 import { Rejection } from '../storage.js';
 import type { PetWorld } from '../../world/service.js';
 import {matchesNativeScope,type NativeScope,type NativeSourceSelection} from './conversation.js';
@@ -60,10 +61,25 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
   host.native.resolveNativeScope=nativeScopeFor;
   const coldRecords = coldRecordStart(ctx, host.workspace.runtime.config.dataDir);
   const recordMemory = host.native.memory;
-  if (recordMemory) host.records.activate = async (records, binding) => {
-    records.mode = 'readonly';
-    records.bank = await recordMemory.openRecordBank(binding, records.assertCurrent);
-    await migrateRecords(records, coldRecords);
+  const readiness = host.native.companionPorts.register('recordsReady', scope => {
+    try { return sameHomeBinding(host.workspace.homeScope(), scope) && host.records.forWorkspace(scope.workspaceId).ready; }
+    catch { return false; }
+  });
+  host.records.activate = async (records, binding) => {
+    try {
+      if (recordMemory) {
+        records.mode = 'readonly';
+        records.bank = await recordMemory.openRecordBank(binding, records.assertCurrent);
+        await migrateRecords(records, coldRecords);
+      }
+      await records.loadDiaryIndex();
+    } catch (error) {
+      if (!host.records.isCurrent(records)) return;
+      records.pause(error);
+      try { await records.loadDiaryIndex(); }
+      catch (indexError) { if (host.records.isCurrent(records)) records.pause(indexError); }
+    }
+    if (host.records.isCurrent(records)) ctx.emit('pet/core.changed', 'records.ready', binding);
   };
   const startRecords = () => {
     const binding = host.workspace.homeScope();
@@ -414,6 +430,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
   let stopped:Promise<void>|undefined;
   const stop=()=>stopped ??= (async()=>{
     stopRecordBinding();
+    readiness.revoke();
     stopUsage();
     historyClosing=true;historyReady.clear();historyPrepared.clear();stopHistoryStatus();
     await Promise.allSettled([...pending]);await archiveTail;

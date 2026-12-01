@@ -58,6 +58,7 @@ interface BankIndex {
 }
 export declare function recordPath({ record, key }: RecordKey): string;
 export declare function readRecordFile(checkPath: () => string, limit?: number): NonSharedBuffer | undefined;
+type DiaryIndexEntry = Pick<RecordEntry, 'requestId' | 'version' | 'nonempty'>;
 export declare class MemoryRecords {
     readonly host: RecordHost;
     readonly scope: CompanionWritingScope;
@@ -65,11 +66,16 @@ export declare class MemoryRecords {
     mode: RecordMode;
     bank?: RecordBank;
     progressMessage?: string;
+    ready: boolean;
+    private diaryIndex;
     private starting?;
     private sealed;
     private readonly pending;
     constructor(host: RecordHost, scope: CompanionWritingScope, assertCurrent: () => void);
     start(activate: (records: MemoryRecords) => Promise<void>): Promise<void>;
+    pause(error: unknown): void;
+    loadDiaryIndex(): Promise<void>;
+    diaryStatus(day: string): DiaryIndexEntry | null | undefined;
     awaitWriteReady(): Promise<boolean>;
     file(key: RecordKey): string;
     readFile(key: RecordKey): RecordEntry | undefined;

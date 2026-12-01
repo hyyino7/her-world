@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
-import {closeSync, constants, fstatSync, linkSync, openSync, readFileSync} from 'node:fs';
+import {closeSync, constants, fstatSync, linkSync, openSync, readFileSync, readdirSync} from 'node:fs';
+import {join} from 'node:path';
 import type {PetCoreHost} from '../../core/index.js';
 import {companionWritingFile, type CompanionWritingScope} from './companion-writing.js';
 import {clearSnapshotPartial, exportRecord, fileStat, publishRecord, sameInode} from './export.js';
@@ -78,10 +79,14 @@ function fileEntry(key: RecordKey, bytes: Buffer, requestId = ''): RecordEntry {
     sha256: sha256(bytes), nonempty: Boolean(text?.trim()), requestId};
 }
 
+type DiaryIndexEntry = Pick<RecordEntry,'requestId'|'version'|'nonempty'>;
+
 export class MemoryRecords {
   mode: RecordMode = 'file';
   bank?: RecordBank;
   progressMessage?: string;
+  ready = false;
+  private diaryIndex = new Map<string, DiaryIndexEntry | null>();
   private starting?: Promise<void>;
   private sealed = false;
   private readonly pending = new Set<Promise<unknown>>();
@@ -89,11 +94,41 @@ export class MemoryRecords {
   constructor(readonly host: RecordHost, readonly scope: CompanionWritingScope, readonly assertCurrent: () => void) {}
 
   start(activate: (records: MemoryRecords) => Promise<void>) {
-    this.starting ??= activate(this).catch(error => {
-      this.mode = 'readonly';
-      this.progressMessage = `日记和自述：迁移暂停：${error instanceof Error ? error.message : String(error)}`;
-    });
+    this.starting ??= activate(this);
     return this.starting;
+  }
+
+  pause(error: unknown) {
+    this.mode = 'readonly';
+    this.progressMessage = `日记和自述：迁移暂停：${error instanceof Error ? error.message : String(error)}`;
+  }
+
+  async loadDiaryIndex() {
+    this.assertCurrent();
+    const entries = new Map<string, DiaryIndexEntry | null>();
+    if (this.mode === 'bank') {
+      const {records} = await this.bankIndex();
+      for (const row of records) if (row.record === 'diary')
+        entries.set(row.key, {requestId:row.request_id, version:String(row.version), nonempty:row.nonempty});
+    } else {
+      const directory = join(this.scope.directory, 'diary');
+      for (const name of readdirSync(directory)) {
+        const day = /^(\d{4}-\d{2}-\d{2})\.md$/.exec(name)?.[1];
+        if (!day) continue;
+        try {
+          const entry = this.readFile({record:'diary', key:day});
+          if (entry) entries.set(day, entry.text === null ? null : entry);
+        } catch { entries.set(day, null); }
+      }
+    }
+    this.assertCurrent();
+    this.diaryIndex = entries;
+    this.ready = true;
+  }
+
+  diaryStatus(day: string) {
+    this.assertCurrent();
+    return this.diaryIndex.get(day);
   }
 
   async awaitWriteReady(): Promise<boolean> {
