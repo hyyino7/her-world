@@ -285,11 +285,11 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
 
 **第二段 B2–B7：开工核对后停止。**
 
-- 分支 `codex/review-driver`，起点 `3f45c9f`，开工时工作区干净。B2–B7 均未提交。
-- B2（本方案第 118 行）引用的 `src/world/life/runtime.js:145` 是 `say()`，`queued()` 实际在第 155 行。`reconcile()` 第 272–283 行查过原生日志后，即使消息不在队列，只要会话仍在运行也保留回执。方案列出的三种去向未说明 `sayOwn` 遇到这一状态时如何处理。
-- B4（本方案第 136–145 行）要求记录 `day` 和 `messageId`。`src/world/life/runtime.js:665–671` 无参调用 `afterReview`，`src/living/plan/plugin.ts:357–360` 和 `src/core/native/conversation.ts:169–174` 只转交会话 ID。方案未指定两个字段的取值路径，直接扩展 Core 回调会涉及「允许修改」之外的文件。
-- `git status --short --branch`、`git log -1 --oneline` 和 `nl -ba` 源码核对完成。按停止条件，仅记录本段结果。B2 修前失败测试、B5 凌晨日期复现、逐提交快测和最终构建、架构、行为清单、原生、打包检查均未运行。
-- C4 场景和实机往返、L3、主人验收均未验证。临时产品文案无。
+- 分支 `codex/review-driver`，起点 `99a4430`，开工时工作区干净。已核对上一轮两处补订：B2 允许会话运行中等待轮次事件，B4 请求字段按现有调用接口收敛。B2–B7 均未提交。
+- B2 第 119–120 行对 `expect()` 落盘失败给出不同去向。`src/world/life/runtime.js:300–305` 先在内存写下 `delivering` 和 `reviewWake` 再落盘，`:567–571` 在落盘后才调用 `say()`。如果落盘抛错，消息确定没交给 DSH，但两条内存回执已匹配。现有 home 可以在运行中打开（`src/world/life/home.js:38–43,53–63`）。这时按第 120 行调用 `reconcile(agent)` 会因 `agent.status === 'running'` 保留回执（`runtime.js:272–283`），`nextJob()` 仍被 `reviewWake` 拦住（`:313–325`），和第 119 行的清除以及 60 秒重试要求冲突。
+- `expect()` 还有一处落盘在登记回执前（`runtime.js:57–61,286–301`）。此处抛错时，提前记下了 `messageId` 但没有匹配的 `delivering`。第 120 行会把它走成「事件已结清」，也不会按确认未送入放回。续做前需明确 `expect()` 未完成时如何结清，以及从哪个点起由 `reconcile(agent)` 接手。
+- `git status --short --branch`、`git rev-parse --short HEAD`、`git log -5 --oneline`、`git show`、`git diff 05689fe..99a4430 -- docs/plans/review-driver.md` 和 `nl -ba` 完成起点与源码核对。`git diff --check` 通过，`git diff 99a4430..HEAD --stat` 仅有本文件的执行结果。B2 修前失败测试、B5 凌晨日期复现、逐提交快测和最终构建、架构、行为清单、原生、打包检查均未运行。
+- C4 场景和实机往返、L3、主人验收待验证。临时产品文案无。
 
 ## 审查结论
 
