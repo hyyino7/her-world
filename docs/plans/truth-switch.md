@@ -299,6 +299,7 @@
 - S5：`src/memory/client.ts`、`src/memory/plugin.ts`、`src/core/native/memory.ts`、`src/core/native/agent.ts`、`src/core/native/recall.ts`、`src/core/companion-sources.ts`、`src/core/companion-compaction.ts`、`src/memory/batch.ts`、`src/core/records.ts`、`src/core/index.ts`、`src/contracts/common.ts`、`src/core/tables/capabilities.ts`、`scripts/lib/offline-backup.mjs`（高风险，只改 `protectedCoreKinds` 一行）、`tests/infrastructure/offline-backup.test.mjs`
 - S6：`scripts/checks/check-truth-switch.mjs`、`scripts/checks/lib/**`
 - S7：`scripts/checks/lib/c4-compaction.mjs`
+- 回归修复（主人 2026-12-01 同意）：`scripts/migrate/inventory.mjs`（高风险，只让只读盘点认出尚未创建的迁移归档目录和还没建新记录表的旧 Bank）、`tests/core/measure-switches.test.ts`、`tests/regressions/audit-r5-install-receipt.test.mjs`（夹具补记录服务接线和能通过 S3 核对的合成旧 Bank）
 - S8：`scripts/migrate/records-checkpoint.mjs`（新增）、`tests/migrate/**`、`package.json`（只加 `scripts.check:records-checkpoint`）
 - 各提交：`dist/src/**`、`arch/layers.json`、`tests/behavior-list/**`（新增 `TS-*`：撤回三种结果和 `unresolved` 的判定、前身链补做、空散列墓碑、门禁覆盖每个入口且不挡日记和普通聊天、补做失败入口关闭、准备换包五种结果、setup 核对对象和处置每一行）；文档：`docs/architecture.md`（10.8 换包安全点和撤回日志两行，10.10 回退段，第 4 节）、`docs/decisions.md`、`docs/portability.md`、`docs/development.md`、`docs/product.md`
 - 不引入运行时依赖（setup 不做版本比较，不需要把 `semver` 移进 `dependencies`）。
