@@ -1215,6 +1215,10 @@ export function createLifeRuntime(deps) {
     }
     return {
         start, stop, planNext, checkAlarm, cancelAlarm, deliver, reschedule, reschedulePlan, notifyFacts, acceptsFactMessage,
+        diaryWindow: today => {
+            refreshState();
+            return {open:openDiaryDays(today), backfill:new Set(state.pendingReviews?.map(item => item.day))};
+        },
         snapshot: () => { refreshState(); planningFault(); return { homeSessionId: state.homeSessionId, alarm: state.alarm, review: state.review, pendingReviews: state.pendingReviews, spend: state.spend,
             currentPlan: state.currentPlan, planRevision: state.planRevision, planningRecovery: currentRecovery(), faults: faults.list() }; },
         /** Resolves once no alarm delivery is in flight (its durability flush can outlast the turn it starts). */

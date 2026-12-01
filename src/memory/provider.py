@@ -173,8 +173,7 @@ class MemoryPort:
         path = record_path(record, key)
         if source not in RECORD_SOURCES or not isinstance(request_id, str) or not request_id:
             raise ValueError("invalid record request")
-        if expected_version is not None and (not isinstance(expected_version, str) or
-                not re.fullmatch(r"0|[1-9][0-9]*", expected_version)):
+        if expected_version is not None and (not isinstance(expected_version, str) or len(expected_version) > 256):
             raise ValueError("invalid record version")
         content = record_bytes(bytes)
         sha256 = hashlib.sha256(content).hexdigest()

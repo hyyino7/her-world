@@ -1,7 +1,7 @@
 import type { CoreRuntime } from '../runtime.js';
 import type { NativeRunResult } from './result.js';
 import type { UserMessage, SessionEvent } from '@deepseek-ai/dsh-session';
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools';
+import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools';
 import type { NativeMemory } from './memory.js';
 import { type CompanionFact } from '../../contracts/interaction.js';
 import { type CompanionToolDeclaration, type SourceAdmission } from '../../contracts/tables.js';
@@ -19,6 +19,7 @@ export interface NativeScope extends CompanionBinding {
 export declare function matchesNativeScope(current: NativeScope | undefined, expected: NativeScope): boolean;
 export interface NativeSourceContext {
     readonly policyKey: string;
+    readonly reviewDay?: string;
     readonly guardDuringTakeover?: boolean;
     fileAccessKey?(): string;
     continueAfterInterrupt?(scope: NativeScope): () => void;
@@ -26,6 +27,11 @@ export interface NativeSourceContext {
 export type NativeSourceSelection = Extract<SourceAdmission<NativeSourceContext>, {
     kind: 'accepted';
 }>;
+export declare function companionRecordTools(write: (kind: 'diary' | 'self', args: {
+    day?: string;
+    text: string;
+    expected_version?: string;
+}, exec: ToolRunContext) => Promise<string>): (ToolDefinition & Pick<CompanionToolDeclaration, 'sources'>)[];
 type ResolvePlaybackEvidence = (sessionId: string, playbackId: string) => {
     text: string;
     occurredAt: number;

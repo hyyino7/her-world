@@ -310,6 +310,20 @@ export class CompanionLife {
     notifyWorld(bound) {
         this.living.changed(bound.scope);
     }
+    diaryWindow(scope, today) {
+        const bound = this.binding;
+        if (!bound || !this.isCurrentBinding(bound) || !sameHomeBinding(bound.scope, scope))
+            return;
+        if (this.runtime)
+            return this.runtime.diaryWindow(today);
+        const state = bound.home.readRaw();
+        const open = new Set([today]);
+        if (state.review && state.review.day < today)
+            open.add(state.review.day);
+        if (state.reviewWake)
+            open.add(state.reviewWake.day);
+        return { open, backfill: new Set(state.pendingReviews?.map(item => item.day)) };
+    }
     async startRuntime(resumed = false) {
         if (this.runtime || !this.binding || !this.enabled || !this.isOpen())
             return;
@@ -1037,7 +1051,8 @@ export function apply(ctx, config = {}) {
         const album = ports.register('lifeOwnsAlbum', isHome);
         const review = ports.register('isRunningLifeHome', isHome);
         const arrival = ports.register('applyHomeArrival', (scope, sessionId) => view.lookup('plan')?.value === life && life.applyHomeArrival(scope, sessionId));
-        return () => settleCleanup(transactions.revoke, album.revoke, review.revoke, arrival.revoke);
+        const diary = ports.register('diaryWindow', (scope, today) => view.lookup('plan')?.value === life ? life.diaryWindow(scope, today) : undefined);
+        return () => settleCleanup(transactions.revoke, album.revoke, review.revoke, arrival.revoke, diary.revoke);
     });
 }
 //# sourceMappingURL=plugin.js.map

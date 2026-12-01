@@ -64,6 +64,10 @@ export declare class CompanionLife {
     private synchronize;
     applyHomeArrival(scope: HomeBinding, sessionId: string): boolean;
     private notifyWorld;
+    diaryWindow(scope: HomeBinding, today: string): {
+        open: ReadonlySet<string>;
+        backfill: ReadonlySet<string>;
+    } | undefined;
     private startRuntime;
     private stopRuntime;
     private tick;

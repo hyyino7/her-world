@@ -79,6 +79,7 @@ export declare function createLifeRuntime(deps: LifeDeps): {
     reschedulePlan: () => void;
     /** Coalesce notifications, then discover unacknowledged domain references. */
     notifyFacts: () => void;
+    diaryWindow: (today: string) => {open: ReadonlySet<string>; backfill: ReadonlySet<string>};
     acceptsFactMessage: (sessionId: string, message: {id: string; source: unknown}) => boolean;
     snapshot: () => {
         homeSessionId: string | undefined;

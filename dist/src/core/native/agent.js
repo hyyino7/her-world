@@ -5,8 +5,11 @@ import { WorldRecall } from './recall.js';
 import { NativeMemory } from './memory.js';
 import { coldRecordStart, migrateRecords } from '../../memory/records/migrate.js';
 import { sameHomeBinding } from '../home-binding.js';
+import { formatLocalTime } from '#dsh-world/timeContext';
+import { closedDiaryMessage, diaryPermission, validDiaryDay } from '../../world/life/diary.js';
+import { diaryRequestPrefix, RECORDS_MIGRATING, RECORDS_UNAVAILABLE } from '../../memory/records/store.js';
 import { Rejection } from '../storage.js';
-import { matchesNativeScope } from './conversation.js';
+import { companionRecordTools, matchesNativeScope } from './conversation.js';
 import { installCompanionFoundation } from '../companion-foundation.js';
 import { withdrawCompactionCheckpoints } from '../companion-sources.js';
 import { installSourceFileGuard } from '../life-review-files.js';
@@ -297,6 +300,58 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         });
         ctx.effect(() => host.native.toolTable.register({ name: tool.name, sources: tool.sources }).revoke);
     }
+    const writingPreset = (agent) => companionPresetIds.some(id => id === host.workspace.currentPreset(agent.session));
+    const recordTools = companionRecordTools(async (record, args, exec) => {
+        const agent = exec.agent, saved = agent && turns.get(agent.id), binding = saved?.binding;
+        const source = saved?.recordSource;
+        if (!agent || !saved || saved.scope.guest || !binding || !source || !writingPreset(agent) ||
+            host.native.companionPorts.get('watchingTelevision')?.(agent.id))
+            throw Error('当前会话不能写日记和自述。');
+        const validate = () => {
+            exec.signal.throwIfAborted();
+            if (turns.get(agent.id) !== saved || !currentTurn(agent.id, saved) || !sameHomeBinding(host.workspace.homeScope(), binding))
+                throw Error('会话已离开原绑定工作区');
+        };
+        validate();
+        const key = record === 'self' ? 'self' : args.day;
+        const today = formatLocalTime(new Date(), host.records.timeZone).slice(0, 10);
+        let openDays, missingDays;
+        if (record === 'diary') {
+            if (!validDiaryDay(key))
+                throw Error('日期无效');
+            const window = host.native.companionPorts.get('diaryWindow')?.(binding, today);
+            const permission = diaryPermission(key, window?.open ?? new Set([today]), today, window?.backfill);
+            if (permission === 'closed' || (source === 'review' && key !== saved.reviewDay))
+                return closedDiaryMessage(key, today);
+            if (permission === 'open')
+                openDays = [key];
+            else
+                missingDays = [key];
+        }
+        const requestId = diaryRequestPrefix(binding.storageId, agent.id, saved.turn) + JSON.stringify(String(exec.callId)) + ']';
+        const records = host.records.forWorkspace(binding.workspaceId);
+        const result = await records.write({ record, key: key, bytes: Buffer.from(args.text), expected: args.expected_version,
+            source, requestId, openDays, missingDays, validate });
+        const object = record === 'diary' ? `${key} 的日记` : '自述';
+        const version = result.entry?.version ?? '0';
+        const text = result.entry?.textError ?? result.entry?.text ?? '';
+        switch (result.status) {
+            case 'written': return `已保存：${object}第 ${version} 版。`;
+            case 'stale': return `${object}刚被改过，现在是第 ${version} 版，最新内容如下：\n${text}`;
+            case 'expected-version': return `${key} 已经有日记（第 ${version} 版），内容如下；要重写就带上 expected_version。\n${text}`;
+            case 'closed': return closedDiaryMessage(key, today);
+            case 'unavailable': return RECORDS_UNAVAILABLE;
+            case 'migrating': return RECORDS_MIGRATING;
+            default: return '这次写入结果未知，先读一下当前版本再决定。';
+        }
+    });
+    for (const tool of recordTools) {
+        tools.register(tool, { when: ({ agent }) => {
+                const scope = agent && nativeScopeFor(agent.id);
+                return Boolean(agent && scope && !scope.guest && writingPreset(agent) && !host.native.companionPorts.get('watchingTelevision')?.(agent.id));
+            } });
+        ctx.effect(() => host.native.toolTable.register({ name: tool.name, sources: tool.sources }).revoke);
+    }
     // Background allowances stay on autonomous input only. DSH enforces native
     // permissions/cancellation for ordinary user work, without a second counter.
     ctx.tools.guard(exec => {
@@ -361,7 +416,11 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
             stepInputs = accepted;
             const selections = accepted.map(({ selection }) => selection);
             const foreground = selections.some(selection => selection.branch.turnKind === 'foreground');
+            const recordReview = selections.find(selection => selection.branch.toolSource === 'review');
             saved = { turn: payload.turn, scope, background: !foreground, extensionAdmissions: new Set(),
+                binding: host.workspace.homeScope(),
+                recordSource: selections.some(selection => selection.branch.toolSource === 'owner') ? 'owner' : recordReview ? 'review' : undefined,
+                reviewDay: recordReview?.context.reviewDay,
                 persistentToolGuard: selections.find(selection => selection.context.guardDuringTakeover) };
             if (!trackExtensions(saved, accepted))
                 return { kind: 'reject' };
@@ -397,6 +456,8 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
             stepInputs = admitted;
             if (admitted.length)
                 observe(payload, admitted, saved.scope, !!companion);
+            if (admitted.some(({ selection }) => selection.branch.toolSource === 'owner'))
+                saved.recordSource = 'owner';
             if (saved.background && admitted.some(({ selection }) => selection.branch.turnKind === 'foreground')) {
                 // A real owner input takes over this native turn; autonomous limits do
                 // not become a hidden cap on the owner's subsequent tool work.

@@ -106,7 +106,7 @@ export function createLifeSourceAdapter(ctx:Context,host:PetCoreHost,accepts:(se
         return {workspaceId:scope.workspaceId,root:scope.path,storageId:scope.storageId,sessionId,guest:scope.guest,
           reviewDay,writing:companionWritingScope(ctx,host)};
       }:undefined;
-      const context:LifeSourceContext={sessionId,policyKey:JSON.stringify([review,reviewDay]),
+      const context:LifeSourceContext={sessionId,policyKey:JSON.stringify([review,reviewDay]),reviewDay,
         hasFacts:'facts' in source&&Array.isArray(source.facts)&&source.facts.length>0,
         fileAccess,fileAccessKey:fileAccess&&(()=>lifeReviewFileAccessKey(fileAccess())),
         continueAfterInterrupt:reviewDay?scope=>{

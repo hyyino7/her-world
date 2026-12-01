@@ -19,6 +19,21 @@ export function matchesNativeScope(current, expected) {
     return !!current && current.workspaceId === expected.workspaceId && current.path === expected.path
         && current.storageId === expected.storageId && current.guest === expected.guest;
 }
+export function companionRecordTools(write) {
+    const sources = ['owner', 'review'];
+    const text = { type: 'string', required: true };
+    const output = { schema: { type: 'string' }, render: (_, value) => [{ type: 'text', text: value }] };
+    return [
+        { sources, ...defineTool({ name: 'pet_diary_write',
+                description: '写某一天的日记，整篇写入。日期只能是今天、正在回顾的那天，或正在补写的缺页日期；已经合上的日期不能改。那天已经有日记时要带上 expected_version；不知道版本就先不带，返回里会给出当前内容和版本。重写会把旧的那篇留成上一个版本。用第一人称写。',
+                parameters: { day: text, text, expected_version: { type: 'string' } }, output,
+                execute: (args, exec) => write('diary', args, exec) }) },
+        { sources, ...defineTool({ name: 'pet_self_write',
+                description: '改写我的自述（「我是谁」），整篇写入。先看提示词里自述标的版本号，填进 expected_version；还没有自述时填 0。对不上说明刚被改过，返回里会给出最新内容和版本，按最新的重新改。',
+                parameters: { text, expected_version: text }, output,
+                execute: (args, exec) => write('self', args, exec) }) },
+    ];
+}
 const ownerPolicy = {
     row: 1, branch: 'owner', trustedActor: '主人，无渠道身份的原生输入',
     selectionKey: '绑定工作区内的就绪会话', historyScope: '原生会话自己的历史', preset: '主人在 DSH 选择',

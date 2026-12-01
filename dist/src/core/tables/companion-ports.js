@@ -13,6 +13,7 @@ export class CompanionPorts {
         lifeTransactionsBusy: new RegistrationTable(),
         applyHomeArrival: new RegistrationTable(),
         recordsReady: new RegistrationTable(),
+        diaryWindow: new RegistrationTable(),
         readyCompactionMaterial: new RegistrationTable(),
         reportCompactionLanding: new RegistrationTable(),
     };

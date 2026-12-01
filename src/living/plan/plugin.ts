@@ -291,6 +291,16 @@ export class CompanionLife {
   private notifyWorld(bound: Bound) {
     this.living.changed(bound.scope);
   }
+  diaryWindow(scope: HomeBinding, today: string) {
+    const bound = this.binding;
+    if (!bound || !this.isCurrentBinding(bound) || !sameHomeBinding(bound.scope, scope)) return;
+    if (this.runtime) return this.runtime.diaryWindow(today);
+    const state = bound.home.readRaw();
+    const open = new Set([today]);
+    if (state.review && state.review.day < today) open.add(state.review.day);
+    if (state.reviewWake) open.add(state.reviewWake.day);
+    return {open, backfill:new Set(state.pendingReviews?.map(item => item.day))};
+  }
   private async startRuntime(resumed = false) {
     if (this.runtime || !this.binding || !this.enabled || !this.isOpen()) return;
     const bound = this.binding, native = this.native(), host = this.host;
@@ -905,6 +915,8 @@ export function apply(ctx: Context, config: Config = {}) {
     const review = ports.register('isRunningLifeHome', isHome);
     const arrival = ports.register('applyHomeArrival', (scope,sessionId) =>
       view.lookup('plan')?.value === life && life.applyHomeArrival(scope,sessionId));
-    return () => settleCleanup(transactions.revoke, album.revoke, review.revoke, arrival.revoke);
+    const diary = ports.register('diaryWindow', (scope,today) =>
+      view.lookup('plan')?.value === life ? life.diaryWindow(scope,today) : undefined);
+    return () => settleCleanup(transactions.revoke, album.revoke, review.revoke, arrival.revoke, diary.revoke);
   });
 }
