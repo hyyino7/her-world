@@ -338,8 +338,8 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
   };
 }
 
-export async function ownerPlan(f,steps,id){
-  const active=await f.begin(id),before=await f.tool(active,'life_plan_read',{view:'full'});
+export async function ownerPlan(f,steps,id,message){
+  const active=await f.begin(id,message),before=await f.tool(active,'life_plan_read',{view:'full'});
   await f.tool(active,'life_plan_update',{expectedRevision:before.revision,plan:{goal:'Synthetic intention',reason:'Behavior preservation',steps,nextConsiderAt:null}});
   await f.end(active);
 }

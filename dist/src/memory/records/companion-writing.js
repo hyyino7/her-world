@@ -2,7 +2,7 @@ import { existsSync, lstatSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { collectPaths } from '../../world/life/activity.js';
 import { readStable } from '#dsh-world/memoryFiles';
-import { renderSelf } from '#dsh-world/self';
+import { SELF_CAP } from '#dsh-world/self';
 import { check } from '../../core/storage.js';
 import { companionRecordPaths } from '../../core/record-paths.js';
 const owned = (path) => path === 'self.md' || /^(?:diary|self\.history)\/\d{4}-\d{2}-\d{2}\.md$/.test(path);
@@ -38,15 +38,24 @@ export async function readCompanionWriting(host, scope, name, consumerSessionId)
     return read.content;
 }
 export async function readSelfPrompt(host, scope, sessionId) {
-    const content = await readCompanionWriting(host, scope, 'self.md', sessionId);
-    if (!content?.trim())
+    if (!scope.sessionIds.includes(sessionId))
         return '';
-    // World owns quoting, Unicode limits and the truncation notice.
-    const file = companionWritingFile(host, scope, 'self.md');
-    let rendered = '';
-    const compared = await readStable(file, async () => { rendered = renderSelf(file); });
-    companionWritingFile(host, scope, 'self.md');
-    return compared.kind === 'ok' && compared.content === content ? rendered : '';
+    const records = host.records.forWorkspace(scope.id);
+    await records.awaitWriteReady();
+    const entry = await records.read({ record: 'self', key: 'self' });
+    records.assertCurrent();
+    if (!entry)
+        return '';
+    if (entry.textError)
+        return entry.textError;
+    const content = entry.text?.trim();
+    if (!content)
+        return '';
+    const chars = Array.from(content);
+    const capped = chars.length > SELF_CAP;
+    const tag = entry.version ? `<我是谁.md version="${entry.version}">` : '<我是谁.md>';
+    const body = `${tag}\n${capped ? chars.slice(0, SELF_CAP).join('') : content}\n</我是谁.md>`;
+    return capped ? `${body}\n（后面还有 ${chars.length - SELF_CAP} 字没读进来；挑最要紧的留下吧。）` : body;
 }
 /** Keep the existing local path guard; DSH still owns file-tool permissions.
  * There is no whole-chat dependency graph or Memory mode stored by this hook. */

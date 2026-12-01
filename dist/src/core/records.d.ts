@@ -77,9 +77,9 @@ export declare class CoreRecords {
         limit: number;
         offset: number;
     } | {
-        diary: string | null;
         day: string;
         activity: readonly import("../world/life/types.js").ActivityRecord[];
+        diary: string | null;
         dialogue?: undefined;
         diaries?: undefined;
         removed?: undefined;
@@ -95,11 +95,17 @@ export declare class CoreRecords {
             date: string;
             excerpt: string;
         }[];
+        day?: undefined;
+        activity?: undefined;
+        diary?: undefined;
         removed?: undefined;
         mediaType?: undefined;
         data?: undefined;
     } | {
         removed: boolean;
+        day?: undefined;
+        activity?: undefined;
+        diary?: undefined;
         dialogue?: undefined;
         diaries?: undefined;
         mediaType?: undefined;
@@ -107,6 +113,9 @@ export declare class CoreRecords {
     } | {
         mediaType: any;
         data: string;
+        day?: undefined;
+        activity?: undefined;
+        diary?: undefined;
         dialogue?: undefined;
         diaries?: undefined;
         removed?: undefined;

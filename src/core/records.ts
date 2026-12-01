@@ -7,8 +7,8 @@ import type { CoreWorkspace, HomeBinding } from './workspace.js';
 import type { CoreNative } from './native/conversation.js';
 import type { ActivityReader, CompanionBinding } from './tables/companion-ports.js';
 import { COMPANION_ALBUM_FILES, checked, companionRecordPaths, prepareRecordDirectory } from './record-paths.js';
-import { checkJournalDay, diaryDates, readSelf } from '../memory/records/journal.js';
-import { readCompanionWriting, type CompanionWritingScope } from '../memory/records/companion-writing.js';
+import { checkJournalDay, diaryDates, readSelf, recordDiaryDates } from '../memory/records/journal.js';
+import type { CompanionWritingScope } from '../memory/records/companion-writing.js';
 import {MemoryRecords, RECORDS_MIGRATING, RECORDS_UNAVAILABLE} from '../memory/records/store.js';
 import { bytesDigest, check } from './storage.js';
 import {preferences} from './preferences.js';
@@ -67,7 +67,7 @@ export class CoreRecords {
       sessionIds:current?.sessionIds ?? [], isHome:()=>false};
   }
   async readSelf(workspaceId:string) {
-    return readSelf({workspace:this.workspace}, this.scope(workspaceId));
+    return readSelf(this.forWorkspace(workspaceId));
   }
   forWorkspace(workspaceId: string) {
     const binding = this.workspace.homeScope();
@@ -89,6 +89,7 @@ export class CoreRecords {
     if (!await records.awaitWriteReady()) throw Error(RECORDS_MIGRATING);
     const identity = {record:'self', key:'self'} as const;
     const fileMode = records.mode === 'file';
+    if (fileMode && (await this.readSelf(workspaceId)).revision !== expectedRevision) throw {code:'STALE_REVISION'};
     const receipt = await records.write({...identity, bytes:Buffer.from(value), requestId, source:'console',
       expected: fileMode ? records.readFile(identity)?.version ?? '0' : expectedRevision,
       expectedFileRevision: fileMode ? expectedRevision : undefined, validate});
@@ -104,28 +105,35 @@ export class CoreRecords {
     const library = this.getLibrary(workspaceId), current = this.lookup(workspaceId);
     if (!current || current.path !== library.root) throw {code:'STALE_BINDING'};
     const binding: CompanionBinding = {workspaceId, path:library.root, storageId:this.workspace.storageId()};
-    const scope:CompanionWritingScope = {id:workspaceId, directory:library.paths.directory,
-      timeZone:library.timeZone, sessionIds:current.sessionIds, isHome:()=>false};
-    const read = (name:string) => readCompanionWriting({workspace:this.workspace}, scope, name);
+    const records = this.forWorkspace(workspaceId);
+    const read = async (key:string) => {
+      await records.awaitWriteReady();
+      const entry = await records.read({record:'diary', key});
+      return entry?.text ?? undefined;
+    };
     const verify = () => {
       if (this.getLibrary(workspaceId) !== library || this.lookup(workspaceId)?.path !== binding.path ||
           this.workspace.storageId() !== binding.storageId) throw {code:'STALE_BINDING'};
     };
     const activities = () => this.native.companionPorts.get('activities');
-    const dates = () => { verify(); return library.dates(() => activities()?.activityDays(binding) ?? []); };
+    const dates = async () => {
+      const diary = await recordDiaryDates(records);
+      verify();
+      return [...new Set([...diary, ...(activities()?.activityDays(binding) ?? [])])].sort().reverse();
+    };
     if (operation === 'dates') return dates();
     if (operation === 'journal' && typeof input === 'string') {
-      const entry = library.journal(input, day => activities()?.activity(binding, day) ?? []);
-      const diary = await read('diary/' + entry.day + '.md'); verify();
-      return {...entry, diary:diary ?? null};
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(input)) throw Error('日期无效');
+      const diary = await read(input); verify();
+      return {day:input, activity:activities()?.activity(binding, input) ?? [], diary:diary ?? null};
     }
     if (operation === 'search') {
       const {query, offset} = input as {query:string; offset:number};
       if (typeof query !== 'string' || !query.trim() || query.length > 256 || !Number.isSafeInteger(offset) || offset < 0) throw {code:'INVALID_ARGUMENT'};
       const dialogue = await this.native.memory?.dialogueForDay(workspaceId, current.sessionIds, {query,offset,timeZone:this.timeZone});
       const diaries = [];
-      if (offset === 0) for (const date of dates()) {
-        const content = await read('diary/' + date + '.md');
+      if (offset === 0) for (const date of await dates()) {
+        const content = await read(date);
         const at = content?.toLocaleLowerCase().indexOf(query.trim().toLocaleLowerCase()) ?? -1;
         if (content && at >= 0) diaries.push({date, excerpt:content.slice(Math.max(0, at - 50), at + 150)});
       }

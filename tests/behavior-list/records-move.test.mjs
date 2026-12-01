@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {writeFileSync} from 'node:fs';
-import {join} from 'node:path';
 import {fixture} from './fixture.mjs';
 import {footer, prepareMemory} from './policy-evidence.mjs';
 
@@ -38,7 +36,10 @@ test('Console 搜索同时找到当面原话和日记并返回命中处摘录', 
 
   const date = '2026-11-15';
   const before = '甲'.repeat(80), after = '乙'.repeat(180);
-  writeFileSync(join(f.repo, '.chatpet', 'diary', date + '.md'), before + query + after);
+  const written = await f.host.records.forWorkspace('world').write({record:'diary', key:date,
+    requestId:'search-diary', source:'owner', openDays:[date], bytes:Buffer.from(before + query + after)});
+  assert.equal(written.status, 'written');
+  assert.equal(written.exported, true);
   const result = await f.settings('lifeSearch', {workspaceId:'world', query, offset:0});
   assert.equal(result.ok, true, result.error?.code);
   assert.ok(result.value.dialogue.items.some(row => row.text === text && row.role === 'user'));

@@ -25,7 +25,10 @@ async function queuedReview(f) {
 
 async function startReview(f,t,{time='23:00',compactAfterReview=false}={}) {
   await f.enable();
-  await ownerPlan(f,[],(await f.home()).id);
+  const home = await f.home();
+  const greeting = () => home.inbox.nextStep.find(message => message.source?.purpose === 'first');
+  await until(greeting, '新家的第一句话到达原生 home');
+  await ownerPlan(f,[],home.id,greeting());
   const {preferences} = await f.life.snapshot('world');
   await f.life.settings('world',preferences,{...preferences,review:time,compactAfterReview});
   t.mock.timers.tick(61_000);
