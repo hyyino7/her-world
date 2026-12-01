@@ -196,7 +196,7 @@ Room 直接使用 DSH 的工具与 `webServer`，窗口默认使用 DSH 自带�
 
 [逐笔覆盖与 Life 旧算法对账](../tests/core/usage-coverage.test.ts)用假适配器的实际调用核对每行的入口、预设和用途，未声明入口的已准入调用会报警。[内容隔离与写失败](../tests/core/usage-ledger.test.ts)核对列名、标识、主库和旁文件的字节，验证计量失败时聊天可以继续。[设置读口与绑定](../tests/behavior-list/usage-ledger.test.mjs)覆盖换绑、漏记、跨日、预算送达和旧渠道行的金额与标签。[汇总测试](../tests/core/usage-totals.test.ts)核对跨日及账本重建后的 home 读数。
 
-预设的请求核对沿用[回环假模型](development.md#measure-cost)，C15 的请求基线在阶段 4 建立；成本和连贯性按主人的实际体验判断，不建付费基线。原 1c 以后的检查由[独立个体检查清单](#individual-checks)取代。
+预设的请求核对沿用[回环假模型](development.md#measure-cost)。成本和连贯性按主人的实际体验判断。原 1c 以后的检查由[独立个体检查清单](#individual-checks)取代。
 
 <a id="room-extension-checks"></a>
 
@@ -263,7 +263,8 @@ Room 直接使用 DSH 的工具与 `webServer`，窗口默认使用 DSH 自带�
 | Core 数据库：`companion-compaction-template` | 第一层·Core | 伙伴压缩引擎 | Core 知道哪次原生压缩使用了伙伴模板。每个会话、每次压缩事务保存模板版本和正文摘要值，供后台整理恢复时核对。新 kind，旧版本不读。 |
 | Core 数据库：`companion-compaction-sources` | 第一层·Core | 伙伴压缩引擎 | 按会话和压缩事务记录送去整理的来源版本，以持久日志的区间和正文摘要值核对。 |
 | Core 数据库：`companion-compaction-material` | 第一层·Memory | 后台整理 | **原位例外**，每个会话保留一份材料，随 Core 中的待整理轮数和检查点记忆绑定一并提交结清，写入协议见[伙伴压缩](#companion-compaction)。 |
-| Core 数据库：`review-compaction-request` | 第一层·Memory | 后台整理 | **原位例外**，按会话保存回顾后的整理请求。若日志缩短至 `afterSeq` 以内，装载和扫描时把边界收回到当前日志末尾。以 `afterSeq` 之后同一事务的成功 `compaction/end`、摘要和紧邻替换核对，`withheld` 摘要的原生替换也算满足。Memory 用 `CoreStore.deleteIf` 按已读值删除请求，自身整理完成时在同一个 Core 事务写摘要状态、扣轮数并删请求。确认同一绑定的 home 指向新会话后清理旧 home 的请求，切换工作区绑定时保留。旧版按 kind 查询并保留原行。见 [`batch.ts`](../src/memory/batch.ts)。 |
+| Core 数据库：`review-compaction-request` | 第一层·Memory | 后台整理 | 按会话保存回顾后的整理请求及可选日期 `day`，沿用记录版本 1。以 `afterSeq` 之后的成功原生替换或历史太短结清。日志变短时把边界收回到当前日志末尾。Memory 按已读值删除请求，并在同一事务更新批次状态。换 home 清理同一绑定内的旧请求，换绑暂存原请求。见 [批处理](../src/memory/batch.ts)。 |
+| Core 数据库：`appointment-reminder` | 第一层·Memory | Memory 记录服务 | 键为约定根 ID 与规范化时刻的摘要。值为 `{rootId, when, state, at}`。原生输入出现后记 `delivered`，错过的约定所在开场实际进入模型请求时记 `missed`。记录服务按键写一次。见 [约定回执](../src/memory/appointment-reminders.ts)。 |
 | Mnemosyne 记忆库 `data/memory/data/memory.db` 等 | 第一层·记忆 | Mnemosyne 服务、Pet 接口 | 她写的条目和派生观察经同一次 Bank 写事务提交。写入协议见 [10.5](#individual-memory)。 |
 | 情绪 `data/emotion/state.json`；近期账本 `.chatpet/data/memory/recent-interactions.sqlite`（`src/emotion/recent.ts:11-17,47-56`） | 第一层·情绪 | Emotion | Core 显式初始化当前情绪文件，Emotion 登记并写近期账本；近期账本在 Memory 目录，业务拥有者仍是 Emotion |
 | 共享 home 会话身份 | 第一层·Core | Core | 每个 `storageId` 对应一条 `companion-life-home`，保存 `{sessionId, arrivalPending?}`。升级时读取旧 `companion-home`，等原凭证结清，再由 `ensureCompanionHomeSession` 比较并写入新指针。旧指针留给降级后的版本。 |
@@ -595,12 +596,12 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 
 规则：
 
-- 区分五件不同的事：状态退休、召回替换、旧工具结果投影、原生压缩、完整日志保留。
+- 区分动态状态退休、开场追加与逐块撤回、旧工具结果投影、原生压缩和完整日志保留。
 - 现有的隐含契约在阶段 2a 变成契约测试（复用 `test:native-context` 和历史维护测试，只补没覆盖的项）：工具限制必须在 schema 解析前安装；`environment` 先于 `interactions` 准备；`chatpet.interactions` 这个段名及其原样 JSON 是「确认事实」协议的一部分，改名不能只改登记处；事实确认晚于原生日志落盘；替换历史只能发生在打开的原生请求里；会话预设名和会话前缀同时承担路由与恢复协议；「共享 home 的身份」与「Life 正在运行」是两个不同的判定。
 
 #### 5.9.1 上下文段清单
 
-按「模块全部加载、工作区就绪的主人 home」这一实际组合，Her World 登记 10 段；DSH 部署预设自己的段不在此列。清单从 `registerWorldPrompt`、`registerWorldContext`、直接调用 `systemPrompt.section/context` 和上游 `createPromptSections` 搜出；`world/persona.ts:1` 只转导出，`src/` 里没有调用。「前缀」段走 `systemPrompt.section`，「动态尾部」段走 `systemPrompt.context`，两组各自排序。测试只算 `pnpm run verify` 会跑的。
+按「模块全部加载、工作区就绪的主人 home」这一实际组合，Her World 登记 11 段；DSH 部署预设自己的段不在此列。清单从 `registerWorldPrompt`、`registerWorldContext`、直接调用 `systemPrompt.section/context` 和上游 `createPromptSections` 搜出；`world/persona.ts:1` 只转导出，`src/` 里没有调用。「前缀」段走 `systemPrompt.section`，「动态尾部」段走 `systemPrompt.context`，两组各自排序。测试只算 `pnpm run verify` 会跑的。
 
 | 段名 | 顺序号 | 登记处 | 内容来源 | 出现条件 | 测试 |
 | --- | --- | --- | --- | --- | --- |
@@ -612,6 +613,7 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 | `chatpet.self` | 前缀 `35` | `core/companion-foundation.ts:241` | 异步稳定读取记录目录的 `self.md`，按 World 规则处理引文与长度（`memory/records/companion-writing.ts:35-54`） | 会话就绪、属于记录作用域且有非空自述，准备结果仍属于当前工作区。无 Life 或 Memory 也能出现。guest 作用域排除（`core/companion-foundation.ts:241-250`、`core/native/agent.ts:292`） | `tests/life/life-core-integration.test.ts:96-107` |
 | `chatpet.environment` | 动态尾部 `14` | `living/prompt-context.ts:43` | Body 的 `snapshot/promptLine`、Plan 的 `currentPlanSummary`，另准备 Body/Economy 待确认事实 | 主人当前绑定、会话就绪且未归档。准备与读取须在同一绑定、同一套三区租约和准备结果上。至少一区对 Core 可见时提供，缺 Body 时沿用能力提示，缺 Plan 时省略计划。已加载但暂停的 Plan 仍可提供持久计划（`core/companion-foundation.ts:164-170`、`living/index.ts:117-147,161-163`、`living/prompt-context.ts:31-85`） | `tests/core/context-contracts.test.ts:36-70,96-135`（2A1A-02、2A1A-03、2A1A-05）及行为清单 2A1A-17、2A1A-19 |
 | `chatpet.interactions` | 动态尾部 `15` | `living/prompt-context.ts:86`，段名常量在 `core/interaction-presentation.ts:4` | 复用环境段准备的事实，每个领域最多 16 条，按 `presentFacts` 投影成 JSON | 与环境段使用同一份准备结果，至少有一条待确认事实。完成轮次的原样有效快照落盘后，逐源复核绑定、租约和准备结果再确认（`living/prompt-context.ts:70-76,86-110`、`core/interaction-context.ts:12-22`） | `tests/core/context-contracts.test.ts:36-94`（2A1A-02、2A1A-03、2A1A-04）、`tests/core/interaction-context.test.ts:21-36`（2A1A-08、2A1A-09）、`tests/life/life-core-integration.test.ts:119-127`（2A1A-10）、`tests/living/living-lifecycle.test.mjs:612-680`及行为清单 2A1A-17、2A1A-19 |
+| `chatpet.other-activity` | 动态尾部 `16` | [原生适配器](../src/core/native/agent.ts) | 其他伙伴会话的未看原话条数、最后说话人和相对时间 | 当前绑定的非 guest 伙伴会话至少有一个场合出现未看原话 | [MA-B6](../tests/behavior-list/memory-attention.test.mjs) |
 | `chatpet.expression-state` | 动态尾部 `33` | `emotion/plugin.ts:222` | `emotion.read` 读持久情绪，`emotion.experience` 读近期播放与情绪记录，投影最近 24 条动作、8 条心情（`emotion/plugin.ts:53-63,74-89,112-114,222-238`） | Emotion 已加载，绑定可用且异步准备后仍是同一工作区。本段是必需动态段（`emotion/plugin.ts:234-248,302-305`、`core/native/prompt.ts:119-126`） | 行为清单 EMOTION-IDENTITY-01 |
 | `chatpet.economy` | 动态尾部 `35` | `living/economy/plugin.ts:347` | `petEconomy.gardenPort(...).loadGarden` 的金币数和固定经济说明，读取失败时给不可用提示（`living/economy/plugin.ts:150-161,347-352`） | Economy 已加载，Core 管理的非 guest 会话，与当前就绪绑定一致。Life 暂停不撤销此段。卸载 Economy 后撤销段和服务（`living/economy/plugin.ts:315-325,330-335,347-357`、`core/native/prompt.ts:169-182`） | 无测试（该段的组装） |
 
@@ -624,7 +626,7 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 | --- | --- |
 | 顺序号重复 | `chatpet.self` 与 `chatpet.economy` 均为 `35`，前者走 `systemPrompt.section`，后者走 `systemPrompt.context`，分别排序。异步 `prepare` 置于读取前，`interactions` 读 `environment` 已准备的结果（`living/prompt-context.ts:43-89`、`living/economy/plugin.ts:347`、`core/native/prompt.ts:119-126,133-142`）。 |
 | 依赖回调结果 | `foundation` 取决于模板渲染，`self` 取决于稳定读取及正文，`interactions` 取决于本次待确认事实，`expression-state` 取决于异步读取及复核，`economy` 按读取结果给金币或不可用提示。只凭「全部加载」无法断定具体轮次的正文与非空段数（`core/companion-foundation.ts:151-158`、`living/prompt-context.ts:43-89`、`emotion/plugin.ts:222-238`、`living/economy/plugin.ts:347-352`）。实际 DSH 部署预设自己的其他段及其顺序待核，仓库代码只能确定 Her World 的贡献。 |
-| 召回与退休 | `chatpet-recall` 是首步插到新输入前的消息，非登记段。动态段在 `agent/request` 中用位置替换退休旧快照，保留其他贡献和原始日志。`chatpet.environment`、`chatpet.interactions` 即使当前没有登记（三区都缺席）也按空值退休，重开的旧会话不会带着过时的生活快照。最近一份等值快照可复用。旧段名另由 `retireLegacyPrompt` 清理（`core/native/agent.ts:173-183,264-289`、`core/native/recall.ts:26-44`、`core/native/prompt.ts:14-15,27-86`）。门禁覆盖 `tests/core/dynamic-context.test.ts:12-47`、`tests/world/world-recall.test.ts:6`。 |
+| 开场、提醒与退休 | `chatpet-recall` 与 `chatpet-hint` 按 5.9.2 插入原生消息。动态段快照按段名在 `agent/request` 原位退休，保留其他贡献和原始事件。最近一份等值快照可复用。旧段名由 `retireLegacyPrompt` 清理。见 [动态上下文测试](../tests/core/dynamic-context.test.ts) 与 [开场测试](../tests/world/world-recall.test.ts)。 |
 
 复核入口为 `registerWorldPrompt`、`registerWorldContext`、直接调用 `systemPrompt.section/context` 以及上游 `createPromptSections`。`world/persona.ts:1` 仅转导出，`src/` 未发现调用。
 
@@ -632,19 +634,19 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 
 #### 5.9.2 请求与召回的现行接点
 
-- 首步先补采其他待办，整库扫描暂缓本轮排队的主人发言，召回完成后在同一绑定下定向采集这些发言，再把采集前取得的召回块送入模型（`src/core/native/agent.ts:280–335`、`src/core/native/memory.ts:177–197`）。
-- `agent/pre-step` 首步按当轮输入查询并在等待后复核作用域，召回插在新输入前，旧召回由 `agent/request` 在打开的请求里替换为空消息，锁定版 DSH 在模型消息中省略空系统消息。旧 Life 工具结果在空闲时准备，下次请求用位置替换和 `compaction/prune` 瘦身，保留原事件和工具配对。未知来源、回顾、接管、未完成轮次和最新轮次受保护（`src/core/native/agent.ts:125–139,173–185,264–309`、`src/core/native/recall.ts:26–44`、`src/core/native/history-maintenance.ts:35–58,66–115`、`tests/core/history-maintenance.test.ts:124–155`、`node_modules/@deepseek-ai/dsh-llm/lib/index.js:81–94`、`node_modules/@deepseek-ai/dsh-session/lib/index.js:206–229`）。
+- 首步准备 Memory、同步存档并登记当前可见原话。本轮主人输入在开场组装前暂缓入 Bank，随后按同一绑定采集。会话原话采集每轮执行。
+- `agent/pre-step` 在开场触发时追加 `chatpet-recall` 的 `opening` 形式。主人首步额外在输入前追加一条 `chatpet-hint`。逐块撤回在打开的 `agent/request` 里用空系统消息替换失效节点。旧 Life 工具结果仍在空闲时准备，下次请求以 `compaction/prune` 瘦身并保留原事件和工具配对。见 [原生适配器](../src/core/native/agent.ts)、[开场](../src/core/native/recall.ts) 和 [历史维护](../src/core/native/history-maintenance.ts)。
 - Life 与回顾权限名单不同，入队时安装限制，主人接管可解除。首步会返回 `startsRequestSeries:true`，固定提示词变化也会标记新请求系列。工具变化经 DSH 按路由投影，新系列与工具变化的线上差异须分别测量（`src/living/plan/tool-policy.ts:11–33,49–73`、`src/core/native/agent.ts:104–115,246–253,287–289`、`src/core/native/prompt.ts:128,143–149`、`node_modules/@deepseek-ai/dsh-llm/lib/index.js:2332–2350`）。
 - Memory 批处理核验摘要来源、Bank 和撤回状态后才接纳摘要，原生检查点仍留在会话日志。主动召回工具返回文本，撤回工具针对后续 Bank 召回。Bank 返回结构化条目及版本，Core 当前缓存投影文本并返回来源 ID；观察含 `actor_id`、`source_kind`，召回投影提供 `speakers`、`source_roles` 和归因证据。`native-visible-memories` 与 `native-visible-sources` 用来排除检查点内已可见的记忆及来源（`src/memory/batch.ts:32–81`、`src/core/native/conversation.ts:297–315,416–423`、`src/core/native/memory.ts:119–133,161–164,216–222`、`src/memory/client.ts:11–17`、`src/memory/provider.py:565–603`）。
 - Core 用 `DSH_HOME/measure-run.json` 和 `CHATPET_MEASURE_RUN` 校验本遍标记，再从 `CHATPET_MEASURE_OFF` 读禁用项，保存在 `host.native.measureOff`。空值或未设置沿用完整请求。标记不匹配会忽略开关，已匹配的运行遇到未知名字会启动失败。
-- 五项分别控制同 Bank 的旧召回退休（`recall`）、过时动态快照退休（`retire`）、已准备的旧工具结果投影落地（`slim`）、Life 自主回合的工具声明遮盖（`lifeTools`）及 Her World 自己添加的请求系列标记（`series`）。失绑后清理召回、回顾和工具执行守卫、宿主自己的系列选择都各走原路径。
+- 测量开关控制动态快照退休（`retire`）、旧工具结果投影（`slim`）、Life 自主工具遮盖（`lifeTools`）和新请求系列标记（`series`）。旧 `recall` 值保留解析兼容，逐轮召回与其退休分支已退役。
 - 回环假服务捕获官方适配器 `POST /v1/messages` 的原始字节，并按脚本回答。预设检查核对标准请求字节、伙伴身份、工具与压缩回执。[运行与报告](development.md#measure-cost)
 
 <a id="llm-segment-plan"></a>
 
 #### 5.9.3 计划：上下文段声明、人称与退休
 
-由独立个体取代：段只挂在伙伴预设上并声明出现在哪些预设下（[10.3](#individual-presets)），想起的时刻和内容见[10.5](#individual-memory)；上下文组装契约在独立个体「想起」交付。
+由独立个体取代：段只挂在伙伴预设上并声明出现在哪些预设下（[10.3](#individual-presets)），想起的时刻和内容见[10.5](#individual-memory)。上下文段登记与请求组装见本节。
 
 <a id="llm-host-verification"></a>
 
@@ -842,13 +844,13 @@ Console 通过运维操作表调用同层拥有者，通过第二层快照和第
 1. 「当面」「生活」使用中文伙伴身份。升级期间尚有在途事务的旧 home 暂用原预设，交接条件见[伙伴资格](#individual-presets)。
 2. **摘要的来源和口吻。** 0.10.0 的伙伴预设使用宿主英文编程模板。0.10.1 起伙伴引擎请求中文第一人称，并要求逐句区分主人、伙伴和其他说话人。旧摘要的读取规则和后台整理的事务边界见[伙伴压缩](#companion-compaction)。
 3. **原始对话的规则合并。** 规则合并按原规则截取观察（`vendor/mnemosyne/service/src/cognitive_memory/cognition/consolidate.py:70-101`）。她自己通过 [10.5](#individual-memory) 的工具写情节、事实、人物卡和约定。Body、Economy 继续登记实质已发生的互动。
-4. **日记和自述在记忆体系之外。** 文件仍归 Core 记录库（`arch/storage.json:53`），Memory 提供稳定读取和原生文件工具的路径守卫（`src/memory/records/companion-writing.ts:32-44,59-68`）。回顾用 `pet_memory_browse` 读原话，记录搜索同时搜对话和日记（`src/core/records.ts:122-132`）。
+4. **日记和自述的真源。** 日记、自述和首份同日自述快照均由 Memory 记录库管理，详见 [10.5](#individual-memory)。
 5. **自述被当成长期记忆在用。** records 段让她「按需阅读和更新」（`src/core/companion-foundation.ts:236-240`）；回顾提示词第 6 行在有长期变化时改自述（`locale/life/review-alarm.md:6`）。注入时截到 5000 字（`vendor/dsh-world/lib/self.js:3-24`），Console 保存上限是 64 KiB（`src/core/records.ts:68-79`）。
-6. **短期记忆靠检索。** 每轮第一步按输入去召回，默认最多 8 条，插在新输入前面（`src/core/native/agent.ts:264-289`）；旧的召回在请求里被替换成空（`src/core/native/recall.ts:26-45`）。
-7. **注意力待实现。** 当前按第 5.8 节进行输入准入，阶段 5 再依据输入选择是否回应。
+6. **跨窗口接续。** 新开场按可用原话组装，开着的窗口按场合获得新动静。详见 [10.5](#individual-memory)。
+7. **当面优先。** Core 记录已准入的主人前台轮次，Life 在发起新投递前查询，详见 [10.4](#individual-attention)。
 8. **回顾原话的归属。** 翻看工具逐行标出「主人」和「我」，带可回查的引用号。历史请求证据见[人称复现与试用状态](product.md#persona-review-evidence)。
 
-**假设，未验证**（阶段 0 已[缩小](decisions.md#2026-11-29-独立个体安全网缩小为三件事)，不再做只读盘点）：第 3 到第 7 条有共同的根因，就是她「记得什么」分散在好几处，没有一个模块统一负责。
+**假设，未验证**（阶段 0 已[缩小](decisions.md#2026-11-29-独立个体安全网缩小为三件事)，不再做只读盘点）：原先推测多处记录影响记忆连贯性，现阶段通过主人场景验收检查这一点。
 
 <a id="individual-presets"></a>
 
@@ -876,15 +878,20 @@ Core 通过 `companionPorts` 的 Life 判定检查旧 home 的在途事务，并
 
 宿主没有 `attention` 时，心情和生活操作照常执行，跳过顺序号记录和过期判断。
 
-**后续阶段的裁决规则。**
+**当面优先。** Core 以 `sessionId + turn` 跟踪通过准入的主人前台输入，覆盖当面、Room、桌宠和共享 home，含轮中接管。轮次结束开始计算[安静期](product.md#数值表)，销毁会话时清理活动记录。Living 通过 `companionPorts.faceBusyUntil` 查询。Life 的计时器按忙碌复查时刻重新检查，打开 home 后再检查，随后消费任务并投递。已出现的原生 Life 轮和 Body 已接纳的动作继续，互动事实的回执和对账继续结清。
 
-- Core 用串行方式决定下一次注意力给谁：当面优先，生活在步骤边界让出。Life 在步骤边界确认暂停。Body 按原来的操作号，把已经接受的动作做完。不用 `cancel()`。
-- 两个当面输入同时到达时，按准入的先后处理；生活恢复的时间，从最后一次有效准入开始往后推。
-- 体验块带注意力次序和预期版本，过期那一轮的结果不能覆盖已经被接管之后的状态。
+**约定提醒。** Memory 读取同一绑定内已到点、依据有效且状态为「约定中」或「已改期」的约定。Life 按分钟发现到点约定，投递前复核当前版本。约定通过 Life 原生输入进入 home，出现对应的 `user/message` 后登记回执。这个任务独立于计划修订号，按约定根 ID 和规范化时刻去重。出现[迟到界限](product.md#数值表)之后，约定进入下一次开场块，实际进入模型请求后登记回执。回执见[状态拥有者表](#4-状态拥有者表)。
 
 <a id="individual-memory"></a>
 
 ### 10.5 记忆系统：一个模块
+
+| 记忆层 | 本项目 | 普通对话中的读取 |
+| --- | --- | --- |
+| 聊天原文 | Core 来源记录和 Bank 观察 | 开场提供近期获准原话，较早的用 `pet_memory_browse` |
+| 日记 | Bank 中她按日期写的感受 | 用 `pet_memory_browse` 按日期翻看 |
+| 认识 | 她写的情节、人物卡、事实和约定 | 开场提供目录和近期自写条目，其余用 `pet_memory_recall`、`pet_memory_people`、`pet_memory_browse` |
+| 开场目录 | 原生会话里的开场块 | 开新段、压缩成功后首轮、达到闲置刷新条件时追加 |
 
 **范围和真源。** Memory 负责她记得的内容以及日记、自述、同日自述快照。Core 提供相册、活动日期、通用文件守卫与 `SOUL`、`USER`。完成迁移后，记录真源为 Mnemosyne 的 `memory.db` 内 Her World 的七张独立记录表。表随整库备份和搬迁，清单见 [存储登记](../arch/storage.json)。召回、翻看、提炼和撤回都使用原有的记忆条目。
 
@@ -895,10 +902,10 @@ Core 通过 `companionPorts` 的 Life 判定检查旧 home 的在途事务，并
 | 内容 | 存放 | 适配层要补的操作 |
 | --- | --- | --- |
 | 原话 | Core 来源记录及 Bank 观察 | 按说话人、场合、日期或时间查询。Core 提供原文，Bank 在筛选后和返回前复核当前绑定、来源和撤回状态。 |
-| 情节 | 情节记忆，加独立的派生观察 | 引文给出事件起止时间。按日期翻看，进入普通对话的方式由阶段 4 决定。 |
+| 情节 | 情节记忆，加独立的派生观察 | 引文给出事件起止时间。按日期翻看，近期自写条目可进入开场。 |
 | 人物 | 语义记忆，加稳定的人物键 | 同键判重和版本校验。人物卡正文是一行目录，关于此人的事分别写成事实。 |
 | 事实 | 语义记忆 | 她选本人说、转述、提问或我推断；原话与说话人核验失败时返回原因。 |
-| 约定 | 语义记忆 | 记录时间、状态和证据。到点提醒在阶段 5。 |
+| 约定 | 语义记忆 | 记录时间、状态和证据。到点规则见[注意力](#individual-attention)。 |
 
 种类与取值由 [kinds.json](../src/memory/kinds.json) 同时提供给 TypeScript 和 Python。她写的每条记录都以一个独立派生观察作为证据。派生观察保存逐字引文、说话人和原话版本，首次捕获时标成只作证据。撤回单条记忆封它自己的派生来源。撤回原话时，读取会排除所有依赖它的条目。她更新人物卡、情节、约定或自己的推断时，Bank 在同一事务另建新版本并将旧版标为被替代。精读和召回以原话的说话人为准。旧背景回复缺少可核验的场合和前台来源时，翻看报告部分内容无法校验。
 
@@ -925,13 +932,12 @@ Core 通过 `companionPorts` 的 Life 判定检查旧 home 的在途事务，并
 
 旧版本里关掉了 Memory 的安装，升级后不追溯回填此前的聊天。
 
-**想起。** 前缀放 `SOUL`、`USER`、`COMPANION.md` 和当前自述。动态尾部每轮放一行状态。开新段时只追加一次：体验块、眼前这个人的工作记忆和人物卡、相关的事实和情节。人物卡在体验块里只放目录行，正文由她按名字取。其余的靠工具主动去想。
+**想起。** 开场由 Bank 提供人物目录、按创建时间排列的近期自写条目和获准原话。Core 加上错过的约定和久别时上一次主人发言的相对时间。新开场追加在新输入前。主人前台首步同样在输入前收到一句检索提醒。提醒作为历史上下文来源登记，随原生历史压缩。
 
-- **体验块只追加。** 正常刷新和重启沿用时，已有的体验块保持原位，新内容追加在新输入前面，不再替换历史里的旧召回块或旧体验块：替换会让那个位置之后的缓存全部失效。现行每轮首步重召回（查询 `src/core/native/agent.ts:297-307`，插入 `:333-340`），并由 `:193` 调 `src/core/native/recall.ts:32-44` 撤下旧召回块，这条路在本单位退役。压缩、动态段退休（`src/core/native/prompt.ts:28-63`）、旧工具结果瘦身和请求前撤回，各自按现有契约替换节点，不受这一条约束。
-- **开着的会话按水位接续。** 本来就开着的会话，每轮首步按各来源的水位，追加这个会话的受众获准看到的新内容：别的窗口里有效的新消息、第三方提供的更新，以及她自己已确认的经历（生活互动事实的确认链见下）。只追加从水位到现在的部分，不重放已经给过的内容。
-- **重启沿用，前提是仍然有效。** 体验块在消息来源上记下它是哪次投影：绑定、受众、依赖的来源和版本。这只是会话里的可见投影，真源仍是 Memory 的记录（[10.8](#individual-ownership)）。DSH 重启后，绑定和受众没变、依赖的来源都还有效，才沿用；旧块没有这些元数据时，首轮重新生成。投影里有来源失效时，和检查点一样在下一次实际请求前撤下（见下方「请求前撤回」），再追加新的。开新段、压缩之后、隔了[闲置刷新时长](product.md#数值表)以上再开口，也重新生成。
-- **人物卡读取即时排除失效证据。** 卡片、目录行和反向关系在读取时排除已撤回或版本已变的证据；对账清单交给回顾修卡，但不等回顾才生效。
-- **零命中提示。** 主动回想的工具一条都没找到时，返回里提示换个说法，或者用原话翻看工具按人、按时间找；部分命中和未知覆盖照旧不能证明没发生过。
+- **开场触发。** 第一轮还没有开场、成功压缩之后的第一轮，或按用量账本的 `started_at` 计算超过[闲置刷新时长](product.md#数值表)。重启沿用原生可见面的开场。新开场和有效旧块同时留在区间外。
+- **逐块撤回。** `chatpet-recall` 的 `opening` 在消息来源保存 Bank 绑定、原话版本及条目依赖。每次请求按块复核，失效的块替换为空系统消息并保留原生日志。下一个触发时机组装新块。旧 `recall` 形式在新版本第一次请求中退休。
+- **别处的动静。** 动态尾部按场合汇总同工作区其他伙伴会话的主人原话和她已完成的回复，只带条数、最后说话人和相对时间。只从本会话开始组装尾部或重启后的首次组装算起。按场合翻看原话时清零。Room 电视、生活信封、互动事实与派生记录排除在统计范围。
+- **主动查询。** 翻看日记从 Bank 按日期由新到旧返回，每页一篇。她用回想、翻看和人物工具读取更早内容。零命中给出检索办法，无法核验的翻看内容保留部分结果提示。
 
 现有的生活状态段会准备并确认真实发生的互动事实（准备 `src/living/prompt-context.ts:58-88`，确认 `:103-113`），这条确认链要保留，不能因为把状态压缩成一行而丢掉。
 
@@ -939,25 +945,25 @@ Core 通过 `companionPorts` 的 Life 判定检查旧 home 的在途事务，并
 
 <a id="companion-compaction"></a>
 
-**伙伴压缩。** 「当面」「生活」各挂载 `CompanionCompactionEngine`。`summarize()` 使用伙伴模板，`compactIfNeeded()` 在首步压力检查前尝试落下「当面」的材料。系统头、工具定义、模型路由和检查点前导沿用宿主。后台经 `agentPresets.serviceFor` 取得本会话的引擎。「生活」沿用 `compactNow`，回顾后可以提前触发（`src/living/plan/plugin.ts:338–341`）。出厂 guest 没有引擎，旧积压行按原规则清理。
+**伙伴压缩。** 「当面」「生活」各挂载 `CompanionCompactionEngine`。生活回顾完成后把日记日期交给 Memory。带日期的整理请求交给原生压缩引擎生成固定检查点，来源为空，摘要状态标为 `review_reset`。历史太短时直接结清。普通压缩和旧的无日期请求仍用中文伙伴模板。`summarize()` 使用伙伴模板，`compactIfNeeded()` 在首步压力检查前尝试落下「当面」的材料。系统头、工具定义、模型路由和检查点前导沿用宿主。后台经 `agentPresets.serviceFor` 取得本会话的引擎。「生活」沿用 `compactNow`，回顾后可以提前触发（`src/living/plan/plugin.ts:338–341`）。出厂 guest 没有引擎，旧积压行按原规则清理。
 
 摘要请求失败或取消时抛带原始失败字段的 `LlmError`，宿主的图片卸载插件据此卸载图片后重试（`DSH:dsh-compaction-image-offload/lib/index.js:146-149`）。
 
 整理前用 `validateEach` 在一个 Bank 快照下逐项检查来源。过去的召回块留一行说明，工具参数清空，结果只留工具名和省略说明，调用与结果仍成对。Core 按每次事务分别登记模板凭证和实际使用的来源版本。区间核对失败或旧摘要没有凭证时，从日志递归核对被遮住的原区间。来源不明按不可用处理。原生摘要按会话和摘要序号写入 Bank。
 
-对话按相关性和近期记录组装回想块时，先考虑当前模板的 `pet_summary`，再考虑无模板标记或标记不为 `companion-1` 的旧摘要。两者共用作用域、来源、撤回和已可见内容的校验。旧摘要在投影时加一行第一人称和主人称谓说明，库内原文照常按 ID 精读。Console 档案搜索只选当前模板的摘要。已收录的原话和晚间回顾有各自的读取路径。手动压缩、步前压力、溢出、换模型和空闲整理共用伙伴模板。回顾触发的提前整理只在运行中的生活 home 生效。
+回想工具按相关性组装结果时，先考虑当前模板的 `pet_summary`，再考虑无模板标记或标记不为 `companion-1` 的旧摘要。两者共用作用域、来源、撤回和已可见内容的校验。旧摘要在投影时加一行第一人称和主人称谓说明，库内原文照常按 ID 精读。Console 档案搜索只选当前模板的摘要。已收录的原话和晚间回顾有各自的读取路径。手动压缩、步前压力、溢出、换模型和普通空闲整理共用伙伴模板。回顾触发的提前整理只在运行中的生活 home 生效。
 
 **当面的落盘替换。** 后台用 `runMaintenance` 冻结[最近 K 轮](product.md#数值表)以前的区间，释放维护锁后生成材料。Memory 先记待落盘，再用材料 ID 幂等写入 Bank，取得条目 ID 后标为就绪。来源空或被撤回则记 `withheld`。每会话同时只有一份活动材料，跨触发复用延后。
 
 Memory 经 `companionPorts` 登记 `readyCompactionMaterial` 和 `reportCompactionLanding`。下一轮首步复核来源、绑定、节点序号和投影摘要值后，Core 用 `compactRegion` 落下材料。宿主写出同一事务的摘要和相邻精确替换，即可在日志刷盘后记已落并扣减覆盖的轮数，不要求成功的 `compaction/end`：替换事件一折叠，可见面就已换掉原节点（`DSH:dsh-session/src/surface.ts:538-552`）；rc.5 冷读只有摘要和替换、没有结束事件的日志前缀时照样接受，替换仍可见，宿主追加 `session/end-seed`。只有事务号或只有摘要时恢复为就绪。区间发生变化的材料标为丢弃，已写入 Bank 的条目继续按来源校验。等待材料期间可以照常聊。
 
-**请求前撤回。** 「当面」「生活」每次 `agent/request` 逐项复核可见检查点。失效或无法证明时，用空 `system/message` 替换该节点，沿用召回块撤下的事件形状。上下文组成面板会多估被撤下的长度，压力计价读取当前可见面。召回查询继续用自身的撤回守卫。已在会话中的原话、召回块、精读工具结果以及其他会话的复述按现有聊天历史处理。取舍和代价见[第二批的撤回边界](decisions.md#companion-compaction-withdrawal)。
+**请求前撤回。** 「当面」「生活」每次 `agent/request` 逐项复核可见检查点。失效或无法证明时，用空 `system/message` 替换该节点，沿用召回块撤下的事件形状。上下文组成面板会多估被撤下的长度，压力计价读取当前可见面。召回查询继续用自身的撤回守卫。已在会话中的原话、精读工具结果及其他会话的复述按原生日志处理。开场按本节的逐块撤回规则处理。取舍和代价见[第二批的撤回边界](decisions.md#companion-compaction-withdrawal)。
 
 ### 10.6 特殊情况
 
 - **当面和生活并行**：按注意力次序处理，过期的那一轮不能覆盖新状态。
 - **撤回和压缩赛跑**：在冻结的区间上复核；下一次请求时清理迟到或已失效的结果。
-- **提炼中撤回、日记写好了但替换还没落地、替换时有新消息到达、遇到超大的不可分单元**：每一种都要有验收用例。
+- **提炼中撤回、替换时有新消息到达、遇到超大的不可分单元**：每一种都要有验收用例。
 - **后台模型不工作**：原话照常记，也能按人、按时间找回；提炼先停，修好后补做。
 - **两条约定同一时刻到期、一条改期、一条撤回、停机后重启**：都要验收。
 - **跨午夜延迟入库**：按平台的发送时间归日。
@@ -982,7 +988,7 @@ Memory 经 `companionPorts` 登记 `readyCompactionMaterial` 和 `reportCompacti
 | 模块 | 层 | 新增或改变的职责 | 读哪些服务 | 不能做的事 |
 | --- | --- | --- | --- | --- |
 | Core | 1 | 伙伴资格（唯一判定点）；伙伴预设的声明表；顺序号（每个绑定单调递增）；跨会话的注意力裁决。相册、活动日历、通用文件守卫、`SOUL`、`USER`、`COMPANION.md` 留在 Core | 现有服务，加上 `petMemory` 的新接口 | 不直接调用 Life；不写记忆条目 |
-| Memory | 1 | 日记、自述（从 Core 记录库并过来）；原话层；情节、人物、事实、约定；体验块；写入流水线；导出；伙伴压缩（落盘替换这一路）；迁移进度 | `petCore`；`petEmotion` 只在子作用域里读，缺席时照常工作 | 不改 vendor；不把 `petEmotion` 列为顶层必需注入；不订阅第三层的事件（会违反 R2、R3，见 `scripts/arch/lib/rules.mjs:75-80`） |
+| Memory | 1 | 日记、自述（从 Core 记录库并过来）；原话层；情节、人物、事实、约定及提醒回执；开场数据；写入流水线；导出；伙伴压缩（落盘替换这一路）；迁移进度 | `petCore`；`petEmotion` 只在子作用域里读，缺席时照常工作 | 不改 vendor；不把 `petEmotion` 列为顶层必需注入；不订阅第三层的事件（会违反 R2、R3，见 `scripts/arch/lib/rules.mjs:75-80`） |
 | Life | 2 | 由接管的运行时发起回顾并独占写入 `life.json` 的回顾字段。Plan 在首次尝试投递时为该回顾日保存自述快照。回顾后由 Memory 持久化 `review-compaction-request`，见[状态拥有者表](#4-状态拥有者表)。通过 `companionPorts` 使用记录就绪和登记回顾日期窗口 | 通过登记提供能力 | 日记和当前自述正文由记录服务写入 |
 | Body | 2 | 登记「在步骤边界暂停」；已经接受的动作按原操作号做完 | — | — |
 | Room、Desktop | 3 | 新建和复用会话时，调用 Core 的伙伴资格判定和预设选择 | 现有服务 | 不自己决定用哪个预设 |
@@ -1013,14 +1019,14 @@ Life 自有写工具在队列里、第一个副作用前复核过期。Body 返�
 | 原话的场合 | Core 的 `source`，投影到 Bank 观察 | Core | 原生准入确定输入场合，回合收尾将该场合交给回复记录。 | 换绑 |
 | 派生观察、情节、人物、事实、约定 | Bank | Memory | 她在回顾和对话里经记忆工具写入，程序核验后落库；她自己做的更新另建新版本 | 换绑 |
 | 来源可见性（「只给主人」等） | Bank 条目的 metadata | Memory | 写入流水线，以及主人的操作 | — |
-| 体验块 | Memory 的记录 | Memory | 条件写入：带注意力顺序号和预期版本 | 换绑 |
+| 开场块 | DSH 原生日志 | DSH 会话 | Core 在符合触发条件时提交原生消息，请求前逐块复核 | 换绑或依赖失效时撤回 |
 | 回顾凭证（`review`、`pendingReviews`、`reviewWake`） | `life.json` | Living | 接管的 Life 运行时唯一写入，按原工作区与原消息恢复 | Life 暂停、卸载或换绑 |
 | 回顾后整理请求 | Core 的 `review-compaction-request` | Memory | 按[状态拥有者表](#4-状态拥有者表)写入及结清 | 取消或换绑时保留请求 |
-| 约定唤醒 | Living 的记录（复用计划的唤醒） | Life | 重算接口 | — |
+| 在途约定提醒 | `life.json` 的投递凭证 | Living | 通过同一原生投递链建立凭证。最终回执由 Memory 写入，见[状态拥有者表](#4-状态拥有者表) | Life 暂停或换绑 |
 | 迁移进度 | Memory 的元数据 | Memory | 迁移器 | — |
-| 新设置（后台模型、上限、注意力时限） | 新的独立记录，不进 `companion` 对象 | Memory 和 Core 各管自己那部分 | 设置接口 | — |
+| 开场设置 | 工作区 `companion` 配置 | Core | 现有设置接口校验量值，旧配置使用默认值 | 换绑 |
 | 伙伴会话指针 | Core 的新 kind；旧的 `companion-home` 保留不覆盖 | Core | 伙伴资格判定 | 换绑 |
-| 注意力状态：持有者、顺序号（阶段 5） | Core 的新 kind | Core | 注意力裁决器 | 换绑 |
+| 当面忙碌状态 | Core 运行时内存 | Core | 按原生准入与结束事件更新 | 换绑或销毁 |
 | `memory-batch`、`native-summary-memory` | Core | 伙伴压缩接管后改归 Memory，旧行保留只读 | — | — |
 
 <a id="individual-checks"></a>
@@ -1038,11 +1044,11 @@ Life 自有写工具在队列里、第一个副作用前复核过期。Body 返�
 | C5 迁移四类演练 | 切换前放弃；入库后、导出前崩溃；切换后有新数据再降级；降级后改过再升级。四类都核对文件字节、目标版本、其他记忆的来源资格 | [C5 合成换包演练](development.md#c5-记录真源切换) | 3（真源切换） | 本机可选，不挡发布（[前期从简](decisions.md#keep-it-simple)） |
 | C6 回顾只完成一次 | 按原日期恢复中断的回顾，保护已落盘日记，凌晨投递仍归前一天。换绑后只在原 home 续做。首份同日自述快照保留，回顾后的原生压缩只完成一次。入库后中断的导出恢复在「真源切换」按 C5 验证 | [行为清单 C6-1 至 C6-6](../tests/behavior-list/review-driver.test.mjs) | 3 | 行为清单 |
 | C9 归属准确率 | 五个合成日共四十段带标准答案的原话。每段原话计一次；同段有多条记录时，任一条归错人即记为归错。准确率为归对人的样例数除以已记样例数，至少记下二十段，准确率须达到 90%。记错方式单列，不扣分；另列记成未知和没记。 | [归属评测](../scripts/eval/attribution.mjs) 准备合成原话并在本机临时目录记录本次计分起点，只计准备后在 Bank 新写的条目。假模型仅验证脚本。 | 2 | 阶段合成候选的止损依据 |
-| C10 过期写入 | 心情、生活计划及闹钟在并行轮次中的过期写入保护；以后覆盖体验块及注意力状态 | 顺序号部分见[行为清单 SEQ-2 至 SEQ-7](../tests/behavior-list/attention-sequence.test.mjs)；体验块和跨会话暂停由各自阶段补齐 | 2（顺序号）、4（体验块）、5（跨会话暂停） | 行为清单 |
+| C10 过期写入和当面优先 | 心情、生活计划和闹钟的过期写入保护。当面结束满安静期后恢复生活投递 | [SEQ-2 至 SEQ-7](../tests/behavior-list/attention-sequence.test.mjs) 与 [MA-D1](../tests/behavior-list/memory-attention.test.mjs) | 2、5 | 行为清单 |
 | C11 派生不改原证据 | 两条原话生成一段情节，重启后撤回其中一条，再核对另一条原话、独立事实和人物卡。另撤回一条事实，核对同一原话仍可翻看。主人纠正一条推断时，核对旧原话和同句人物卡仍可读。撤回单条记忆前后对比日记和自述导出的原始字节。 | 行为清单 EX-5、EX-6、EX-9、EX-13；原生回顾检查校验快照。0.11.0 纠正再撤回的旧摘录影响由合成候选的 C4 核对。 | 2 | 行为清单 |
-| C12 撤回先于替换 | 按 `compactionId`、精确区间和来源版本核对摘要与替换（`DSH:dsh-compaction-basic/src/region.ts:233–245,491–509`）。替换前后发生撤回，下一次实际请求中的检查点和新召回应排除失效内容 | 行为测试 | 1（压缩框架）、3（日记压缩） | 行为清单 |
-| C14 接续评测 | 用合成的多跳接续题测答对率：要把人、地点、先后几件事连起来才答得对；场景 6 单列，先让 Room 实际发过请求，再从 DSH「当面」的另一个会话发原事和改期，回到原 Room 不提示关键词接续，并核对撤回。盲评，每题至少 5 次。题集、分母、总通过线和场景 6 的单独通过线开跑前固定 | 评测脚本，只出报告；调付费模型，只用合成内容，在隔离安装里按[付费授权](product.md#真实数据与付费授权)跑。没授权、额度用完或结果无效记「待验」，不算达标也不算低于止损线 | 4 | 否（作为止损依据） |
-| C15 体验块只追加 | 正常刷新和重启沿用时，已有体验块原位保留、新内容追加；有效的旧块在请求里只出现一次。压缩、动态段退休、瘦身和请求前撤回不在本项检查范围 | 阶段 4 从当面入口重建抓取路径，复用[回环假服务](development.md#measure-cost)。新用例在同一隔离 profile 上冷启两次、续聊同一会话，同时核对落盘事件、可见节点、体验块加载次数和实际 POST；「撤回后需要重建」另写一个用例。rc.1、rc.5 都跑 | 4 | 行为清单 |
+| C12 撤回先于替换 | 按 `compactionId`、精确区间和来源版本核对摘要与替换。替换前后发生撤回，下一次实际请求中的检查点和开场排除失效内容 | 伙伴压缩与开场的行为测试 | 1、4 | 行为清单 |
+| C14 接续盲评 | 取消 | 接续由主人按[阶段 4 的场景](product.md#阶段-4想起)实测 | 4 | — |
+| C15 回环抓取 | 取消 | 开场追加、沿用和撤回由 [MA-B](../tests/behavior-list/memory-attention.test.mjs) 验证 | 4 | — |
 
 <a id="individual-migration"></a>
 
