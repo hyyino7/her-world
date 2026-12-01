@@ -569,30 +569,74 @@ test('TS-29 新工具发布自述前保留直接改动的字节并提示一次',
 });
 
 test('TS-30 换包核对区分文件模式、迁移中、已经切换及状态未知', async t => {
-  const f=await setup(t);
-  const records=await ready(f);
-  await write(records,self,contents,'0','prepare-export-test');
+  const f=await setup(t,{configure(services){
+    services.set('appReady',{onReady(listener){listener();return ()=>{};}});
+  }});
+  const records=await ready(f,'file');
   const status=async () => {
     const phase=(await records.call('record_migration_read'))?.phase ?? null;
     const files=new Map(recordFileKeys(records.scope.directory).map(key =>
       [recordPath(key),readExportFile(()=>records.file(key))]));
     return checkRecordExports({schema:'complete',phase,files,...await records.bankIndex()});
   };
+  assert.deepEqual(await status(),{state:'file',ok:true,total:0,pending:[]});
+  writeFileSync(file(f),contents);
+  await migrateRecords(records,true);
+  const migration=await records.call('record_migration_read');
   assert.deepEqual(await status(),{state:'switched',ok:true,total:1,pending:[]});
   writeFileSync(file(f,diary()),Buffer.alloc(0));
   assert.deepEqual((await status()).pending,[{path:recordPath(diary()),reason:'旧版内容尚未导入记忆库。'}]);
   unlinkSync(file(f,diary()));
-  renameSync(file(f),file(f)+'.old');
-  linkSync(file(f)+'.old',file(f));
+  await write(records,diary(),contents,'0','prepare-export-diary');
+  const diaryFile=file(f,diary());
+  linkSync(diaryFile,diaryFile+'.old');
   assert.equal((await status()).pending[0].reason,'不是普通文件，没有处理。');
-  unlinkSync(file(f)+'.old');
+  unlinkSync(diaryFile+'.old');
   for (const phase of ['copied','imported','exported']) {
     updateBank(f,'UPDATE pet_record_migration SET phase=?',phase);
     assert.equal((await status()).state,'migrating');
   }
   updateBank(f,'DELETE FROM pet_record_migration');
   assert.equal((await status()).state,'unknown');
-  updateBank(f,'DELETE FROM pet_record_export');
-  updateBank(f,'DELETE FROM pet_record');
-  assert.deepEqual(await status(),{state:'file',ok:true,total:0,pending:[]});
+  updateBank(f,'INSERT INTO pet_record_migration (workspace_id,phase,manifest) VALUES (?,?,?)',
+    f.host.workspace.storageId(),migration.phase,JSON.stringify(migration.manifest));
+});
+
+test('TS-31 准备换包等已接单导出完成并对账，新写入等待核对结束', async t => {
+  const f=await setup(t);
+  const records=await ready(f);
+  const bank=records.bank;
+  let releaseWrite, releaseCheck, enteredWrite, enteredCheck;
+  const writePaused=new Promise(resolve=>{enteredWrite=resolve;});
+  const checkPaused=new Promise(resolve=>{enteredCheck=resolve;});
+  const allowWrite=new Promise(resolve=>{releaseWrite=resolve;});
+  const allowCheck=new Promise(resolve=>{releaseCheck=resolve;});
+  t.after(()=>{releaseWrite();releaseCheck();});
+  records.bank=async (operation,args,validate)=>{
+    if (operation==='record_export_confirm' && args.record==='self' && args.version===1) {
+      enteredWrite();
+      await allowWrite;
+    }
+    if (operation==='record_migration_read') {
+      enteredCheck();
+      await allowCheck;
+    }
+    return bank(operation,args,validate);
+  };
+  const first=records.write({...self,bytes:contents,expected:'0',requestId:'in-flight',source:'console'});
+  await writePaused;
+  const check=records.prepareSwap();
+  assert.equal(records.prepareSwap(),check);
+  const fresh=bytes('核对期间的旧版合成日记');
+  writeFileSync(file(f,diary()),fresh);
+  const later=records.snapshot('2026-11-16',()=>{});
+  assert.equal((await ledger(records))?.target_version,1);
+  releaseWrite();
+  assert.equal((await first).exported,true);
+  await checkPaused;
+  assert.equal(existsSync(file(f,{...snapshot,key:'2026-11-16'})),false);
+  releaseCheck();
+  assert.deepEqual(await check,{state:'switched',ok:true,total:2,pending:[]});
+  assert.deepEqual((await records.read(diary())).bytes,fresh);
+  assert.deepEqual(readFileSync(await later),contents);
 });

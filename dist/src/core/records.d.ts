@@ -50,6 +50,7 @@ export declare class CoreRecords {
     private workspace;
     private native;
     private closed;
+    private sealing;
     private missingSelf?;
     private active?;
     activate?: (records: MemoryRecords, binding: HomeBinding) => Promise<void>;

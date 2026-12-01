@@ -46,6 +46,7 @@ type NativeWorkspace = {path: string; sessionIds: readonly string[]};
 
 export class CoreRecords {
   private closed = false;
+  private sealing = false;
   private missingSelf?: {id:string;path:string};
   private active?: {binding:HomeBinding; records:MemoryRecords};
   activate?: (records: MemoryRecords, binding: HomeBinding) => Promise<void>;
@@ -75,7 +76,9 @@ export class CoreRecords {
     const binding = this.workspace.homeScope();
     if (this.closed || binding?.workspaceId !== workspaceId) throw {code:'STALE_BINDING'};
     if (this.active && sameHomeBinding(this.active.binding, binding)) return this.active.records;
-    this.active?.records.seal();
+    if (this.sealing) throw {code:'STALE_BINDING'};
+    const previous = this.active?.records;
+    previous?.seal();
     const records = new MemoryRecords({workspace:this.workspace}, this.scope(workspaceId), () => {
       if (this.closed || !sameHomeBinding(this.workspace.homeScope(), binding)) throw {code:'STALE_BINDING'};
     });
@@ -84,7 +87,11 @@ export class CoreRecords {
       this.missingSelf = undefined;
     }
     this.active = {binding, records};
-    if (this.activate) void records.start(service => this.activate!(service, binding));
+    if (this.activate) void records.start(async service => {
+      const swap = previous?.waitForSwap();
+      if (swap) await swap;
+      if (this.isCurrent(service)) await this.activate!(service, binding);
+    });
     return records;
   }
   captureMissingSelf(target: {id:string;path:string}) {
@@ -177,8 +184,11 @@ export class CoreRecords {
     if (!image) throw {code:'NOT_FOUND'};
     return {mediaType:image.ref.mediaType, data:Buffer.from(image.data).toString('base64')};
   }
-  seal() { this.active?.records.seal(); }
+  seal() { this.sealing = true; this.active?.records.seal(); }
   async close() {
+    this.seal();
+    const swap = this.active?.records.waitForSwap();
+    if (swap) await swap;
     try {
       if (this.active && sameHomeBinding(this.active.binding, this.workspace.homeScope())) await this.active.records.close();
     } finally {

@@ -47,6 +47,7 @@ export class CoreRecords {
     workspace;
     native;
     closed = false;
+    sealing = false;
     missingSelf;
     active;
     activate;
@@ -82,7 +83,10 @@ export class CoreRecords {
             throw { code: 'STALE_BINDING' };
         if (this.active && sameHomeBinding(this.active.binding, binding))
             return this.active.records;
-        this.active?.records.seal();
+        if (this.sealing)
+            throw { code: 'STALE_BINDING' };
+        const previous = this.active?.records;
+        previous?.seal();
         const records = new MemoryRecords({ workspace: this.workspace }, this.scope(workspaceId), () => {
             if (this.closed || !sameHomeBinding(this.workspace.homeScope(), binding))
                 throw { code: 'STALE_BINDING' };
@@ -93,7 +97,13 @@ export class CoreRecords {
         }
         this.active = { binding, records };
         if (this.activate)
-            void records.start(service => this.activate(service, binding));
+            void records.start(async (service) => {
+                const swap = previous?.waitForSwap();
+                if (swap)
+                    await swap;
+                if (this.isCurrent(service))
+                    await this.activate(service, binding);
+            });
         return records;
     }
     captureMissingSelf(target) {
@@ -213,8 +223,12 @@ export class CoreRecords {
             throw { code: 'NOT_FOUND' };
         return { mediaType: image.ref.mediaType, data: Buffer.from(image.data).toString('base64') };
     }
-    seal() { this.active?.records.seal(); }
+    seal() { this.sealing = true; this.active?.records.seal(); }
     async close() {
+        this.seal();
+        const swap = this.active?.records.waitForSwap();
+        if (swap)
+            await swap;
         try {
             if (this.active && sameHomeBinding(this.active.binding, this.workspace.homeScope()))
                 await this.active.records.close();

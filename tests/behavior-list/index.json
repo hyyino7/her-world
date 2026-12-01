@@ -325,6 +325,17 @@
       ]
     },
     {
+      "id": "TS-31",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-31 准备换包等已接单导出完成并对账，新写入等待核对结束",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
       "id": "C6-1",
       "categories": [],
       "level": "L1",

@@ -2,7 +2,7 @@ import { linkSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { companionWritingFile } from './companion-writing.js';
 import { clearSnapshotPartial, exportRecord, fileStat, publishRecord, reconcileRecordExports, sameInode } from './export.js';
-import { readRecordFile, recordPath, RECORD_BYTES, sha256 } from './export-check.js';
+import { checkRecordExports, readExportFile, readRecordFile, recordFileKeys, recordPath, RECORD_BYTES, sha256, unknownExportState } from './export-check.js';
 export { readRecordFile, recordPath, RECORD_BYTES, sha256 } from './export-check.js';
 export const RECORD_TEXT_ERROR = '这一份不是有效的文字，只能按原样导出。';
 export const RECORDS_UNAVAILABLE = '记忆库暂时不可用，稍后再写。';
@@ -40,6 +40,7 @@ export class MemoryRecords {
     diaryIndex = new Map();
     starting;
     sealed = false;
+    swapping;
     pending = new Set();
     parents = new Map();
     get mode() {
@@ -180,10 +181,14 @@ export class MemoryRecords {
     async write(input) {
         if (!await this.awaitWriteReady())
             return { status: 'migrating' };
+        while (this.swapping)
+            await this.swapping;
         this.assertCurrent();
         if (this.sealed)
             return { status: 'unavailable' };
-        const write = this.mode === 'bank' ? this.writeBank(input) : Promise.resolve(this.writeFile(input));
+        return this.trackWrite(this.mode === 'bank' ? this.writeBank(input) : Promise.resolve(this.writeFile(input)));
+    }
+    async trackWrite(write) {
         this.pending.add(write);
         try {
             return await write;
@@ -191,6 +196,14 @@ export class MemoryRecords {
         finally {
             this.pending.delete(write);
         }
+    }
+    async publishSnapshot(day, validate) {
+        const key = { record: 'self-snapshot', key: day };
+        const bytes = (await this.readBank({ record: 'self', key: 'self' }))?.bytes ?? Buffer.alloc(0);
+        const receipt = await this.writeBank({ ...key, bytes, requestId: `snapshot:${day}:${sha256(bytes)}`, source: 'review', validate });
+        if (!receipt.exported)
+            throw Error('同日自述快照尚未导出');
+        return this.file(key);
     }
     async writeBank(input, publish = true) {
         const { record, key, bytes, expected, openDays, missingDays, requestId, source, validate } = input;
@@ -240,6 +253,8 @@ export class MemoryRecords {
         return this.write({ ...identity, bytes: previous.bytes, expected, requestId, source: 'restore', validate });
     }
     snapshotFile(day, link = linkSync) {
+        if (this.sealed || this.swapping || this.mode === 'readonly')
+            throw Error(RECORDS_UNAVAILABLE);
         const contents = this.readFile({ record: 'self', key: 'self' });
         if (!contents)
             return;
@@ -251,20 +266,58 @@ export class MemoryRecords {
     async snapshot(day, validate) {
         if (!await this.awaitWriteReady())
             throw Error(RECORDS_MIGRATING);
+        while (this.swapping)
+            await this.swapping;
         validate();
         if (this.sealed || this.mode === 'readonly')
             throw Error(RECORDS_UNAVAILABLE);
         if (this.mode === 'file')
             return this.snapshotFile(day);
-        const key = { record: 'self-snapshot', key: day };
-        const bytes = (await this.readBank({ record: 'self', key: 'self' }))?.bytes ?? Buffer.alloc(0);
-        const receipt = await this.write({ ...key, bytes, requestId: `snapshot:${day}:${sha256(bytes)}`, source: 'review', validate });
-        if (!receipt.exported)
-            throw Error('同日自述快照尚未导出');
-        return this.file(key);
+        return this.trackWrite(this.publishSnapshot(day, validate));
+    }
+    waitForSwap() { return this.swapping; }
+    prepareSwap() {
+        if (this.swapping)
+            return this.swapping;
+        if (this.sealed)
+            return Promise.resolve(unknownExportState('记录服务正在关闭'));
+        this.swapping = Promise.resolve().then(async () => {
+            await this.starting;
+            await Promise.allSettled(this.pending);
+            this.assertCurrent();
+            const files = new Map();
+            if (!this.bank)
+                return this.mode === 'file'
+                    ? checkRecordExports({ schema: 'absent', phase: null, records: [], exports: [], files })
+                    : unknownExportState('记忆库暂时不可用');
+            const phase = (await this.call('record_migration_read'))?.phase ?? null;
+            const initial = await this.bankIndex();
+            const before = checkRecordExports({ schema: 'complete', phase, ...initial, files });
+            if (before.state !== 'switched')
+                return before;
+            let failure;
+            try {
+                const issues = await reconcileRecordExports(this);
+                if (this.mode === 'bank')
+                    this.progressMessage = issues.join('\n') || undefined;
+            }
+            catch (error) {
+                failure = error ?? new Error('导出核对失败');
+            }
+            const index = await this.bankIndex();
+            this.assertCurrent();
+            const keys = [...recordFileKeys(this.scope.directory), ...index.records];
+            for (const key of keys)
+                files.set(recordPath(key), readExportFile(() => this.file(key)));
+            const result = checkRecordExports({ schema: 'complete', phase, ...index, files });
+            return failure && result.ok ? unknownExportState(failure instanceof Error ? failure.message : '导出核对失败') : result;
+        }).catch(error => unknownExportState(error instanceof Error ? error.message : '工作区或记忆库暂时不可用'))
+            .finally(() => { this.swapping = undefined; });
+        return this.swapping;
     }
     async close() {
         this.seal();
+        await this.swapping;
         await this.starting;
         await Promise.allSettled(this.pending);
         await this.reconcile();

@@ -1,6 +1,7 @@
 import { linkSync } from 'node:fs';
 import type { PetCoreHost } from '../../core/index.js';
 import { type CompanionWritingScope } from './companion-writing.js';
+import { type ExportCheck } from './export-check.js';
 export { readRecordFile, recordPath, RECORD_BYTES, sha256 } from './export-check.js';
 export declare const RECORD_TEXT_ERROR = "\u8FD9\u4E00\u4EFD\u4E0D\u662F\u6709\u6548\u7684\u6587\u5B57\uFF0C\u53EA\u80FD\u6309\u539F\u6837\u5BFC\u51FA\u3002";
 export declare const RECORDS_UNAVAILABLE = "\u8BB0\u5FC6\u5E93\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u7A0D\u540E\u518D\u5199\u3002";
@@ -72,6 +73,7 @@ export declare class MemoryRecords {
     private diaryIndex;
     private starting?;
     private sealed;
+    private swapping?;
     private readonly pending;
     private readonly parents;
     get mode(): RecordMode;
@@ -92,10 +94,14 @@ export declare class MemoryRecords {
     bankIndex(): Promise<BankIndex>;
     takeNoticeMessages(): Promise<string[]>;
     write(input: RecordWrite): Promise<RecordReceipt>;
+    private trackWrite;
+    private publishSnapshot;
     writeBank(input: RecordWrite, publish?: boolean): Promise<RecordReceipt>;
     restorePrevious(expected: string, requestId: string, validate?: () => void): Promise<RecordReceipt>;
     snapshotFile(day: string, link?: typeof linkSync): string | undefined;
     snapshot(day: string, validate: () => void): Promise<string | undefined>;
+    waitForSwap(): Promise<ExportCheck> | undefined;
+    prepareSwap(): Promise<ExportCheck>;
     close(): Promise<void>;
     reconcile(): Promise<void>;
     seal(): void;
