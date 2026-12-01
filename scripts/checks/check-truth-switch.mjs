@@ -214,6 +214,28 @@ async function worker() {
   save(report,result);
 }
 
+async function runC5Stage({app,dir,pkg,stage,withoutBank=false,capture,probe,output,label,extra={}}) {
+  const memory=await listenLoopback();
+  const ports={capture:Number(new URL(capture.baseURL).port),memory:memory.port};
+  await memory.close();
+  save(join(dir,'input.json'),{truthSwitch:stage,phase:stage==='baseline'?'baseline':'candidate',
+    withoutBank, app, legacyChannels:pkg.hasChannelExport,version:pkg.version,ports,baseURL:capture.baseURL,probe:probe.port,...extra});
+  const receipt=join(dir,'phase.json');
+  rmSync(receipt,{force:true});
+  const log=createWriteStream(join(output,label+'.log'),{flags:'wx',mode:0o600});
+  await new Promise((ready,reject)=>log.once('open',ready).once('error',reject));
+  const requests=capture.posts.length;
+  let exit;
+  try {exit=await launch(app,dir,profileEnvironment(dir,capture.token),ports,log,executable);}
+  finally {log.close();}
+  const answer=existsSync(receipt) ? read(receipt) : undefined;
+  const crashed=stage==='crash';
+  assert.ok(answer?.ok && answer.version==='0.2.2-rc.5' && answer.stage===stage &&
+    (crashed ? exit.signal==='SIGKILL' && answer.killedAfterCommit : exit.code===0),
+    answer?.detail ?? (exit.signal==='SIGABRT' ? 'ENV_ELECTRON_SIGABRT' : 'C5_WORKER_' + (exit.signal ?? exit.code)));
+  assert.ok(capture.posts.slice(requests).every(post=>post.complete && post.status===200));
+}
+
 async function matrix() {
   const args=process.argv.slice(2).filter(arg=>arg!=='--');
   const {values}=parseArgs({args,options:{candidate:{type:'string',default:'HEAD'},'official-v060':{type:'string'},
@@ -253,25 +275,7 @@ async function matrix() {
             const pkg=older.has(stage) ? baseline : candidate;
             if (pkg!==selected) install(dir,pkg,deps,env);
             selected=pkg;
-            const memory=await listenLoopback();
-            const ports={capture:Number(new URL(capture.baseURL).port),memory:memory.port};
-            await memory.close();
-            save(join(dir,'input.json'),{truthSwitch:stage,phase:stage==='baseline'?'baseline':'candidate',
-              withoutBank, app, legacyChannels:pkg.hasChannelExport,version:pkg.version,ports,baseURL:capture.baseURL,probe:probe.port});
-            const receipt=join(dir,'phase.json');
-            rmSync(receipt,{force:true});
-            const log=createWriteStream(join(output,[i,withoutBank?'file':'bank',stage].join('-')+'.log'),{flags:'wx',mode:0o600});
-            await new Promise((ready,reject)=>log.once('open',ready).once('error',reject));
-            const requests=capture.posts.length;
-            let exit;
-            try {exit=await launch(app,dir,profileEnvironment(dir,capture.token),ports,log,executable);}
-            finally {log.close();}
-            const answer=existsSync(receipt) ? read(receipt) : undefined;
-            const crashed=stage==='crash';
-            assert.ok(answer?.ok && answer.version==='0.2.2-rc.5' && answer.stage===stage &&
-              (crashed ? exit.signal==='SIGKILL' && answer.killedAfterCommit : exit.code===0),
-              answer?.detail ?? (exit.signal==='SIGABRT' ? 'ENV_ELECTRON_SIGABRT' : 'C5_WORKER_' + (exit.signal ?? exit.code)));
-            assert.ok(capture.posts.slice(requests).every(post=>post.complete && post.status===200));
+            await runC5Stage({app,dir,pkg,stage,withoutBank,capture,probe,output,label:[i,withoutBank?'file':'bank',stage].join('-')});
             checks.push({...active,status:'通过'});
           }
         }
