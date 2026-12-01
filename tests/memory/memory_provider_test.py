@@ -1,4 +1,6 @@
 """P2 provider-port checks, synthetic callers only; no native consumer claims."""
+import base64
+import hashlib
 import json
 import sys
 import tempfile
@@ -44,6 +46,83 @@ class ProviderConformance(unittest.TestCase):
     def authored(self, op, dep, quote, **kwargs):
         return self.port.propose(self.scope, operation_id=op, content=f"我记下 {op}",
             sources=[dep], evidence_quotes=[quote], **kwargs)
+
+    def write_record(self, request_id, content, **kwargs):
+        args = dict(record="self", key="self", source="owner", expected_version="0") | kwargs
+        return self.port.record_write(self.scope, request_id=request_id, bytes=base64.b64encode(content).decode(), **args)
+
+    def test_record_versions_and_request_replay_survive_reopen(self):
+        first = self.write_record("create", b"first")
+        stale = self.write_record("stale", b"loser")
+        second = self.write_record("update", b"second", expected_version="1")
+        self.assertEqual((first["version"], second["version"]), ("1", "2"))
+        self.assertEqual((stale["status"], stale["entry"]["text"]), ("stale", "first"))
+        self.ctx.db.close()
+        self.open()
+        self.assertEqual(self.write_record("create", b"first"), first)
+        self.assertEqual(self.write_record("stale", b"loser"), stale)
+        with self.assertRaisesRegex(ConflictError, "replay payload changed"):
+            self.write_record("create", b"replaced")
+        read = lambda **kw: self.port.record_read(self.scope, record="self", key="self", **kw)
+        self.assertEqual((read()["text"], read(version=1)["text"]), ("second", "first"))
+        history = self.port.record_versions(self.scope, record="self", key="self")
+        self.assertEqual([row["request_id"] for row in history], ["update", "create"])
+        export = self.port.record_list(self.scope)["exports"][0]
+        self.assertEqual((export["target_version"], export["target_sha256"]), (2, read()["sha256"]))
+        self.port.record_export_confirm(self.scope, record="self", key="self", version=2, sha256=read()["sha256"])
+        self.port.record_export_confirm(self.scope, record="self", key="self", version=1, sha256=read(version=1)["sha256"])
+        export = self.port.record_list(self.scope)["exports"][0]
+        self.assertEqual((export["confirmed_version"], export["target_version"]), (2, None))
+
+    def test_record_retains_bytes_and_does_not_cross_workspace(self):
+        for index, raw in enumerate((b"\xef\xbb\xbfline\r\n\r\n", b"", b"\xff\n")):
+            day = f"2026-10-0{index + 1}"
+            result = self.write_record("import-" + day, raw, record="diary", key=day, source="migrated")
+            row = self.port.record_read(self.scope, record="diary", key=day)
+            self.assertEqual((result["status"], base64.b64decode(row["bytes"])), ("written", raw))
+            self.assertEqual(row["sha256"], hashlib.sha256(raw).hexdigest())
+            self.assertEqual(row["text"], ("line\r\n\r\n", "", None)[index])
+            self.assertEqual(row["nonempty"], index == 0)
+        self.assertEqual(row["text_error"], "这一份不是有效的文字，只能按原样导出。")
+        listed = self.port.record_list(self.scope)["records"]
+        self.assertEqual([item["size"] for item in listed], [11, 0, 2])
+        for item in listed:
+            self.assertNotIn("text", item)
+            self.assertNotIn("bytes", item)
+        other = MemoryPort(self.ctx.service, companion_id="pet", scope_id="owner", workspace_id="other")
+        self.assertEqual(other.record_list(other.scope), dict(records=[], exports=[]))
+        with self.assertRaises(PermissionError):
+            other.record_list(self.scope)
+        with self.assertRaisesRegex(ValueError, "2 MiB"):
+            self.write_record("oversize", b"x" * (2 * 1024 * 1024 + 1))
+
+    def test_diary_permissions_and_first_snapshot(self):
+        day = "2026-10-01"
+        diary = dict(record="diary", key=day, source="review", expected_version=None)
+        self.assertEqual(self.write_record("closed", b"closed", **diary)["status"], "closed")
+        self.assertEqual(self.write_record("missing", b"first", missing_days=[day], **diary)["status"], "written")
+        self.assertEqual(self.write_record("closed-again", b"refused", missing_days=[day], **diary)["status"], "closed")
+        self.assertEqual(self.write_record("requires-version", b"edit", open_days=[day], **diary)["status"], "expected-version")
+        edited = self.write_record("edit", b"edit", open_days=[day], **(diary | {"expected_version": "1"}))
+        self.assertEqual((edited["status"], edited["version"]), ("written", "2"))
+        snapshot = dict(record="self-snapshot", key=day, source="review")
+        first = self.write_record("first-snapshot", b"before", **snapshot)
+        second = self.write_record("another-snapshot", b"after", **(snapshot | {"source": "reupgrade"}))
+        self.assertEqual((second["status"], second["entry"]), ("existing", first["entry"]))
+
+    def test_records_stay_out_of_memory_and_source_eligibility(self):
+        marker = "synthetic-azure-record"
+        record = self.write_record(marker, marker.encode())
+        self.assertFalse(self.port.recall(self.scope, query=marker)["records"])
+        self.assertNotIn(marker, self.port.context(self.scope, query=marker, max_chars=24000)["text"])
+        self.assertEqual(self.port.written_episodes(self.scope), [])
+        self.assertEqual(self.port.written_people(self.scope), [])
+        self.assertIsNone(self.port.source(marker))
+        with self.assertRaises((NotFoundError, ConflictError)):
+            self.port.correct(self.scope, memory_id=marker, expected_version=1, content="changed", sources=[])
+        with self.assertRaises((NotFoundError, ConflictError)):
+            self.port.withdraw(self.scope, memory_id=marker, expected_version=1)
+        self.assertEqual(self.port.record_read(self.scope, record="self", key="self"), record["entry"])
 
     def test_authored_withdrawal_stays_on_its_derived_observation(self):
         raw, _ = self.source("authored-a", "主人说了第一件事")
