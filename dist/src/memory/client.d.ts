@@ -65,6 +65,7 @@ export declare class MemoryConnection {
     get lifecycle(): 'ready' | 'stopped' | 'unresolved';
     eligibilityEpoch(bankId?: string): object | undefined;
     assertEligibility(bankId?: string): void;
+    private assertBank;
     takeWithdrawalMessages(bankId: string): string[];
     start({ companionId, scopeId, bankId }: MemoryScope, workspacePath: string, useConfiguredDirectory: boolean): Promise<void>;
     private open;

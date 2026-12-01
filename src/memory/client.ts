@@ -48,7 +48,12 @@ export class MemoryConnection {
       ? this.scope : undefined;
   }
   assertEligibility(bankId?: string): void {
+    this.assertBank(bankId);
     if (!this.eligibilityEpoch(bankId)) throw Error('撤回补做尚未就绪');
+  }
+  private assertBank(bankId?: string): void {
+    if (bankId !== undefined && this.host && this.scope && this.scope.bankId !== bankId)
+      throw Object.assign(new Error('Memory workspace changed'), { code: 'STALE_BINDING' });
   }
   takeWithdrawalMessages(bankId: string) {
     if (!this.eligibilityEpoch(bankId)) return [];
@@ -93,10 +98,9 @@ export class MemoryConnection {
   }
   async call<T>(operation: string, args: Record<string, unknown>, expectedBankId?: string): Promise<T> {
     if (!this.connected() || !this.scope) throw new Error('Memory provider unavailable');
-    if (expectedBankId !== undefined && this.scope.bankId !== expectedBankId)
-      throw Object.assign(new Error('Memory workspace changed'), { code: 'STALE_BINDING' });
     const requiresEligibility = eligibilityOperations.has(operation);
     if (requiresEligibility) this.assertEligibility(expectedBankId);
+    else this.assertBank(expectedBankId);
     const client=this.client,scope=this.scope;
     try {
       const result=await client.request('POST', `/pet/v1/${operation}`, { ...args, scope });
