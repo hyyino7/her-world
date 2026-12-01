@@ -149,7 +149,7 @@
 
 **T7 —— 写入方：两个新工具、共同守卫、回顾策略（拆三个提交）**
 
-- 两个新工具在 Core 原生适配器里独立注册（`ctx.tools.register(...,{when})` 加 `host.native.toolTable.register`，`src/core/native/agent.ts:218-252`），不放进只在有 Bank 时才有内容的 `CoreNative.tools()`，不受记忆召回开关影响。来源声明 `['owner','review']`，执行时复核已准入来源、绑定代次和回顾日期（`toolTable` 登记只是声明，执行侧由 Life 遮罩和执行守卫消费，`src/living/plan/tool-policy.ts:20-41,55-64,87-92`）。当面、生活 home 主人轮次、Room 私聊、桌宠的主人消息都是 `owner`；Room 电视（`chatpet-room-tv` → `tv`，`src/room/chat.ts:83-93,180-192`）和普通自主生活不可用。只在伙伴预设下挂。
+- 两个新工具在 Core 原生适配器里独立注册（`ctx.tools.register(...,{when})` 加 `host.native.toolTable.register`，`src/core/native/agent.ts:218-252`），不放进只在有 Bank 时才有内容的 `CoreNative.tools()`，不受记忆召回开关影响。来源声明 `['owner','review']`，执行时复核已准入来源、绑定代次和回顾日期（`toolTable` 登记只是声明，执行侧由 Life 遮罩和执行守卫消费，`src/living/plan/tool-policy.ts:20-41,55-64,87-92`）。当面、生活 home 主人轮次、Room 私聊、桌宠的主人消息都是 `owner`；Room 电视（`chatpet-room-tv` → `tv`，`src/room/chat.ts:83-93,180-192`）和普通自主生活不可用。挂载范围是伙伴预设，外加一个例外：Life 认定的生活 home 若还是旧的 `standard` 预设会话（尚未换家，`C1-PRESET-20` 的情形，`tests/behavior-list/companion-preset.test.mjs:183`），只在已准入的回顾轮开放 `pet_diary_write`，只限原回顾日期，照常核对绑定代次，这一轮结清后收回；`pet_self_write` 和主人轮次不在例外里。
 - 日期规则从 `closedDiaryRefusal`（`src/world/life/diary.js:19-33`）提成纯函数（`diary.d.ts` 一并改），开放日期和待补集合仍由运行时提供；回顾只能写本次回顾日期（`src/living/plan/review-files.ts:12-40`）。
 - 共同守卫：复用 `installSourceFileGuard` 的宿主路径解析和执行令牌（`src/core/life-review-files.ts:16-61`），扩到 `edit`，注册范围从后台回顾扩到所有能写到正式路径的会话（伙伴预设和普通原生会话），拒绝三类导出路径的 `write`、`edit`；回顾专用的读路径限制保留。现有当面守卫、生活 home 运行时守卫、回顾路径守卫里放行这三类路径写入的部分删掉（`src/living/plan/plugin.ts:92-108`，`src/world/life/runtime.js:1024-1033`，`src/memory/records/companion-writing.ts:59-68`）。普通文件的 `write`、`edit` 和所有 `read` 不受影响。
 - 回顾工具策略（`src/living/plan/tool-policy.ts:11-17,55-79`）放行 `read` 和两个新工具，不再放行 `write`。
