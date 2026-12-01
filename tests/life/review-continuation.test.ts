@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {companionPresets} from '../../src/core/companion-presets.js';
+import {DEFAULT_COMPANION_SETTINGS} from '../../src/core/companion-settings.js';
 import type {Context} from '@deepseek-ai/cordis';
 import type {PetCoreHost} from '../../src/core/index.js';
 import {createLifeSourceAdapter,registerLifeToolPolicy} from '../../src/living/plan/tool-policy.js';
@@ -8,19 +9,24 @@ import {apply} from '../../src/core/native/agent.js';
 import {CoreNative} from '../../src/core/native/conversation.js';
 import type {CoreRuntime} from '../../src/core/runtime.js';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
+import {Session, SessionId} from '@deepseek-ai/dsh-session';
 
 function fixture() {
-  const handlers=new Map<string,Function[]>(),events:any[]=[],guards:Function[]=[];
+  const handlers=new Map<string,Function[]>(),guards:Function[]=[];
   let storageId='bank',allowed:string[]|undefined;
-  const agent:any={id:'home',status:'idle',session:{id:'home',header:{cwd:'/fixture',agentPreset:companionPresets.life.id},snapshotEvents:()=>events},
+  const id=SessionId('home');
+  const session=Session.create(id,[],{id,version:4,isSeeded:false,createdAt:0,cwd:'/fixture',agentPreset:companionPresets.life.id});
+  const agent:any={id,status:'idle',session,
     ctx:{tools:{restrict({allow}:any){allowed=allow;return()=>{allowed=undefined;};}}}};
   const native=Object.assign(new CoreNative({} as CoreRuntime),{
     tools:()=>[],observeInputs:()=>[],begin:async()=>{},finish(){},finishTurn:async()=>{},memoryFor:()=>undefined,guardTool(){},
+    lastOwnerDialogue:()=>undefined,
   });
   const status={state:'ready',target:{id:'world',path:'/fixture'}};
   const records={awaitWriteReady:async()=>true};
-  const host={native,records:{forWorkspace:()=>records},workspace:{homeScope:()=>undefined,
-    runtime:{config:{dataDir:'/fixture'}},currentPreset:()=>agent.session.header.agentPreset,status:()=>status,storageId:()=>storageId}} as unknown as PetCoreHost;
+  const host={native,records:{forWorkspace:()=>records,timeZone:'UTC'},workspace:{homeScope:()=>undefined,
+    runtime:{config:{dataDir:'/fixture'},identity:()=>({displayName:'Fixture'})},currentPreset:()=>session.header.agentPreset,status:()=>status,storageId:()=>storageId,
+    companionSettings:()=>DEFAULT_COMPANION_SETTINGS}} as unknown as PetCoreHost;
   const ctx={on(name:string,fn:Function){handlers.set(name,[...(handlers.get(name)??[]),fn]);return()=>{};},effect(factory:()=>void){factory();},get(){return undefined;},
     tools:{definitions:()=>['read','write','pet_diary_write','pet_self_write','bash','life_plan_read'].map(name=>({name})),register:()=>()=>{},guard(fn:Function){guards.push(fn);return()=>{};}},
     agents:new Map([[agent.id,agent]]),logger:()=>({debug(){},warn(){}})} as unknown as Context;
@@ -31,13 +37,15 @@ function fixture() {
   async function start(source:any) {
     agent.status='idle';const message=createUserMessage({source,content:[{type:'text',text:'fixture'}]});
     for(const fn of handlers.get('agent/inbox/inserted')??[])fn({agent,message});
-    events.push({type:'turn/start',data:{turn:++turn}},{type:'user/message',data:message});
-    await handlers.get('agent/pre-step')!.at(-1)!({agent,turn,step:1,messages:[message],signal:new AbortController().signal},async()=>({kind:'enter',messages:[]}));
+    session.append('turn/start',{turn:++turn});
+    const decision=await handlers.get('agent/pre-step')!.at(-1)!({agent,turn,step:1,messages:[message],signal:new AbortController().signal},async()=>({kind:'enter',messages:[]}));
+    for(const input of [...decision.messages,message])session.append('user/message',input,{surfaceOp:'append'});
     agent.status='running';return allowed;
   }
-  async function end(kind:string) {
-    const event={type:'turn/end',data:{turn,reason:{kind}}};events.push(event);
-    await handlers.get('session/event')!.at(-1)!(agent.session,event);agent.status='idle';
+  async function end(kind:'completed'|'aborted') {
+    const reason=kind==='aborted'?{kind,reason:{kind:'user' as const}}:{kind};
+    const event=session.append('turn/end',{turn,reason});
+    await handlers.get('session/event')!.at(-1)!(session,event);agent.status='idle';
   }
   return {start,end,stop,denial:(name:string)=>guards.map(guard=>guard({agent,name})).find(Boolean),rebind(){storageId='other';}};
 }
