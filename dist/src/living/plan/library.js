@@ -1,4 +1,4 @@
-import { validClockTime } from '#dsh-world/life/alarm';
+import { validClockTime } from '../../world/life/alarm.js';
 export const defaultLifePreferences = {
     wake: '', review: '', dailyBudget: null, compactAfterReview: null, planningRepairAttempts: null,
 };

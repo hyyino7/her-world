@@ -50,6 +50,7 @@ export declare class CompanionLife {
     private isCurrentBinding;
     private assertCurrentBinding;
     private ownerEffect;
+    private prepareAlarmChange;
     running(): boolean;
     /** Saved clock intent is independent of native planner readiness. This read
      * never waits on Life's queue or initializes a missing control directory. */
@@ -72,15 +73,15 @@ export declare class CompanionLife {
     private pendingFacts;
     snapshot(workspaceId: string): Promise<{
         home: any;
-        life: import("../../../vendor/dsh-world/lib/life/types.js").LifeState | {
+        life: import("../../world/life/types.js").LifeState | {
             homeSessionId: string | undefined;
-            alarm: import("../../../vendor/dsh-world/lib/life/types.js").Alarm | undefined;
-            review: import("../../../vendor/dsh-world/lib/life/types.js").Review | undefined;
-            pendingReviews: import("../../../vendor/dsh-world/lib/life/types.js").LifeState["pendingReviews"];
-            spend: import("../../../vendor/dsh-world/lib/life/types.js").Spend | undefined;
+            alarm: import("../../world/life/types.js").Alarm | undefined;
+            review: import("../../world/life/types.js").Review | undefined;
+            pendingReviews: import("../../world/life/types.js").LifeState["pendingReviews"];
+            spend: import("../../world/life/types.js").Spend | undefined;
             currentPlan: unknown;
             planRevision: number | undefined;
-            planningRecovery: import("../../../vendor/dsh-world/lib/life/types.js").PlanningRecovery | undefined;
+            planningRecovery: import("../../world/life/types.js").PlanningRecovery | undefined;
             faults: string[];
         };
         ledgerSpend: {
@@ -99,7 +100,7 @@ export declare class CompanionLife {
             yuan: number;
             partial: boolean;
         };
-        activity: import("../../../vendor/dsh-world/lib/life/types.js").ActivityRecord[];
+        activity: import("../../world/life/types.js").ActivityRecord[];
         fault: string | null;
         workspaceId: string;
         enabled: boolean;

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import {existsSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {existsSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {until} from '../../measure/lib/confinement.mjs';
 import {rawLog, talk} from './c4-sessions.mjs';
 
@@ -318,4 +320,158 @@ export async function runMaterialRoundtrip(phase,p,state) {
     }
   }
   return {unchanged:'landed',changed:state.supportsFace?'discarded':'landed'};
+}
+
+const reviewRequestKind = 'review-compaction-request';
+const reviewDayMs = 86_400_000;
+
+export function reviewCompactionLog(events, afterSeq) {
+  const committed = [], unclosed = [];
+  const closed = new Map(events.filter(e => e.type === 'compaction/end' && e.data.error === undefined)
+    .map(e => [e.data.compactionId,e.seq]));
+  for (let i = 0; i < events.length - 1; i++) {
+    const event = events[i], next = events[i + 1];
+    if (event.type !== 'compaction/summary' || event.seq <= afterSeq) continue;
+    const tx = event.data.compactionId;
+    if (next.type !== 'user/message' || next.surfaceOp?.op !== 'replace' || next.data.source.kind !== 'compact-checkpoint' ||
+        next.data.source.compactionId !== tx || !next.sourceEventSeqs?.includes(event.seq)) continue;
+    (closed.get(tx) > next.seq ? committed : unclosed).push(tx);
+  }
+  return {committed, unclosed};
+}
+
+async function reviewLifeStore(p) {
+  const {createLifeStore} = await p.fromPackage('world/life/lifeStore.js');
+  return createLifeStore(join(p.root,'.chatpet/data/life'),p.ctx.petLife.timeZone);
+}
+
+async function seedReviewRequest(p, agent) {
+  const core = p.host.workspace.runtime.store, pending = core.get('memory-batch',agent.id);
+  assert.ok(pending?.turns,'REVIEW_ORIGINAL_HOME_HAS_NO_BATCH_TURNS');
+  const settings = p.host.workspace.companionConfiguration();
+  await saveThreshold(p,'review-hold',{...settings,memorySummaryMinimumMinutes:1440});
+  core.put('memory-batch',agent.id,{...pending,lastAttempt:Date.now()});
+
+  const store = await reviewLifeStore(p), life = p.ctx.petLife, ws = p.workspace.id;
+  const {formatLocalTime} = await p.fromInstalled('vendor/dsh-world/lib/timeContext.js');
+  const due = new Date(Date.now() - reviewDayMs);
+  due.setHours(23,0,0,0);
+  const at = due.toISOString(), day = formatLocalTime(due,life.timeZone).slice(0,10), messageId = randomUUID();
+  const before = (await life.snapshot(ws)).preferences;
+  await life.settings(ws,before,{...before,review:'23:00',compactAfterReview:true});
+  store.update(state => {
+    const review = {day,at};
+    delete state.greeting;
+    state.reviewWake = {day,messageId,sessionId:agent.id};
+    state.pendingReviews = [{...review,attempts:0}];
+    state.delivering = {source:'review',sessionId:agent.id,messageId,scheduledAt:at,sentAt:at,what:'每日回顾',job:{review}};
+    state.alarm = {at:new Date(Date.now()+7*reviewDayMs).toISOString(),setAt:at,source:'plan',note:'SYNTHETIC_C4_FUTURE'};
+  });
+  const file = join(p.root,'.chatpet/diary',day+'.md'), content = 'SYNTHETIC_C4 回顾完成并请求整理原生活会话。';
+  let wrote = false;
+  p.trace.step.id = 'review-compaction-candidate';
+  p.trace.reply = () => {
+    if (!wrote && store.read().reviewWake?.day === day) {
+      wrote = true;
+      return {id:'c4-review-compaction-write',name:'write',input:{file_path:file,content}};
+    }
+    return {text:'SYNTHETIC_C4_REVIEW_COMPLETE'};
+  };
+  try {
+    assert.ok((await life.control(ws,true)).running,'REVIEW_LIFE_DID_NOT_START');
+    assert.equal(life.homeSessionId(),agent.id,'REVIEW_ORIGINAL_HOME_CHANGED');
+    await life.runtime.deliver();
+    await until(() => wrote && !store.read().reviewWake && core.get(reviewRequestKind,agent.id),'REVIEW_REQUEST_NOT_PERSISTED',100_000);
+    await agent.whenIdle();
+    assert.ok(await p.ctx.sessions.flush(agent.session),'REVIEW_REQUEST_NATIVE_LOG_NOT_FLUSHED');
+    assert.equal(readFileSync(file,'utf8'),content,'REVIEW_REQUEST_LACKS_DIARY');
+    const current = (await life.snapshot(ws)).preferences;
+    await life.settings(ws,current,{...current,review:''});
+    return {day,request:core.get(reviewRequestKind,agent.id)};
+  } finally { await life.control(ws,false); }
+}
+
+export async function runReviewCompactionRoundtrip(phase,p,state,oldCompacts) {
+  const core = p.host.workspace.runtime.store;
+  const request = () => core.get(reviewRequestKind,state.originalHome);
+  const log = async afterSeq => reviewCompactionLog((await rawLog(p,state.originalHome)).events,afterSeq);
+  const openHome = async () => {
+    const {resolveCompanionHome} = await p.fromPackage('core/companion-foundation.js');
+    return resolveCompanionHome(p.ctx,p.host);
+  };
+  if (phase === 'baseline') {
+    const home = await openHome();
+    state.originalHome = home.id;
+    state.sharedReviewHome = p.presets.includes('chatpet-companion-life');
+    await holdBatch(p);
+    for (let n = 1; n <= 6; n++)
+      await talk(p,`review-compaction-baseline-${n}`,home,`SYNTHETIC_C4 原生活会话第 ${n} 轮。`+' 合成经历：我答应主人整理书架。'.repeat(60));
+    assert.equal(request(),undefined,'BASELINE_REVIEW_REQUEST_UNEXPECTED');
+    assert.deepEqual(await log(-1),{committed:[],unclosed:[]},'BASELINE_HAS_UNEXPECTED_REPLACEMENTS');
+    return {session:home.id,request:false,replacements:0};
+  }
+  const {agent} = await p.ctx.sessionController.resolveAgent(state.originalHome);
+  assert.equal(agent?.id,state.originalHome,'REVIEW_ORIGINAL_SESSION_UNAVAILABLE');
+  if (phase === 'candidate') {
+    const {request:receipt,day} = await seedReviewRequest(p,agent);
+    assert.equal(receipt?.sessionId,agent.id,'REVIEW_REQUEST_WRONG_SESSION');
+    assert.equal(receipt.version,1);
+    const {events} = await rawLog(p,agent.id);
+    const boundary = events.find(event=>event.seq===receipt.afterSeq);
+    assert.equal(boundary?.type,'turn/end','REVIEW_REQUEST_WRONG_NATIVE_BOUNDARY');
+    assert.equal(boundary.data.reason.kind,'completed');
+    state.reviewRequest = receipt;
+    assert.deepEqual(await log(-1),{committed:[],unclosed:[]},'CANDIDATE_COMPACTED_BEFORE_DOWNGRADE');
+    return {session:agent.id,day,request:true,replacements:0};
+  }
+  const receipt = state.reviewRequest;
+  if (phase === 'downgrade' || phase === 'rollback') {
+    const pending = phase === 'downgrade';
+    assert.deepEqual(request(),pending ? receipt : undefined,'OLD_VERSION_CHANGED_REVIEW_REQUEST');
+    assert.equal((await openHome()).id,agent.id,'OLD_VERSION_USED_ANOTHER_HOME');
+    await talk(p,`review-compaction-${phase}`,agent);
+    assert.deepEqual(request(),pending ? receipt : undefined,'OLD_CHAT_CHANGED_REVIEW_REQUEST');
+    assert.deepEqual((await log(receipt.afterSeq)).committed,!pending && state.reviewReplacement ? [state.reviewReplacement] : []);
+    if (pending && oldCompacts) {
+      const {home} = await compactEntries(p,'review-downgrade',{home:agent.id},false);
+      state.reviewReplacement = home.compactionId;
+    }
+    assert.deepEqual(request(),pending ? receipt : undefined,'OLD_COMPACTION_CHANGED_REVIEW_REQUEST');
+  } else {
+    const life = p.ctx.petLife, ws = p.workspace.id;
+    const settling = phase === 'settle';
+    const shared = state.sharedReviewHome;
+    if (settling && !oldCompacts) assert.deepEqual(request(),receipt,'UNSATISFIED_REVIEW_REQUEST_LOST');
+    if (!settling) assert.equal(request(),undefined,'SETTLED_REVIEW_REQUEST_RETURNED');
+    const held = p.host.workspace.companionConfiguration();
+    await saveThreshold(p,`review-${phase}`,{...held,memorySummaryMinimumMinutes:0});
+    p.trace.step.id = `review-compaction-${phase}`;
+    p.trace.reply = () => ({text:'SYNTHETIC_C4 原生活回顾后的检查点。'});
+    try {
+      assert.ok((await life.control(ws,true)).running,'REVIEW_LIFE_DID_NOT_RESTART');
+      const currentHome = life.homeSessionId();
+      if (shared) assert.equal(currentHome,agent.id,'REVIEW_RESTART_OPENED_ANOTHER_HOME');
+      else {
+        assert.ok(currentHome,'REVIEW_RESTART_MISSING_HOME');
+        assert.notEqual(currentHome,agent.id,'REVIEW_RESTART_RETAINED_LEGACY_HOME');
+        const workspace = p.host.workspace;
+        assert.equal(workspace.readCompanionHome(workspace.homeScope(),false)?.sessionId,currentHome,'REVIEW_NEW_HOME_POINTER_MISMATCH');
+        if (settling) state.upgradedReviewHome = currentHome;
+        else assert.equal(currentHome,state.upgradedReviewHome,'REVIEW_REUPGRADE_CHANGED_HOME');
+      }
+      if (settling) await until(() => !request(),'REVIEW_REQUEST_NOT_SETTLED',100_000);
+      else await talk(p,'review-compaction-reupgrade',shared ? agent : await openHome());
+      // Both branches must stay settled through another periodic Memory scan.
+      await delay(2200);
+      assert.ok(await p.ctx.sessions.flush(agent.session),'REVIEW_COMPACTION_NOT_DURABLE');
+      const {committed} = await log(receipt.afterSeq);
+      assert.equal(committed.length,shared || oldCompacts ? 1 : 0,'REVIEW_COMPACTION_REPLACEMENT_COUNT');
+      if (settling && shared && !oldCompacts) state.reviewReplacement = committed[0];
+      assert.equal(request(),undefined,'REVIEW_REQUEST_REAPPEARED');
+    } finally { await life.control(ws,false); }
+  }
+  const found = await log(receipt.afterSeq);
+  assert.deepEqual(found.committed,state.reviewReplacement ? [state.reviewReplacement] : [],'REVIEW_COMPACTION_WRONG_TRANSACTION');
+  assert.deepEqual(found.unclosed,[],'REVIEW_COMPACTION_HAS_UNCLOSED_REPLACEMENT');
+  return {session:agent.id,request:!!request(),...found};
 }

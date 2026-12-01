@@ -1,7 +1,7 @@
 import {closeSync, fsyncSync, openSync} from 'node:fs';
-import {markHomeArrival} from '#dsh-world/life/home';
-import type {LifeStore} from '#dsh-world/life/lifeStore';
-import type {LifeState} from '#dsh-world/life/types';
+import {markHomeArrival} from '../../world/life/home.js';
+import type {LifeStore} from '../../world/life/lifeStore.js';
+import type {LifeState} from '../../world/life/types.js';
 import type {CoreWorkspace, HomeBinding} from '../../core/workspace.js';
 
 function mirrorId(state: LifeState, id: string | undefined) {

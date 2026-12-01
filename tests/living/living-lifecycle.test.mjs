@@ -11,7 +11,7 @@ import {Context} from '@deepseek-ai/cordis';
 import {createAssistantMessage} from '@deepseek-ai/dsh-llm';
 import Sessions from '@deepseek-ai/dsh-session';
 import {renderContextSections} from '@deepseek-ai/dsh-system-prompt';
-import {createLifeStore} from '#dsh-world/life/lifeStore';
+import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
 import {presentFact} from '../../dist/src/core/interaction-presentation.js';
 import {isCompanionHome, resolveCompanionHome} from '../../dist/src/core/companion-foundation.js';
 import {appendUsage as recordUsage, usageDay} from '../../dist/src/core/usage/ledger.js';

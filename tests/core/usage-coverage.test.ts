@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
 import {join} from 'node:path';
-import {createLifeRuntime} from '#dsh-world/life/runtime';
-import {createLifeStore} from '#dsh-world/life/lifeStore';
+import {createLifeRuntime} from '../../src/world/life/runtime.js';
+import {createLifeStore} from '../../src/world/life/lifeStore.js';
 import {homeSpend} from '../../src/core/usage/totals.js';
 import {readLedger, usageDay} from '../../src/core/usage/ledger.js';
 

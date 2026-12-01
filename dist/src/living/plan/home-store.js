@@ -1,5 +1,5 @@
 import { closeSync, fsyncSync, openSync } from 'node:fs';
-import { markHomeArrival } from '#dsh-world/life/home';
+import { markHomeArrival } from '../../world/life/home.js';
 function mirrorId(state, id) {
     if (id === undefined)
         delete state.homeSessionId;

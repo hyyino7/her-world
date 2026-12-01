@@ -3,7 +3,7 @@ import {normalize, readJson, ts, unwrap} from './ast.mjs';
 import {identity} from './ratchet.mjs';
 import {resolveImport} from './rules.mjs';
 
-function isRepositoryPath(path) {
+export function isRepositoryPath(path) {
   return typeof path === 'string' && path.length > 0 &&
     !path.includes('\\') && !path.endsWith('/') && !posix.isAbsolute(path) &&
     path === posix.normalize(path) && path !== '.' && path !== '..' && !path.startsWith('../');

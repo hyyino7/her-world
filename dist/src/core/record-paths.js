@@ -1,6 +1,6 @@
 import { lstatSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createPhotoStore } from '#dsh-world/life/photos';
+import { createPhotoStore } from '../world/photos.js';
 export function companionRecordPaths(root) {
     const directory = join(root, '.chatpet');
     const data = join(directory, 'data');

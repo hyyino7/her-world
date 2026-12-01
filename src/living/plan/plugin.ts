@@ -2,19 +2,21 @@ import {createRequire} from 'node:module';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import type {ToolDefinition} from '@deepseek-ai/dsh-tools';
 import {companionPresets} from '../../core/companion-presets.js';
-import {closedDiaryRefusal} from '#dsh-world/life/diary';
+import {closedDiaryRefusal} from '../../world/reflection.js';
 import {formatLocalTime} from '#dsh-world/timeContext';
 import {homeSpend} from '../../core/usage/totals.js';
 import { fail, object, requiredText, type ConsoleOperation } from '../../core/tables/console.js';
 import {reviewDiaryStatus} from './review-completion.js';
+import {reviewSnapshot} from './review-snapshot.js';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type {SessionId} from '@deepseek-ai/dsh-session';
 import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {createHash} from 'node:crypto';
-import { createLifeRuntime, type LifeDeps } from '#dsh-world/life/runtime';
-import { createLifeStore, durableWrite } from '#dsh-world/life/lifeStore';
+import { createLifeRuntime, createLifeStore } from '../../world/life.js';
+import { durableWrite } from '../../world/life/lifeStore.js';
+import type { LifeDeps } from '../../world/life/runtime.js';
 import { registerWorldPrompt } from '../../core/native/prompt.js';
 import type { PetCoreHost } from '../../core/index.js';
 import { ensureCompanionHomeSession, isCompanionHome, resolveCompanionHome, resolveHomeAgent } from '../../core/companion-foundation.js';
@@ -43,7 +45,7 @@ import {lookupLifeOutlet} from '../outlets.js';
 
 type Runtime = ReturnType<typeof createLifeRuntime>;
 type AlarmHost = Pick<Runtime, 'planNext'|'cancelAlarm'|'checkAlarm'>;
-const {lifeTools} = createRequire(import.meta.url)('#dsh-world/life/tools') as {
+const {lifeTools} = createRequire(import.meta.url)('../../world/life/tools.js') as {
   lifeTools(host: AlarmHost & {notifier:{outlets:[]}}): ToolDefinition[];
 };
 interface Workspace { id: string; path: string; sessionIds: readonly string[]; attachSession(id: string): Promise<void> }
@@ -111,18 +113,19 @@ export class CompanionLife {
       const token = attention?.current(agent.id);
       if (token && attention.stale(token)) return stalePlanMessage;
     }));
-    const alarmTools = (runtime?:Runtime, current?:()=>void) => lifeTools({
+    const alarmTools = (runtime?:Runtime, current?:()=>void, checkFresh?:()=>void) => lifeTools({
       notifier:{outlets:[]},
-      planNext:(input,note,validate)=>runtime!.planNext(input,note,()=>{current!();validate?.();}),
+      planNext:(input,note,validate)=>runtime!.planNext(input,note,()=>{current!();validate?.();checkFresh?.();}),
       checkAlarm:()=>runtime!.checkAlarm(),
-      cancelAlarm:validate=>runtime!.cancelAlarm(()=>{current!();validate?.();}),
+      cancelAlarm:validate=>runtime!.cancelAlarm(()=>{current!();validate?.();checkFresh?.();}),
     }).filter(tool=>tool.name !== 'reach_out');
     for (const [index,tool] of alarmTools().entries()) {
       ctx.tools.register({...tool,execute:(args,execution)=>{
         const runtime=alarmHost(execution.agent);
         const validate=()=>{if (!runtime || alarmHost(execution.agent)!==runtime) throw Error('会话已离开生活工作区');};
         validate();
-        const execute = () => alarmTools(runtime,validate)[index].execute(args,execution);
+        const checkFresh = tool.name === 'check_alarm' ? undefined : this.prepareAlarmChange(execution.agent,true);
+        const execute = () => alarmTools(runtime,validate,checkFresh)[index].execute(args,execution);
         return tool.name === 'check_alarm' ? execute() : this.ownerAlarm.run(this.binding!.scope,execute);
       }},{when:({agent})=>!!alarmHost(agent)});
     }
@@ -204,6 +207,17 @@ export class CompanionLife {
   }
   private ownerEffect(scope: HomeBinding) {
     return () => { this.host.native.attention?.markOwnerEffect(scope); };
+  }
+  private prepareAlarmChange(agent: Agent | undefined, owner = false) {
+    const attention = this.host.native.attention;
+    if (!agent || !attention) return;
+    const current = attention.current(agent.id);
+    if (!current) return;
+    // 固定本次工具看到的顺序号；同轮后续读计划只刷新后续请求。
+    const token = {...current};
+    // 当面沿用主人指令在入口的效力，例如同轮连续设闹钟再取消。
+    if (owner) token.observedSeq = Math.max(token.observedSeq,attention.latestOwnerEffect(token.binding));
+    return () => {if (attention.stale(token)) throw Error(stalePlanMessage);};
   }
   running() {
     return this.isOpen() && this.enabled && !!this.runtime && !!this.binding && this.isCurrentBinding(this.binding);
@@ -311,10 +325,11 @@ export class CompanionLife {
           const state = store.read(), pending = state.delivering;
           if (pending && !host.workspace.readCompanionHome(bound.scope,false)) {
             const {job} = pending;
-            // neverRan 把同一个任务对象放回日程；定时器在 start 返回后才打开 home。
+            // 定时器在 start 返回后才打开 home。旧 home 负责结清尚待补投的任务。
             if (('alarm' in job && job.alarm.source === 'plan') || 'review' in job)
               recoveringAtStartup = id => id === pending.sessionId && (state.delivering === pending
-                || ('alarm' in job ? state.alarm === job.alarm : state.review === job.review));
+                || ('alarm' in job ? state.alarm === job.alarm
+                  : state.pendingReviews?.some(review => review.day === job.review.day && review.retryAt !== undefined) === true));
           }
           return state;
         },
@@ -336,6 +351,11 @@ export class CompanionLife {
       },
       // The upstream runtime only forwards this store to photoTools.
       photos: () => bound.library.photoTools as ReturnType<NonNullable<LifeDeps['photos']>>,
+      selfSnapshot: day => {
+        if (!active()) throw Error('Review workspace changed');
+        return reviewSnapshot(host, {id:bound.id,directory:bound.library.paths.directory,
+          timeZone:this.timeZone,sessionIds:this.current()!.sessionIds,isHome:id=>this.isHome(id)}, day);
+      },
       reviewDiaryStatus: (day,session,messageId) => {
         if(!active() || !member(session.id))throw Error('Review workspace or home changed');
         return reviewDiaryStatus(host,{id:bound.id,directory:bound.library.paths.directory,timeZone:this.timeZone,
@@ -355,6 +375,7 @@ export class CompanionLife {
       // Native alarm tools and failure retries must share the same intent
       // queue as plan replacement, body controls and the execution tick.
       // Keep the hooks below synchronous: the runtime queues the whole change.
+      validatePlanChange: agent => this.prepareAlarmChange(agent),
       serializePlanChange: work => this.enqueue(async () => {
         if(!active())throw Error('生活工作区或执行通道已变化，请刷新当前计划');
         return work();

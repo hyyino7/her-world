@@ -1,5 +1,5 @@
 import { type RecordCommandEffect } from '../index.js';
-import { type LifeStore } from '#dsh-world/life/lifeStore';
+import { type LifeStore } from '../../world/life/lifeStore.js';
 import type { CompanionBehavior } from '../body/plugin.js';
 import { type BodyMetric, type PlannedActivity, type PlannedAdmissionWait } from '../../contracts/behavior.js';
 export type PlanStatus = 'active' | 'paused' | 'waiting' | 'completed' | 'cancelled';

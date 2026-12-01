@@ -94,6 +94,8 @@ SOFTWARE.
 
 World 基础组件固定使用 0.7.4（`49bc2c9bb8183e3dbed9257404099946e0c97a1d`）。选用的运行模块、声明和模板按 MIT 许可证再分发，[发布完整性和文件散列](vendor/dsh-world/origin.json)及[上游许可证](vendor/dsh-world/LICENSE)随包提供。
 
+`lib/life/` 已接管到 `src/world/life/`，来源记录见包内 [`dist/src/world/life/origin.json`](dist/src/world/life/origin.json)。
+
 Life 保留未完成的回顾日期，通过既有调度器和存储核对原生日记回执，限制重试并保护历史记录。日记守卫允许原生主人会话补写待处理日期的缺失文件。Core 的作用域提示登记、请求系列重开和旧提示退休适配 `src/promptSection.ts`、`src/worldScope.ts` 与 `src/runtime.ts`，Emotion 沿用这套登记位置。
 
 固定提交 `d0b0ba7116ce1f186eb7f7a31ac849d55214bf7f`。

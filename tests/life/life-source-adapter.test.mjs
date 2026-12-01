@@ -6,7 +6,7 @@ import {join,resolve} from 'node:path';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
 import {Session,SessionId} from '@deepseek-ai/dsh-session';
 import {emptyHomeState,homeView} from '#feiyu-home';
-import {createLifeStore} from '#dsh-world/life/lifeStore';
+import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
 import {applyLifeHistory,prepareLifeHistory} from '../../dist/src/core/native/history-maintenance.js';
 import {fixture,signal} from '../behavior-list/fixture.mjs';
 

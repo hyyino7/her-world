@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { existsSync, lstatSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
-import { collectPaths } from '#dsh-world/life/activity';
+import { collectPaths } from '../../world/life/activity.js';
 import { readStable } from '#dsh-world/memoryFiles';
 import { renderSelf } from '#dsh-world/self';
 import type { PetCoreHost } from '../../core/index.js';

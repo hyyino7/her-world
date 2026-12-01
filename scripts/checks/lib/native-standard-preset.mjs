@@ -2,9 +2,20 @@
 // No copied plugin roster and no activation of the user's third-party bundles.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire, registerHooks } from 'node:module';
 import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+export function registerInstalledCompanionModules(hostRequire) {
+  const local = createRequire(import.meta.url);
+  const modules = new Map(Object.keys(local('../../../package.json').peerDependencies)
+    .map(name => [name, pathToFileURL(hostRequire.resolve(name)).href]));
+  modules.set('her-world/00-Core', pathToFileURL(local.resolve('her-world/00-Core')).href);
+  registerHooks({ resolve(name, context, next) {
+    return modules.has(name) ? { url: modules.get(name), shortCircuit: true } : next(name, context);
+  } });
+}
 
 export async function mountInstalledStandard(ctx, hostRequire) {
   const { resolveDshHome } = await import(hostRequire.resolve('@deepseek-ai/dsh-home-paths'));
@@ -41,4 +52,19 @@ export async function mountInstalledStandard(ctx, hostRequire) {
     sha256: createHash('sha256').update(content).digest('hex'), profileLayers: profile.layers.map(layer => layer.packageName),
     compositionWarningCount: warnings.length, declaredPlugins: preset.config.plugins.length, status: 'mounted' }));
   return () => ctx.loader.remove(id);
+}
+
+export async function mountCompanionPresets(ctx) {
+  const { parse } = await import('yaml');
+  const { companionPresets } = await import('../../../dist/src/core/companion-presets.js');
+  const entries = parse(readFileSync(new URL('../../../cordis.patch.yml', import.meta.url), 'utf8'))
+    .flatMap(patch => patch.insert ?? []);
+  for (const { id } of Object.values(companionPresets)) {
+    const row = entries.find(entry => entry.name === '@deepseek-ai/dsh-agent-preset' && entry.config?.id === id);
+    assert.ok(row, id);
+    await ctx.loader.create(row);
+    await ctx.loader.await();
+    const preset = await ctx.agentPresets.resolve(id);
+    assert.ok(preset && !preset.broken, id);
+  }
 }

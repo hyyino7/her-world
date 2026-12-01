@@ -36,6 +36,7 @@ export declare class CoreStore {
     get<T>(kind: string, key: string): T | undefined;
     require<T>(kind: string, key: string): T;
     put(kind: string, key: string, value: unknown): void;
+    deleteIf(kind: string, key: string, expected: unknown): boolean;
     all<T>(kind: string): T[];
     transaction<T>(fn: () => T): T;
     mutate<T>(principal: string, operation: string, requestId: string, input: unknown, fn: () => T): T;

@@ -163,10 +163,17 @@ Her World 是跑在 DSH 里的伙伴插件，同一个伙伴的身份、记忆�
 | 回包与实际效果一致（钱包） | 阶段 3 审查返工 1 轮。钱包保留原号与终态供查证，证据一致时可重放。回归见 `3-CONSOLE-08`–`10`、`tests/regressions/mapped-sleeping-inventory.test.mjs` |
 | 钱包离线操作从核验到执行持有同轮证据和停写条件 | 阶段 3 可辨认 2 轮。审查前一轮（`79abe18`、`fea2373`）核对旧页原值、冻结和逐笔条件写入，并在离线入口持迁移锁、复核停写。审查返工一轮（`b3bcf97`、`5bf5cab`）补租约取得后复读同轮导出摘要，以及配置移除后仍运行的保留 Memory Bank（`6dd3e4c:docs/plans/stage3-presentation.md:224–225`） |
 | 旧 home 的在途凭证只由原会话结清（伙伴预设换家的安全点） | 2 批合并前返工。第一批把在途事务判定交回持有者登记的端口。第二批修复 `neverRan` 清空凭证、补投之前被误认为安全点。Life 在旧 home 上恢复凭证期间暂缓重查，结清后到下一次唤醒再换家。G3 复盘见下方 |
+| 回顾在途凭证与实际投递一致 | 1 批，见[回顾在途凭证的写入和结清](#回顾在途凭证的写入和结清)。与换家安全点同属「在途凭证」，换家由 `lifeTransactionsBusy` 检查 `reviewWake` 和投递回执 |
 | 伙伴引擎沿用基础引擎的失败与恢复语义 | 1 批，合并前审查返工，未发布（`9ec6ecc`）。伙伴引擎把摘要失败转成普通 `Error`，宿主的图片卸载插件认不出 `LlmError` 和 `offloadImages`，带图会话压缩时不卸载重试而直接失败。改为用 rc.1 已有的构造函数抛 `LlmError` 并保留原始失败字段；回归在 `C3-COMPACTION`。照抄上游时，凡是宿主插件会读的错误类型和字段都要原样保留 |
 | 身体呈现保持过渡刷新及原号播放语义 | 阶段 3 审查返工 1 轮。到期过渡送达、原生菜园保留播放形状、忙时拒绝新投喂、呈现移除后仍可核对原号。回归见 `3-ROOM-GARDEN-01`、`3-DESKTOP-FEED-09`、`3-DESKTOP-FEED-10` |
 | 首步召回只读本轮发言入库前的记忆 | 1 批。新「当面」能在首个模型请求里收到旧会话中已超出 recent 窗口的原话，见 `OLD-MEMORY-03`、`OLD-MEMORY-06` |
 | 顺序号不可用时操作仍能完成 | 1 批，阶段 2 候选发布前。合成宿主缺少 `attention` 时，Room 菜园和生活调度操作因记录生效号抛错。现行规则见[写入保护](architecture.md#individual-attention)，回归见 `tests/behavior/room-garden-json.test.ts`、`tests/behavior/behavior-scheduling.test.ts` |
+
+#### 回顾在途凭证的写入和结清
+
+1. Living 运行时的 `expect()` 在调用 `say()` 前同时写入 `delivering` 和 `reviewWake`。
+2. 调用前失败由 `sayOwn()` 清除本条回执和唤醒。调用后由 `reconcile()` 与原会话的轮次事件核对。消息在队列中或轮次还在运行时保留凭证，准入由 `confirmed()` 清除投递回执，核实未准入由 `neverRan()` 清除两条凭证。未准入时原回顾日期回到待办，按自己的时间重试。
+3. 原轮次收到主人输入时，Living 运行时标记 `ownerInterrupted`。轮次结束或启动对账时由 `finishReview()` 核对并清除回顾唤醒。换家后原凭证无法由当前 home 结清时，启动对账解除唤醒并保留原日期的待办。
 
 #### 换家安全点的 G3 复盘
 
@@ -191,7 +198,7 @@ Her World 是跑在 DSH 里的伙伴插件，同一个伙伴的身份、记忆�
 | --- | --- |
 | 6. 新装桌宠外观编辑器未加载 | 0.1.8 在新设备曾出现 `EDITOR_NOT_LOADED`。0.6.0 正式包在主人隔离环境经更新按钮激活后，外观编辑器可打开（主人验收）。全新设备的新装路径未复测，再出现时记录入口和加载结果。 |
 | <a id="known-issue-12"></a>12. 关闭多只桌宠时换绑 | **保持主人接受的边界**。已交给上游的那一只可能在原工作区保存显示状态；后续宠物和新工作区受绑定校验保护（`src/desktop/platform/plugin.ts` 的 `hide()`、`tests/desktop/pet-platform.test.mjs:163–193`）。 |
-| 两条原生检查在 main 上失败 | 删渠道验收时发现，`ec14ee5` 上已经失败，跟删渠道无关：`pnpm run test:native-services` 在标准预设的冷自主轮之后读不到 `native-session-sources`（`scripts/checks/check-native-services.mjs` 冷自主轮的来源记录断言）；`pnpm run test:native-life` 的隔离夹具只登记了 `standard`，首次创建生活 home 报 `agent-preset/not-found`。待单独修复。 |
+| 原生服务检查在 main 上失败 | 删渠道验收时发现，`ec14ee5` 上已经失败，跟删渠道无关：`pnpm run test:native-services` 在标准预设的冷自主轮之后读不到 `native-session-sources`（`scripts/checks/check-native-services.mjs` 冷自主轮的来源记录断言）。待单独修复。 |
 | 伙伴文件的写入范围 | 「当面」「生活」保留宿主的文件读写。主人档案 `USER.md` 和角色卡 `SOUL.md` 目前也在原生工具的可写范围内。 |
 | 伙伴压缩第二批的遗留改进 | 验收时记下、不挡合并的六条，按[撤回边界](decisions.md#companion-compaction-withdrawal)仍成立：①换模型压缩在 `agent/request` 里晚于检查点检查，摘要生成期间另一会话完成的撤回，会让新检查点进入本次普通请求，窗口是一次摘要调用的耗时（`src/core/native/agent.ts:196`）；②摘要路径等完来源校验后不复核绑定，换绑时会多发一次注定被拒的摘要请求（`src/core/companion-compaction.ts:191-192`）；③请求前检查没有接取消信号，已取消的轮次会等满超时后按查不清撤下检查点（`src/core/companion-sources.ts:265`）；④工具省略说明直接拼会话里记录的工具名（`src/core/companion-sources.ts:178,212`）；⑤`memory-batch.lastSummary.reason` 的新值 `checkpoint_sources_unproven` 未进词表核对；⑥旧检查点回溯每次请求重扫全日志，最终回复判定和 `src/core/upstream/messages.ts` 的 `finalReply` 重复。 |
 
@@ -205,7 +212,9 @@ Her World 是跑在 DSH 里的伙伴插件，同一个伙伴的身份、记忆�
 
 「扩录与提炼」源码支持按场合翻原话、写带引文的记忆、更新她自己的条目和查看人物卡。阶段 2 的合成候选还要过 0.11.0 的 C4、真实模型 C9 和主人走查。使用方式见[记忆系统](architecture.md#individual-memory)。
 
-独立个体阶段 3 的[「记录库搬家」](#阶段-3记忆合一)已合并：日记和自述的读取与路径守卫归入 Memory，保存自述、路径表和初始化仍在 Core，现有文件路径和保存规则保持原样。持久数据没有变化，降级往返按[往返条件](#每个单位必须通过的检查)以相对 `v0.12.0` 的代码证据代替实做。已随 `0.13.0-rc.1`（2026-12-01，标签 `v0.13.0-rc.1`，npm `next`）发布，门禁全量通过；待主人在隔离机按[发布说明](release/notes.md)验收 Console 重启读回自述和日记显示。下一单位「回顾驱动」先做生活运行时的接管。
+独立个体阶段 3 的[「记录库搬家」](#阶段-3记忆合一)已合并：日记和自述的读取与路径守卫归入 Memory，保存自述、路径表和初始化仍在 Core，现有文件路径和保存规则保持原样。持久数据没有变化，降级往返按[往返条件](#每个单位必须通过的检查)以相对 `v0.12.0` 的代码证据代替实做。已随 `0.13.0-rc.1`（2026-12-01，标签 `v0.13.0-rc.1`，npm `next`）发布，门禁全量通过；待主人在隔离机按[发布说明](release/notes.md)验收 Console 重启读回自述和日记显示。
+
+「回顾驱动」已在 `codex/review-driver` 实现，待分支验收和 C4 降级往返。阶段的真实流程需主人在隔离机试用候选版确认。
 
 三层重构的四个阶段均已完成。
 
@@ -445,8 +454,8 @@ Her World 是跑在 DSH 里的伙伴插件，同一个伙伴的身份、记忆�
 | 顺序号 | C10 的顺序号部分 | —（只新增 Core kind，附代码证据） | — |
 | 扩录与提炼 | C9 样例集并达到止损线；C11（不含导出） | ✓ | ✓ |
 | 记录库搬家 | 行为清单全绿，没有断言被改动 | —（附代码证据） | —（附代码证据） |
-| 回顾驱动 | C6 的「只有一个写者、只完成一次」部分 | ✓ | ✓ |
-| 真源切换 | C5 骨架和全部演练；C6 全部；C11 加上导出核对 | ✓ | ✓：直接换旧包、恢复旧备份分别验 |
+| 回顾驱动 | C6-1 至 C6-6；原回顾后的整理请求在旧版已压缩与未压缩两种情况下分别往返 | ✓ | ✓ |
+| 真源切换 | C5 骨架和全部演练，含入库后中断只续做导出；C11 加上导出核对 | ✓ | ✓：直接换旧包、恢复旧备份分别验 |
 | 日记压缩 | C12 的日记替换部分（日记写好了但替换还没落地时撤回） | ✓ | ✓ |
 | 想起 | C10 的体验块部分；C14；C15 | ✓ | ✓ |
 | 注意力 | C10 的跨会话暂停部分 | ✓ | ✓ |
@@ -551,12 +560,11 @@ C9 先用 `pnpm run eval:attribution:prepare --fake` 和 `pnpm run eval:attribut
 
 **回顾驱动**
 
-- 先把上游生活运行时 `vendor/dsh-world/lib/life/` 接管进 `src/`（只搬家，[决定](decisions.md#vendor-takeover)），再在接管后的代码里改；闹钟工具 `plan_next`、`cancel_alarm` 顺带改成在提交点核对顺序号，补上阶段 2 留下的排队窗口。
-- 新的回顾驱动沿用原来的文件接口运行。
-- 停掉上游所有能发起回顾的入口：一是回顾时间设成无效值；二是上游启动时会核对 `reviewWake`、从历史唤醒记录重建 `pendingReviews`（`vendor/dsh-world/lib/life/runtime.js:1113-1135`），这一处也要接管。
-- 回顾凭证持久化。
+- `src/world/life/` 是接管后的生活运行时，独占写入 `life.json` 的回顾字段。确认未投递的回顾按原日期独立重试，闹钟照常投递。两条闹钟工具入口都在提交点核对顺序号。见[架构 10.8](architecture.md#individual-ownership)。
+- 回顾第一次尝试投递时保存该回顾日期的自述快照。投递失败后同日重试沿用首份快照。
+- Memory 持久化回顾后的整理请求，重启后依据原生活会话的原生压缩事务结清。见[状态拥有者表](architecture.md#4-状态拥有者表)。
 
-**完成标准**：本单位的检查全部通过。真实流程：触发回顾 → 写到一半时重启 → 按原日期只完成一次 → 历史日记不被覆盖 → `keepSelfCopy` 没有再写文件。
+**完成标准**　[C6 行为清单](architecture.md#individual-checks)和 C4 降级往返通过。真实流程中触发回顾、写日记时重启，核对原日期只完成一次、历史日记原样保留、快照是首次尝试时的自述，且原生活会话只有一次已提交的回顾后压缩。
 
 **真源切换**
 
@@ -614,7 +622,7 @@ C9 先用 `pnpm run eval:attribution:prepare --fake` 和 `pnpm run eval:attribut
 | 存储版本表不升级 | 必须 | 0.6.0 逐项比对版本，对不上就报 `migration-required`（`src/core/workspace.ts:206-220`） |
 | 换包安全点加 setup 核验 | 必须 | Bank 已经提交、但还没导出就降级，会读到旧内容（架构挑刺第 8 条） |
 | Bank 之外的撤回日志 | 必须 | 恢复器整库替换 Bank，备份之后的撤回会丢（`scripts/lib/offline-backup.mjs:400`） |
-| 回顾凭证持久化，上游回顾入口全部接管 | 必须 | 回顾后压缩的请求只存在内存里（`src/memory/batch.ts:12-16`）；上游启动时会重建积压（`vendor/dsh-world/lib/life/runtime.js:1113-1135`）；「日记与回顾链路」已经修过 4 批（`docs/product.md:154`） |
+| 回顾凭证持久化，生活运行时恢复原日期，Memory 续做整理 | 必须 | 旧版把整理请求放在内存，重启后会丢失。现行请求按会话落盘，见 [`batch.ts`](../src/memory/batch.ts#L127) 和[日记与回顾故障家族](#故障家族) |
 | 顺序号和过期写入保护 | 必须 | 当面和生活并行时，晚到的结果覆盖新状态（场景 14） |
 | 人物卡 | 必须 | 认错人（`docs/product.md:217`） |
 | 体验块 | 必须 | 换了窗口就接不上（场景 6） |

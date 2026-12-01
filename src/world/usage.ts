@@ -1,7 +1,7 @@
-export { summarizeCall, summarizeSince } from '#dsh-world/life/activity';
-export { createJournal } from '#dsh-world/life/journal';
+export { summarizeCall, summarizeSince } from './life/activity.js';
+export { createJournal } from './life/journal.js';
 
-import {isPeak} from '#dsh-world/life/pricing';
+import {isPeak} from './life/pricing.js';
 import type {TokenUsage} from '@deepseek-ai/dsh-llm';
 
 // CNY per million tokens, off-peak then peak. vendor/dsh-world/lib/life/pricing.js

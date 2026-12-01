@@ -6,7 +6,7 @@ import type {PetCoreHost} from './index.js';
 import type {CompanionRecordLibrary} from './records.js';
 
 type Album = CompanionRecordLibrary['photoTools'];
-const {photoTools} = createRequire(import.meta.url)('#dsh-world/life/photoTools') as {
+const {photoTools} = createRequire(import.meta.url)('../world/life/photoTools.js') as {
   photoTools(deps:{agent?:Agent;store?:()=>Album;attachments?:()=>unknown;inside?:()=>boolean}):ToolDefinition[];
 };
 export const upstreamAlbumToolNames = photoTools({}).map(tool => tool.name);

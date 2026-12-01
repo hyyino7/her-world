@@ -67,7 +67,7 @@ Her World（npm 包 `her-world`）是跑在 DSH 里的伙伴插件：同一个�
 - 禁改：
   - `references/`
   - 生成文件，名单在 `arch/layers.json` 各模块的 `generated` 里（例如 `src/desktop/platform/client.js`）。要改就改它的生成源
-  - `arch/baseline/**`：只能用 `pnpm run check:arch -- --write-baseline` 删除条目，或在纯搬家提交里用 `pnpm run check:arch -- --write-baseline --move <对照文件>` 改键（[决定](docs/decisions.md#2026-11-20-纯搬家可以用工具改基线的键)）。R5 只看实时报告。
+  - `arch/baseline/**`：只能用 `pnpm run check:arch -- --write-baseline` 删除条目，在纯搬家提交加 `--move <对照文件>` 改键（[决定](docs/decisions.md#2026-11-20-纯搬家可以用工具改基线的键)），或在接管提交加 `--adopt <对照文件>` 收录接管产生的 R8（[决定](docs/decisions.md#接管-vendor-模块时收录其带来的-r8)）。R5 只看实时报告。
 - 提交：一个提交只做一件事；单个提交不超过 15 个文件、600 行改动。构建产物 `dist/src/**`、脚本生成的基线和抄录的样例不计入阈值，照常提交并在方案里预先声明（M2 拍板点 9）；合并已验收分支的合并提交、整份删除方案文件的提交不计（阶段 2 G8 复盘）。
 
 ## 目录

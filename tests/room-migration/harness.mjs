@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
-import { durableWrite } from '#dsh-world/life/lifeStore';
+import { durableWrite } from '../../dist/src/world/life/lifeStore.js';
 import { CompanionRoom } from '../../dist/src/living/body/room.js';
 
 const order = ['default-layout', 'body-references', 'plan-references'];

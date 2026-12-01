@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { join } from 'node:path';
-import { createHome } from '#dsh-world/life/home';
+import { createHome } from '../world/life.js';
 import {checkCompanionComposition,companionPresets} from './companion-presets.js';
 import { Faults } from '#dsh-world/faults';
 import { renderTemplate } from '#dsh-world/worldPrompt';

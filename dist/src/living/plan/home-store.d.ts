@@ -1,5 +1,5 @@
-import type { LifeStore } from '#dsh-world/life/lifeStore';
-import type { LifeState } from '#dsh-world/life/types';
+import type { LifeStore } from '../../world/life/lifeStore.js';
+import type { LifeState } from '../../world/life/types.js';
 import type { CoreWorkspace, HomeBinding } from '../../core/workspace.js';
 export declare function createHomeStore(raw: LifeStore, directory: string, workspace: CoreWorkspace, scope: HomeBinding, changed: () => void): {
     applyArrival: (sessionId: string) => boolean;
@@ -11,12 +11,12 @@ export declare function createHomeStore(raw: LifeStore, directory: string, works
         refresh: (state: LifeState) => LifeState;
         write(state: LifeState): void;
         update: (change: (state: LifeState) => void) => LifeState;
-        appendWake: (record: import("#dsh-world/life/types").WakeRecord) => void;
-        appendCompaction: (record: import("#dsh-world/life/types").CompactionRecord) => void;
-        appendActivity(record: import("#dsh-world/life/types").ActivityRecord): boolean;
-        wakes: () => import("#dsh-world/life/types").WakeRecord[];
-        compactions: () => import("#dsh-world/life/types").CompactionRecord[];
-        activity: (day: string) => import("#dsh-world/life/types").ActivityRecord[];
+        appendWake: (record: import("../../world/life/types.js").WakeRecord) => void;
+        appendCompaction: (record: import("../../world/life/types.js").CompactionRecord) => void;
+        appendActivity(record: import("../../world/life/types.js").ActivityRecord): boolean;
+        wakes: () => import("../../world/life/types.js").WakeRecord[];
+        compactions: () => import("../../world/life/types.js").CompactionRecord[];
+        activity: (day: string) => import("../../world/life/types.js").ActivityRecord[];
         activityDays: () => string[];
     };
 };

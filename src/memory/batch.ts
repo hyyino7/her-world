@@ -14,6 +14,8 @@ import type { PetCoreHost } from '../core/index.js';
 
 interface Summary { seq: number; content: string; sources: string[]; turns: number }
 interface Pending { summary?: Summary; retryAt?: number; failures?: number; sessionId: string; workspaceId: string; path: string; turns: number; lastActivity: number; lastAttempt: number; error?: string; lastSummary?: {seq:number;state:'joined'|'withheld';reason:string|null;at:number} }
+interface ReviewRequest {version: 1; sessionId: string; requestedAt: string; afterSeq: number}
+const reviewRequestKind = 'review-compaction-request';
 type Events = ReturnType<Agent['session']['snapshotEvents']>;
 type Engine = {compactNow(agent: Agent, signal: AbortSignal): Promise<{summarySeq: number; summary: ContentBlock[]} | null>;
   prepareMaterial?: CompanionCompactionEngine['prepareMaterial']};
@@ -102,16 +104,13 @@ function landedSummary(session: Agent['session'], material: Material, events = s
 
 // DSH appends the replacement immediately after its summary. A successful close
 // from another transaction cannot authorize either event.
-function committedSummary(events: Events, row: Pending, companion: boolean) {
+function committedSummary(events: Events, matches: (event: SummaryEvent) => boolean) {
   const closed = new Set<string>();
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
     if (event.type === 'compaction/end' && event.data.error === undefined) {
       closed.add(event.data.compactionId);
-    } else if (event.type === 'compaction/summary' && closed.has(event.data.compactionId)) {
-      if (row.summary) {
-        if (event.seq !== row.summary.seq || companionSummaryText(event.data.summary) !== row.summary.content) continue;
-      } else if ((!companion && event.time < row.lastActivity) || event.seq <= (row.lastSummary?.seq ?? -1)) continue;
+    } else if (event.type === 'compaction/summary' && closed.has(event.data.compactionId) && matches(event)) {
       const next = events[i + 1];
       if (next?.type === 'user/message' && typeof next.surfaceOp === 'object' && next.surfaceOp.op === 'replace' &&
           next.data.source.kind === 'compact-checkpoint' && next.data.source.compactionId === event.data.compactionId &&
@@ -123,12 +122,64 @@ function committedSummary(events: Events, row: Pending, companion: boolean) {
  * compaction maintenance transaction. Original events remain in the native log. */
 export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promise<void> {
   const store = host.workspace.runtime.store;
-  const running = new Map<string, { abort: AbortController; done: Promise<void> }>();
-  const reviews = new Set<string>();
+  const native = ctx as unknown as { get(key: 'workspaceRegistry'): Parameters<PetCoreHost['workspace']['sessionStatus']>[1] };
+  const running = new Map<string, { abort: AbortController; done: Promise<unknown> }>();
   const generations = new Map<string, {id: string; binding: HomeBinding}>();
-  const requests = host.native.registerReviewCompaction(
-    id => { if (host.native.memoryFor(id)) reviews.add(id); },
-  );
+  function reportStorageFault(message: string, error: unknown) {
+    host.native.memory?.unavailable(error);
+    ctx.logger('chatpet-memory').warn(message, error);
+  }
+  const requests = host.native.registerReviewCompaction(id => {
+    const session = ctx.agents.get(id as Agent['id'])?.session;
+    if (!session || !host.native.memoryFor(id)) return;
+    const request: ReviewRequest = {version:1, sessionId:id, requestedAt:new Date().toISOString(), afterSeq:session.seq - 1};
+    try { store.put(reviewRequestKind, id, request); }
+    catch (error) { reportStorageFault('Could not save review compaction request', error); }
+  });
+  const deleteRequest = (request: ReviewRequest) => store.deleteIf(reviewRequestKind, request.sessionId, request);
+  function clearSatisfiedRequests() {
+    const requests = store.all<ReviewRequest>(reviewRequestKind);
+    if (!requests.length) return;
+    const binding = host.workspace.homeScope();
+    if (!binding) return;
+    const homeId = host.workspace.readCompanionHome(binding)?.sessionId;
+    const workspace = native.get('workspaceRegistry')?.get(binding.workspaceId);
+    for (const request of requests) {
+      if (running.has(request.sessionId)) continue;
+      const id = request.sessionId as Agent['id'], scope = host.native.nativeScopeFor(id);
+      const inScope = scope && !scope.guest && scope.workspaceId === binding.workspaceId
+        && scope.path === binding.path && scope.storageId === binding.storageId;
+      const session = ctx.agents.get(id)?.session ?? ctx.sessions?.get(id);
+      if (homeId && homeId !== id) {
+        // The previous home can lose its NativeScope as soon as the pointer moves.
+        const row = !session && store.get<Pending>('memory-batch', id);
+        const sameWorkspace = workspace?.path === binding.path && workspace.sessionIds.includes(id)
+          && (session ? session.header.cwd === binding.path : row && row.workspaceId === binding.workspaceId && row.path === binding.path);
+        if (inScope || sameWorkspace) {
+          store.transaction(() => deleteRequest(request));
+          continue;
+        }
+      }
+      if (!inScope || !session) continue;
+      const events = session.snapshotEvents();
+      if (request.afterSeq >= events.length) {
+        // A restart may recover a shorter native log than the one seen at turn end.
+        store.put(reviewRequestKind, id, {...request, afterSeq:events.length - 1});
+      } else if (committedSummary(events, event => event.seq > request.afterSeq)) {
+        store.transaction(() => deleteRequest(request));
+      }
+    }
+  }
+  function reconcileReviewRequests() {
+    try {
+      clearSatisfiedRequests();
+      return true;
+    } catch (error) {
+      reportStorageFault('Could not reconcile review compaction requests', error);
+      return false;
+    }
+  }
+  reconcileReviewRequests();
   for (const material of store.all<Material>('companion-compaction-material')) {
     if (material.state !== 'ready' && material.state !== 'pending') continue;
     const binding = host.workspace.homeScope();
@@ -271,7 +322,6 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
   }
   ctx.on('session/event', (session, event) => {
     if (!host.native.memoryFor(session.id) || event.type !== 'turn/end' || event.data.reason.kind !== 'completed') return;
-    const native = ctx as unknown as { get(key: string): Parameters<PetCoreHost['workspace']['sessionStatus']>[1] };
     const bound = host.workspace.sessionStatus(session, native.get('workspaceRegistry'));
     const scope=host.native.nativeScopeFor(session.id);
     if(!scope || (!scope.guest && (bound?.state!=='ready' || !bound.target)))return;
@@ -281,7 +331,8 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
     store.put('memory-batch', session.id, { sessionId: session.id, workspaceId: scope.workspaceId, path: scope.path,
       turns: (old?.turns ?? 0) + 1, lastActivity: event.time, lastAttempt: old?.lastAttempt ?? 0, retryAt:old?.retryAt ?? 0, failures:old?.failures ?? 0, ...(old?.summary ? {summary:old.summary} : {}),...(old?.lastSummary?{lastSummary:old.lastSummary}:{}) });
   }, { global: true });
-  async function run(row: Pending, agent: Agent, compaction: Engine | undefined, recovered: ReturnType<typeof committedSummary>, events: Events, signal: AbortSignal) {
+  async function run(row: Pending, agent: Agent, compaction: Engine | undefined, recovered: SummaryEvent | undefined,
+    events: Events, request: ReviewRequest | undefined, signal: AbortSignal) {
     const memory = host.native.memoryFor(row.sessionId);
     if (!memory) throw Error('Memory service is unavailable');
     const binding=await memory.prepare(row.sessionId);
@@ -292,6 +343,7 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
     let checkpointEvent = recovered;
     const legacySources = () => companion ? [] : store.get<string[]>('native-session-sources',row.sessionId) ?? [];
     let pending: Summary | undefined;
+    let empty = false;
     if (recovered) {
       pending = row.summary ?? {seq: recovered.seq, content: companionSummaryText(recovered.data.summary),
         sources: legacySources(), turns: companion ? recoveredTurns(agent.session, events, recovered, row) : row.turns};
@@ -300,6 +352,7 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
       const result = await compaction.compactNow(agent, signal);
       if (!matches(row) || signal.aborted) return false;
       memory.assertBinding(binding);
+      empty = result === null;
       if (result) {
         const event = agent.session.snapshotEvents().find(event => event.seq === result.summarySeq);
         if (event?.type === 'compaction/summary') checkpointEvent = event;
@@ -311,6 +364,7 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
       }
     }
     const consumedTurns = pending?.turns ?? row.turns;
+    let lastSummary: Pending['lastSummary'], summaryMemory: {seq:number;id:string} | undefined;
     if (pending) {
       const checkpoint=pending.seq;
       let withheld:string|null=null;
@@ -344,18 +398,24 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
       }
       memory.assertBinding(binding);
       if (!matches(row) || signal.aborted) return false;
-      if(saved?.id && pending)store.put('native-summary-memory',digest([row.sessionId,pending.seq]),saved.id);
-      const latest=store.get<Pending>('memory-batch',row.sessionId)!;
-      store.put('memory-batch',row.sessionId,{...latest,lastSummary:{seq:checkpoint,state:saved?.id?'joined':'withheld',reason:saved?.id?null:withheld ?? 'no_observed_sources',at:Date.now()}});
+      if (saved?.id && pending) summaryMemory = {seq:pending.seq, id:saved.id};
+      lastSummary = {seq:checkpoint,state:saved?.id?'joined':'withheld',reason:saved?.id?null:withheld ?? 'no_observed_sources',at:Date.now()};
     }
     memory.assertBinding(binding);
-    const latest = store.get<Pending>('memory-batch', row.sessionId)!;
-    // Maintenance serializes waking input; preserve any newly completed turns.
-    const {summary: _summary, error: _error, ...clean} = latest;
-    store.put('memory-batch', row.sessionId, { ...clean, turns: Math.max(0, latest.turns - consumedTurns), failures:0, retryAt:0 });
+    const satisfied = request && (empty || committedSummary(agent.session.snapshotEvents(), event => event.seq > request.afterSeq));
+    store.transaction(() => {
+      const latest = store.require<Pending>('memory-batch', row.sessionId);
+      // Maintenance serializes waking input; preserve any newly completed turns.
+      const {summary: _summary, error: _error, ...clean} = latest;
+      if (summaryMemory) store.put('native-summary-memory', digest([row.sessionId,summaryMemory.seq]), summaryMemory.id);
+      store.put('memory-batch', row.sessionId, {...clean, ...(lastSummary && {lastSummary}),
+        turns:Math.max(0,latest.turns - consumedTurns), failures:0, retryAt:0});
+      if (satisfied) deleteRequest(request);
+    });
     return true;
   }
   const interval = setInterval(() => {
+    if (!reconcileReviewRequests()) return;
     for (const row of store.all<Pending>('memory-batch')) {
       if (!row.turns || !matches(row) || running.has(row.sessionId)) continue;
       const agent = ctx.agents.get(row.sessionId as never);
@@ -366,7 +426,8 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
       const companion = face || preset === companionPresets.life.id;
       const material = face ? materialFor(row.sessionId) : undefined;
       const configured = host.workspace.companionConfiguration(), now = Date.now();
-      const review = reviews.has(row.sessionId) && host.native.companionPorts.get('isRunningLifeHome')?.(row.sessionId);
+      const request = store.get<ReviewRequest>(reviewRequestKind, row.sessionId);
+      const review = request && host.native.companionPorts.get('isRunningLifeHome')?.(row.sessionId);
       const dueTurns = configured.memorySummaryTurns != null && row.turns >= configured.memorySummaryTurns;
       const dueIdle = configured.memorySummaryIdleMinutes != null && now - row.lastActivity >= configured.memorySummaryIdleMinutes * 60_000;
       const due = (review || dueTurns || dueIdle || material?.state === 'pending') && !(row.retryAt && now < row.retryAt) &&
@@ -379,11 +440,20 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
       }
       if (!settle && !host.native.memoryFor(row.sessionId)) continue;
       if ((!due && compaction && !settle) || (settle && row.retryAt && now < row.retryAt)) continue;
-      const recovered = committedSummary(events, row, companion);
+      const recovered = committedSummary(events, event => row.summary
+        ? event.seq === row.summary.seq && companionSummaryText(event.data.summary) === row.summary.content
+        : (companion || event.time >= row.lastActivity) && event.seq > (row.lastSummary?.seq ?? -1));
       if (!compaction && !recovered) {
         const {summary: _invalid, ...rest} = row;
-        store.put('memory-batch', row.sessionId, {...rest, turns: 0, failures: 0, retryAt: 0, error: 'no_compaction_service'});
-        reviews.delete(row.sessionId);
+        try {
+          store.transaction(() => {
+            store.put('memory-batch', row.sessionId, {...rest, turns: 0, failures: 0, retryAt: 0, error: 'no_compaction_service'});
+            if (request) deleteRequest(request);
+          });
+        } catch (error) {
+          reportStorageFault('Could not settle batch without a compaction service', error);
+          return;
+        }
         continue;
       }
       if (!due && !settle) continue;
@@ -391,10 +461,8 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
       if (useMaterial && !settle && material?.state !== 'pending' && row.turns <= retainedTurns) continue;
       const abort = new AbortController();
       store.put('memory-batch', row.sessionId, { ...row, lastAttempt: now });
-      const job = useMaterial ? runMaterial(row, agent, compaction, abort.signal) : run(row, agent, compaction, recovered, events, abort.signal);
-      const done = job.then(consumed => {
-        if (consumed && !abort.signal.aborted && review) reviews.delete(row.sessionId);
-      }).catch(error => {
+      const job = useMaterial ? runMaterial(row, agent, compaction, abort.signal) : run(row, agent, compaction, recovered, events, request, abort.signal);
+      const done = job.catch(error => {
         const latest = store.get<Pending>('memory-batch', row.sessionId);
         if (latest && matches(row)) {
           const messages: string[] = [];
@@ -413,7 +481,6 @@ export function installMemoryBatch(ctx: Context, host: PetCoreHost): () => Promi
   const stop = async () => {
     clearInterval(interval);
     const revoke = [requests.revoke(), readMaterial.revoke(), reportLanding.revoke()];
-    reviews.clear();
     for (const job of running.values()) job.abort.abort();
     await Promise.all([...running.values()].map(job => job.done).concat(revoke));
   };

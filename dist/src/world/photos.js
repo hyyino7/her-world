@@ -1,2 +1,2 @@
-export { createPhotoStore } from '#dsh-world/life/photos';
+export { createPhotoStore } from './life/photos.js';
 //# sourceMappingURL=photos.js.map

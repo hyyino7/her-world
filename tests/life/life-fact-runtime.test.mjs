@@ -3,8 +3,8 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
-import {createLifeRuntime} from '../../vendor/dsh-world/lib/life/runtime.js';
-import {createLifeStore} from '../../vendor/dsh-world/lib/life/lifeStore.js';
+import {createLifeRuntime} from '../../dist/src/world/life/runtime.js';
+import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
 
 const fact=id=>({version:1,id,requestId:id,domain:'body',type:'water',occurredAt:'2026-11-13T01:00:00.000Z',
   actor:{kind:'owner',id:'owner',channel:'room'},result:{status:'completed',summary:'Water was actually consumed.',before:{thirst:0.6},after:{thirst:0.2}}});

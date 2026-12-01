@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { createHome } from '#dsh-world/life/home';
+import { createHome } from '../world/life.js';
 import { checkCompanionComposition, companionPresets } from './companion-presets.js';
 import { Faults } from '#dsh-world/faults';
 import { renderTemplate } from '#dsh-world/worldPrompt';

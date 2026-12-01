@@ -6,6 +6,7 @@ import {scan} from './lib/scan.mjs';
 import {summarizeJudgments,summarizeRules} from './lib/counts.mjs';
 import {updateBaselines} from './lib/ratchet.mjs';
 import {baselineMove} from './lib/move.mjs';
+import {baselineAdoption,preAdoptionDefinitions} from './lib/adopt.mjs';
 
 export function report(result,log=console.log) {
   for(const {rule,entries,callSites,violationEdges,dependencyEdges} of summarizeRules(result)) {
@@ -28,27 +29,32 @@ export function report(result,log=console.log) {
 export function main(args=process.argv.slice(2),root=resolve(import.meta.dirname,'../..')) {
   const flags=args.filter(arg=>arg!=='--');
   const write=flags.includes('--write-baseline');
-  const moveIndex=flags.indexOf('--move');
-  let movePath;
-  if(moveIndex!==-1) {
-    movePath=flags[moveIndex+1];
-    if(!write)throw Error('--move 必须与 --write-baseline 一起使用');
-    if(!movePath||movePath.startsWith('--'))throw Error('--move 需要对照文件路径');
-    flags.splice(moveIndex,2);
+  const mappingIndex=flags.findIndex(arg=>arg==='--move'||arg==='--adopt');
+  let adoption,rewrite;
+  if(mappingIndex!==-1) {
+    const [mode,path]=flags.splice(mappingIndex,2);
+    if(!write)throw Error(`${mode} 必须与 --write-baseline 一起使用`);
+    if(!path||path.startsWith('--'))throw Error(`${mode} 需要对照文件路径`);
+    if(flags.includes('--move')||flags.includes('--adopt'))throw Error('一次只能指定一份搬家或接管对照');
+    if(mode==='--move')rewrite=baselineMove(resolve(root,path));
+    else adoption=baselineAdoption(root,resolve(root,path));
   }
-  if(flags.some(arg=>!['--report','--write-baseline'].includes(arg)))throw Error('只支持 --report、--write-baseline 和 --move <对照文件>');
-  const rewrite=movePath?baselineMove(resolve(root,movePath)):undefined;
+  if(flags.some(arg=>!['--report','--write-baseline'].includes(arg)))throw Error('只支持 --report、--write-baseline、--move <对照文件> 和 --adopt <对照文件>');
   const vocabularyFile=join(root,'arch/baseline/vocabulary.json');
   const objectTables=existsSync(vocabularyFile)&&readJson(vocabularyFile).objectTables===true;
   const result=scan(root,{objectTables});
+  const beforeAdoption=adoption&&scan(root,{objectTables,excludeDirectory:adoption});
+  const vocabularyOf=state=>objectTables?state.vocabulary:state.legacyVocabulary;
   if(flags.includes('--report'))report(result);
   const outcomes=updateBaselines([
     {file:join(root,'arch/baseline/rules.json'),items:result.rules},
-    {file:vocabularyFile,items:objectTables?result.vocabulary:result.legacyVocabulary,metadata:objectTables?{objectTables}:undefined},
+    {file:vocabularyFile,items:vocabularyOf(result),metadata:objectTables?{objectTables}:undefined,
+      adoption:adoption&&{directory:adoption,before:vocabularyOf(beforeAdoption),definitions:result.definitions,
+        previousDefinitions:preAdoptionDefinitions(root,adoption,objectTables)}},
   ],write,rewrite);
   for(const r of outcomes) {
     console.log(`${r.file}：当前 ${r.items.length}；新增 ${r.added.length}；消失 ${r.removed.length}`);
-    if(r.added.length)console.error('新增违规：',JSON.stringify(r.added));
+    if(r.added.length&&!adoption)console.error('新增违规：',JSON.stringify(r.added));
     if(r.removed.length&&!write)console.error('旧违规已消失；请在同一提交用 --write-baseline 收紧基线：',JSON.stringify(r.removed));
   }
   const ok=write||outcomes.every(r=>r.ok);
