@@ -123,6 +123,9 @@
     - 原来按规划版本判断的分支删掉：版本变化的处理已在 `neverRan` 里（`:223-229`，只对带 `planRevision` 的任务比较），问候的语义不变；修后问候在「仍在队列」时也不再重投（原来同样会重复，顺带修正，B2 测试加一条问候的回归）。
   - 回顾「确认没送入」的放回（`sayOwn` 的放回闭包 `:711` 和 `neverRan` 的回顾分支 `:236-237` 两处，抽成同一个函数）在 Her World 配置下（注入了 `reviewDiaryStatus`）改用 `pendingReviews[].retryAt`（`nextJob()` 已按到期时间和闹钟比较，`:318-322`）：不再调用和闹钟共用的投递退避 `timer.failed()`（`alarmTimer.js:9`），也不再把放回的回顾写进 `state.review`（会覆盖下一次日程）。重试间隔沿用日记补救的 60 秒（`runtime.js:668`），次数沿用 `planningRepairAttempts` 并累加该日期的 `attempts`；次数用完就删 `retryAt`、写 `failure`，等下一次日程（和 `finishReview` 的技术失败分支 `:672-680` 同口径）。没注入 `reviewDiaryStatus` 时保持原行为（写回 `state.review` 加 `timer.failed()`）。
   - 规划闹钟走独立的 `send()`，语义不变（Codex 已模拟带版本的失败，修改前后一致）。
+- 两处现有代码依赖旧的放回写法（`state.review = job.review`），随 B2 一起改：
+  - `src/living/plan/plugin.ts:325-327` 启动恢复判断 `recoveringAtStartup` 的回顾分支，从 `state.review === job.review` 改为「`pendingReviews` 里有 `job.review.day` 这一天且带 `retryAt`」。闹钟分支不变。
+  - 行为清单 `C1-PRESET-20`（`tests/behavior-list/companion-preset.test.mjs:203-204`）的行为不变（未准入的旧回顾在旧 home 补投结清，下一次生活唤醒换家），只改回顾分支中间那条断言：从「`state.review` 等于旧回顾」改为「旧日期在 `pendingReviews` 里带 `retryAt`，`state.review` 不是旧回顾」。闹钟分支和其余断言不动；60 秒后补投的 `tick` 正好等于新的重试间隔。
 - 不变量（B2 测试和实现都按它判断）：**交给过 `say()` 的消息不重投；没交给 `say()` 的消息不留 `delivering` 和 `reviewWake`。** 失败路径里遇到方案没写到的细节，按这条取舍，写进执行结果后继续，不用停下。
 - 故障家族：按[换家安全点复盘](../product.md#换家安全点的-g3-复盘)的检查点，先列出 `reviewWake` 从写下到结清的每一步和每一步的改写者，写进 `docs/product.md`「故障家族」，记为新的一族「回顾在途凭证与实际投递一致」，注明和换家安全点同属「在途凭证」，换家判断依赖它（`plugin.ts:888-897`）。
 
@@ -162,7 +165,7 @@
   4. 换绑到 B 再换回 A → A 没写完的回顾日在 A 的 home 续做，B 的工作区不出现 A 的回顾。
   5. 回顾后压缩请求发出后重启 → 原生压缩只落一次；请求之后已有压缩的不再压。
   6. 同一天回顾重投两次 → 快照保持第一次的内容。
-- 已有条目原样通过：`B07`、`M2A-16`、`M2A-17`、`M2A-22`、`M2A-28`、`2A1A-14/15/16`、`C1-PRESET-17`、`C1-PRESET-20`、`EX-1`、`EX-11`。
+- 已有条目原样通过：`B07`、`M2A-16`、`M2A-17`、`M2A-22`、`M2A-28`、`2A1A-14/15/16`、`C1-PRESET-17`、`EX-1`、`EX-11`；`C1-PRESET-20` 按 B2 改一条中间断言后通过。
 
 **提交 B6 —— C4 场景**
 
@@ -188,7 +191,7 @@
 - A1：`src/world/life/**`（新增）、`scripts/build/copy-taken-over.mjs`（新增）、`package.json`（只改 `scripts.build`）、`scripts/checks/check-runtime-package.mjs`、`THIRD_PARTY_NOTICES.md`、`arch/baseline/**`（只经 `--adopt`）
 - A2a、A2b、A3：上文列出的 16 个源码、3 个脚本、9 个测试文件里的导入行
 - B1：`src/living/plan/plugin.ts`、`src/world/life/runtime.js`、`src/world/life/runtime.d.ts`、`tests/behavior-list/attention-sequence.test.mjs`、`tests/behavior-list/index.json`、`docs/architecture.md`
-- B2–B7：`src/world/life/runtime.js`、`src/world/life/runtime.d.ts`、`src/world/life/types.d.ts`、`src/living/plan/plugin.ts`、`src/living/plan/review-snapshot.ts`（新增）、`src/memory/batch.ts`、`arch/storage.json`（只登记 `review-compaction-request`）、`tests/life/life-review-runtime.test.mjs`、`tests/memory/memory-batch.test.ts`、`tests/behavior-list/review-driver.test.mjs`（新增）、`tests/behavior-list/index.json`、`scripts/lib/check-life-review.mjs`、`scripts/checks/lib/c4-compaction.mjs`、`scripts/checks/lib/c4-scenarios.mjs`、`docs/architecture.md`、`docs/decisions.md`、`docs/product.md`
+- B2–B7：`src/world/life/runtime.js`、`src/world/life/runtime.d.ts`、`src/world/life/types.d.ts`、`src/living/plan/plugin.ts`、`src/living/plan/review-snapshot.ts`（新增）、`src/memory/batch.ts`、`arch/storage.json`（只登记 `review-compaction-request`）、`tests/life/life-review-runtime.test.mjs`、`tests/memory/memory-batch.test.ts`、`tests/behavior-list/review-driver.test.mjs`（新增）、`tests/behavior-list/index.json`、`tests/behavior-list/companion-preset.test.mjs`（只改 `C1-PRESET-20` 回顾分支一条断言）、`scripts/lib/check-life-review.mjs`、`scripts/checks/lib/c4-compaction.mjs`、`scripts/checks/lib/c4-scenarios.mjs`、`docs/architecture.md`、`docs/decisions.md`、`docs/product.md`
 - 各提交：`dist/src/**`
 
 ### 必须复用
