@@ -1,7 +1,7 @@
 # 回顾驱动（独立个体阶段 3 第二单位）
 
 - 级别：大改（第一次接管 vendor 模块；改架构检查工具、构建和打包检查；之后改回顾的发起、快照和完成判定）
-- 状态：第一段和 B1 已确认；第二段 B2 以后执行前另行修订拍板
+- 状态：第一段和 B1 已确认、已验收；第二段已修订、已确认（拍板点 9–13），待执行
 
 依据：[产品阶段 3「回顾驱动」](../product.md#阶段-3记忆合一)、[架构 10.7 边界](../architecture.md#individual-boundary)、[10.8 拥有者](../architecture.md#individual-ownership)、[10.9 C6](../architecture.md#individual-checks)、[10.12 上游代码的边界](../architecture.md#1012-上游代码的边界)、[要改就先接管](../decisions.md#vendor-takeover)。
 
@@ -11,9 +11,10 @@
 
 这个单位做完后：
 
-1. **回顾写到一半重启，不会重做也不会漏做。** 现在回顾进行到哪一步只记在上游的 `life.json`，回顾后的压缩请求只在内存里（`src/memory/batch.ts:127`），重启就丢。改完后每个回顾日有一份持久的「回顾凭证」，重启后按凭证续做，同一天只完成一次。
-2. **自述快照不再被覆盖。** 现在每次投递回顾（包括重试）都把 `self.md` 复制到 `self.history/<日期>.md`，覆盖同一天已有的快照（`vendor/dsh-world/lib/self.js:27-36`，调用在 `vendor/dsh-world/lib/life/runtime.js:701`）。改完后同一天只留第一次的快照。
-3. **闹钟工具在真正写入前复核顺序号。** `plan_next`、`cancel_alarm` 排队期间主人刚好生效了别的操作，这次写入会被拒绝，回复沿用现有的 `stalePlanMessage`（`src/living/plan/plugin.ts:112`）。
+1. **回顾写到一半重启，不会重做也不会漏做。** 回顾进行到哪一步已经持久记在 `life.json`（投递前先落盘，`src/world/life/runtime.js:285-305`；启动时对账，`:1114-1143`），但回顾后的压缩请求只在内存里（`src/memory/batch.ts:127-131`），重启就丢。改完后压缩请求也落盘，重启后照样只做一次。
+2. **回顾送不进去时不再卡住生活线。** 现在回顾投递在送入 DSH 前失败，`reviewWake` 会留着不删，`nextJob()` 见到它就不再排闹钟、问候和回顾（`runtime.js:317`，只有互动事实还能走），一直停到重启（原因见第二段 B2）。改完后闹钟按时响，回顾自己隔一会儿重试。
+3. **自述快照不再被覆盖。** 现在每次投递回顾（包括重试）都把 `self.md` 复制到 `self.history/<日期>.md`，覆盖同一天已有的快照（`vendor/dsh-world/lib/self.js:27-36`，调用在 `vendor/dsh-world/lib/life/runtime.js:701`）。改完后同一天只留第一次的快照。
+4. **闹钟工具在真正写入前复核顺序号。** `plan_next`、`cancel_alarm` 排队期间主人刚好生效了别的操作，这次写入会被拒绝，回复沿用现有的 `stalePlanMessage`（`src/living/plan/plugin.ts:112`）。
 
 设置页的「每日回顾」时间、回顾页、报错文字都不变；没设时间就不发起新的自主回顾（`src/living/plan/library.ts:11-13`）。
 
@@ -23,9 +24,9 @@
 | --- | --- | --- |
 | 第一段 | A0–A3：复制接管 `vendor/dsh-world/lib/life/` 到 `src/world/life/`，只搬家 | 本方案定稿，拍板后执行 |
 | B1 | 闹钟工具在提交点复核顺序号 | 本方案定稿，接在第一段后执行 |
-| 第二段 | B2 以后：回顾凭证、运行时改向回顾驱动要任务、快照只写一次、压缩可续做、C6 和 C4 | 只定方向和主人拍板的取舍；技术设计在第一段验收后，由 Codex 摸清运行时状态流转、Claude 修订本方案，再交主人确认 |
+| 第二段 | B2–B7：投递失败不卡住、快照只写一次、压缩请求落盘、C6 行为清单、C4 场景、文档 | 已按 Codex 摸底和挑刺修订（见下），已确认（拍板点 9–13），待执行 |
 
-第二段拆出来的原因：挑刺发现运行时里回顾相关的写回和恢复路径比初稿列的多（`neverRan`、`putBack`、主人补写结算、打断标记、`recoveringAtStartup`、`lifeTransactionsBusy` 等），凭证的键、迁移的崩溃点、压缩完成的证据都要先在接管后的代码上逐条定清，现在写死会出错。
+第二段拆出来的原因：挑刺发现运行时里回顾相关的写回和恢复路径比初稿列的多（`neverRan`、`putBack`、主人补写结算、打断标记、`recoveringAtStartup`、`lifeTransactionsBusy` 等），要先在接管后的代码上摸清。摸底后的结论见「第二段」开头。
 
 ## 范围变化
 
@@ -35,12 +36,13 @@
 2. **复制接管，vendor 原样保留**（拍板点 1）。vendor 里另有 7 个 JS、7 个 `.d.ts` 导入 `life/`，例如 `vendor/dsh-world/lib/worldSwitch.js:3-5`、`persona.js:2-3`、`console/snapshot.js:3`，其中前三个会经 `src/world/service.ts:1-12` 在运行时加载，不能原地改。
 3. **接管提交可以用工具把上游已有的违规收进基线**（拍板点 2）。现行规则只允许删基线条目和纯搬家改键。
 4. **闹钟工具的修法**（拍板点 3）：原文说「接管后顺带改」。当面路径的漏洞在 Her World 传进去的检查只核身份（`plugin.ts:114-127`），可以直接修；生活 home 那条注册路径在运行时内部（`runtime.js:998-1010`），要等接管后才能接进去。
-5. **怎么停上游发起回顾**（拍板点 4）：不用原文「回顾时间设成无效值」的绕法，接管后直接改运行时向回顾驱动要任务。
-6. **自述快照改为每天只写一次，不是不写**（拍板点 5）。原文完成标准写「`keepSelfCopy` 没有再写文件」。回顾提示词会引用这份快照（`locale/life/review-alarm.md:6`、`runtime.js:711-714` 传给 `reviewText`），停写会让她回顾时看不到当天开始前的自述。
-7. **降级期间的回顾口径**（拍板点 6）：退回 0.12.0 期间，旧版按设置时间继续以后的回顾，但只在新版凭证里记着、还没投递过的日期，旧版找不回。
-8. **换回原伙伴后**（拍板点 7）：旧的投递作废，凭证上没写完的日期重新投递一次。
+5. **不另起回顾驱动，回顾凭证沿用 `life.json` 的回顾字段**（拍板点 9，取代拍板点 4、6、7）。原文要「停掉上游的回顾入口、由 Her World 发起回顾、回顾凭证持久化」。接管后运行时已是 Her World 自己的代码，不再有「上游」这个第二写者；`life.json` 里的 `review`、`pendingReviews`、`reviewWake` 三个回顾字段的唯一写者是 Living 的运行时（`life.json` 整个文件另有计划和 home 镜像的写入，`src/living/plan/home-store.ts:43-76`，不涉及回顾字段）。
+6. **自述快照改为每天只写一次，不是不写**（拍板点 5）。原文完成标准写「`keepSelfCopy` 没有再写文件」。回顾提示词会引用这份快照（`locale/life/review-alarm.md:6`、`runtime.js:711-714` 传给 `reviewText`），停写会让她回顾时看不到开始前的自述。边界：快照是这个回顾日期**第一次成功投递时**的自述，跨日补写时不一定是当晚的；降级期间旧版重投同日回顾仍会覆盖（旧版原样行为）。
+7. **回顾后压缩的请求由 Memory 持久化，放新的 Core 记录 kind**（拍板点 10）。原文写「用一份持久的回顾凭证续做导出和压缩」，归 Life。不能放进已有的 `memory-batch` 行：0.13.0-rc.1、0.12.0、0.6.0 在每个合格轮次结束时都按白名单重建整行（`src/memory/batch.ts:272-283`，0.6.0 在 `:22-31`），新字段降级聊一轮就丢。
+8. **C6 里「已入库、还没导出时中断，重启后只补导出」移到「真源切换」**（拍板点 11）：导出是真源切换才有的步骤，本单位没有可测的对象。
+9. **加修一个现有漏洞，核对一个疑似漏洞**（拍板点 12）：回顾投递失败卡住生活线（B2，已复现）；凌晨回顾在重启补待办时日期算错（B5 先写测试核对，复现了就修）。都属于本单位「回顾写到一半不出错、按原日期完成」的范围。
 
-四问：没有替换或延期别的目标；闭环按本方案「验收」走，第二段的验收在修订时补全；原完成标准（重启后按原日期只完成一次、历史日记不被覆盖）照算，「`keepSelfCopy` 不再写文件」按第 6 条改为「上游不再写，回顾驱动每天只写一次」；对应[独立个体核心场景](../product.md#核心场景-1) 9（每晚回顾）、16（换绑后旧回顾不替新伙伴写日记）。
+四问：没有替换别的目标，「只补导出」延到真源切换（第 8 条）；闭环按本方案「验收」走；原完成标准（重启后按原日期只完成一次、历史日记不被覆盖）照算，「`keepSelfCopy` 不再写文件」按第 6 条改为「同一天的快照只写一次」；对应[独立个体核心场景](../product.md#核心场景-1) 9（每晚回顾）、16（换绑后旧回顾不替新伙伴写日记）、19（日记写失败或断电后按原日期补、同一天只有一篇、历史不被覆盖；其中「只续做导出」到真源切换）。
 
 ## 改动范围
 
@@ -94,32 +96,94 @@
 - 行为清单新增两条（编号取 `tests/behavior-list/index.json` 现有 SEQ 之后的空号，`SEQ-8` 已占用）：当面、生活 home 各一条，`plan_next` 排在主人队列里时主人生效一次操作 → 不写入、回复过期提示。复用 `tests/behavior-list/attention-sequence.test.mjs:53,65-67` 的夹具。
 - `docs/architecture.md` 10.8「入口放行后……仍可能执行」一句改为现状。
 
-### 第二段：回顾驱动（方向，执行前修订）
+### 第二段：回顾驱动（修订版）
 
-已定的方向（主人在拍板点 4–7 确认）：
+**摸底结论。** 接管后的运行时已经把回顾做成了一套落盘安全的流程，不需要另起一套：
 
-- 新增 Living 拥有的 Core 记录 kind `life-review`（物理容器 Core records，`containerOwner: core`，按 R5 登记原位例外，参照 `arch/storage.json:21,28`）。键必须区分存储身份和日期（参照 `companion-life-home` 以 `storageId` 隔离、每次访问复核 `HomeBinding` 的做法，`src/core/workspace.ts:144-173,339-347`），不能只用日期。
-- 运行时保留投递机制（问候、闹钟、回顾的先后，home 会话，主人打断，`wakes.jsonl`），发起、快照、完成判定交给第二层的回顾驱动（新增 `src/living/plan/review-driver.ts`），经 `deps` 注入，第一层不反向依赖 Life。
-- 快照：`self.history/<日期>.md` 不存在时才写，写入要原子（临时文件加改名，不留半份），已存在时返回原路径，让回顾提示词照旧引用；路径检查复用 `companionWritingFile`。
-- 压缩：以宿主落下的压缩事务为完成证据（复用 `src/memory/batch.ts` 的 `committedSummary`、`settleMaterial` 核对方式），不以批任务返回 `true` 为准（`batch.ts:313,351-356` 没有摘要也可能返回 `true`）；Memory 关闭或没有可压缩内容时记「跳过」。
-- 降级：旧版按设置时间继续以后的回顾；再升级时以日记文件是否存在为准归并凭证、旧字段和原生日志，已写好的标为完成，不重复补写。
+- `life.json` 里的 `review`（下一次日程）、`pendingReviews`（按日期的待办，含重试次数和故障）、`reviewWake`（在途回顾的日期、会话和消息）、`delivering`（通用投递回执）就是回顾凭证（`src/world/life/types.d.ts:40-62,86-96`）。写入走临时文件、`fsync`、改名（`src/world/life/lifeStore.js:60-92,169-177`），投递前先落盘（`runtime.js:285-305`），原生消息确认后才追加 `wakes.jsonl`（`:207-214`），轮次结束按原消息核对日记（`finishReview`，`:637-685`），启动时对账、补回已投递但日记缺失的日期（`:1114-1143`）。
+- `life.json` 就在被绑定的工作区里（`.chatpet/data/life/`），天然按绑定隔离；换绑后旧工作区的回顾状态留在旧目录，换回后由 `start()` 对账续做（`src/living/plan/plugin.ts:248-276`、`runtime.js:249-284`）。
+- 完成判定本来就是 Her World 的：`reviewDiaryStatus`（`src/living/plan/review-completion.ts:9-33`）按原生 `write` 调用和文件内容判定。
+- 「上游自己发起回顾」在接管后已不存在：Her World 运行时用的是 `src/world/life/` 副本；vendor 里仍被加载的 `worldSwitch`、`persona`、`console/snapshot` 都不创建运行时、不发起回顾（第一段验收已核实）。
 
-第二段修订时必须逐条定清（来自挑刺，见本方案的审查记录）：
+真正的缺口有三个：回顾后压缩请求只在内存；自述快照会覆盖；投递失败会卡住生活线。另有一个疑似：凌晨回顾在重启补待办时日期可能算错。第二段修这些，加上检查和文档。
 
-1. 运行时里所有读写 `review`、`pendingReviews`、`reviewWake`、`delivering.job.review` 的位置，含 `neverRan`、`putBack`、`confirmed`、主人补写结算、打断标记、启动故障恢复（`runtime.js:207-243,285-328,556-594,607-714,1047-1094,1117-1143`），以及 Her World 侧的 `recoveringAtStartup`（`plugin.ts:309-319`）、`lifeTransactionsBusy`（`:563-576`）、当面文件守卫（`:97-105`）、home 交接（`src/core/companion-foundation.ts:99-107`）。
-2. 旧数据接管、切换唯一写者、清旧字段放在同一个可续做的启动步骤里，SQLite 和 `life.json` 两个落盘点之间每个退出点怎么续做。
-3. 凭证状态和日记结果分开定义：日记结果只有 `written | existing | missing`（`review-completion.ts:9-34`），异常由运行时转为 `unknown`（`runtime.js:619-622`）。
-4. 重试口径：技术补救 60 秒、取消、主人打断、无法判定各自的处理（`runtime.js:637-686`）。
-5. C4：迁移场景改为旧包造数据、新包验证接管，覆盖「降级期间写好了日记」「降级期间只留下待办」两条；`0.13.0-rc.1` 进入相邻版本验收口径。
-6. 要同步改的测试和脚本：`scripts/lib/check-life-review.mjs:90-113`（现在手动调用 `keepSelfCopy` 并直接造旧积压）、`tests/behavior-list/companion-preset.test.mjs:208-241,325`、`entries-lifecycle.test.mjs:893-900`、`families.test.mjs:63-89`。行为断言和对应逻辑切换放在同一提交，防止删字段后可选链断言空通过。
-7. 提交拆分和每个提交的快测。
+**提交 B2 —— 回顾投递失败不再卡住生活线（修 bug，先写失败测试）**
 
-### 允许修改（第一段和 B1）
+- 现象（Codex 已用实际运行时、内存 store 和假时钟复现）：Her World 开着 `requirePlanningDecision`（`src/living/plan/plugin.ts:366`），并注入了 `reviewDiaryStatus`（`:352`）。回顾投递的回执不带规划版本（`expect` 只给非回顾、非事实任务记 `planRevision`，`runtime.js:293-296`）。所以 `say()` 在 `expect` 之后抛错时，`undefined` 和任何数值版本比较都不相等，总走「投递确认失败」分支（`runtime.js:578-584`）：清了 `delivering`，`reviewWake` 留着。`nextJob()` 见到 `reviewWake` 就不再排闹钟、问候和回顾（`:317`），直到重启由 `finishReview(..., 'aborted')` 清掉（`:1120-1125`），原日期留为待补。
+- 先在 `tests/life/life-review-runtime.test.mjs` 写会失败的测试，覆盖三种情况，都用 Her World 的配置（`requirePlanningDecision: true`、注入 `reviewDiaryStatus`）：
+  1. 消息**没送入** DSH（`steer` 之前抛错）→ 之后到点的闹钟按时投递；回顾按自己的重试时间再投一次，原日期不变；连续失败和跨日时日程不丢。
+  2. 消息**已入队、还没准入**（`steer` 成功、`flush` 在原生 `user/message` 之前抛错）→ 不重投，只出现一条同日回顾，准入后正常结算。
+  3. 消息**已准入**（原生 `user/message` 已有、`flush` 抛错）→ 保留 `reviewWake`，轮次结束按原消息结算（现有行为，作为回归）。
+- 修法：
+  - `sayOwn` 的失败分支复用 `reconcile` 判断投递去向的同一套逻辑（`queued()` 和按原消息查原生日志，`runtime.js:145,249-284`），分成「已准入」「仍在队列」「确认没送入」三种；只有「确认没送入」才放回任务，并删掉同一消息的 `reviewWake`（和 `neverRan` 一致，`:217-243`）。版本比较只对带规划版本的任务做。
+  - 回顾的重试用 `pendingReviews[].retryAt`（`nextJob()` 已按到期时间和闹钟比较，`:318-322`），不再调用和闹钟共用的投递退避 `timer.failed()`（`alarmTimer.js:9`），也不再把放回的回顾写进 `state.review`（会覆盖下一次日程）。重试间隔沿用日记补救的 60 秒（`runtime.js:668`），次数沿用 `planningRepairAttempts`。
+  - 规划闹钟走独立的 `send()`，语义不变（Codex 已模拟带版本的失败，修改前后一致）。
+- 故障家族：按[换家安全点复盘](../product.md#换家安全点的-g3-复盘)的检查点，先列出 `reviewWake` 从写下到结清的每一步和每一步的改写者，写进 `docs/product.md`「故障家族」，记为新的一族「回顾在途凭证与实际投递一致」，注明和换家安全点同属「在途凭证」，换家判断依赖它（`plugin.ts:888-897`）。
+
+**提交 B3 —— 自述快照同一天只写一次**
+
+- `src/world/life/runtime.js:698-714` 的 `take()` 不再调用 `keepSelfCopy`，改为调用运行时 `deps` 的新可选钩子 `selfSnapshot(day)`，返回快照路径或 `undefined`；异常照旧记快照故障后继续投递（`:701-703`）。删掉运行时对 `keepSelfCopy` 的导入；`vendor/dsh-world/lib/self.js` 不动。
+- 新增 `src/living/plan/review-snapshot.ts`，`plugin.ts` 创建运行时时传入：
+  - 先清理上次留下的半成品：固定名的临时文件 `self.history/.<日期>.md.partial` 若存在——目标已存在就只删临时文件（目标是在临时文件 `fsync` 之后才链接的，内容完整；删掉后目标恢复为单链接）；目标不存在就删掉重来。
+  - `self.md` 不存在 → 返回 `undefined`（与原来一致）。
+  - 目标已存在 → 不写，返回原路径，回顾提示词照旧引用（`runtime.js:711-714`）。
+  - 目标不存在 → 写临时文件并 `fsync`，硬链接到目标（目标已存在就返回 `EEXIST`，不覆盖），删除临时文件，同步目录。
+  - 读写前后用 `companionWritingFile`（`src/memory/records/companion-writing.ts:15-30`，允许 `self.history/YYYY-MM-DD.md`、要求单链接普通文件）核对路径；绑定沿用 `active()`。独占临时文件和 inode 复核参照 `src/world/life/lifeStore.js:60-92` 的写法。
+- `scripts/lib/check-life-review.mjs`：去掉手动调用 `keepSelfCopy`（`:90-92`）；第一次回顾前放一段可辨认的合成自述，回顾改写自述后，核对快照仍是那段初值（`:92`、`:139` 改预期），再重投同日一次，核对路径和内容不变。
+
+**提交 B4 —— 回顾后压缩请求落盘（Memory 的新 Core kind）**
+
+- 新增 Core 记录 kind `review-compaction-request`，键是会话 ID，拥有者和唯一写入者 Memory，物理容器 Core records；登记 `arch/storage.json`（Core 容器、Memory 写入者、`原位例外`，写法同 `companion-compaction-material`，`arch/storage.json:20-29,45-52`），跑 `pnpm run check:arch`。值：
+
+  ```json
+  {"version": 1, "sessionId": "…", "day": "2026-11-30", "messageId": "…回顾消息",
+   "requestedAt": "…", "afterSeq": 123}
+  ```
+
+  `afterSeq` 是请求时该会话最后一个事件的序号。旧版按 kind 精确查询（`src/core/storage.ts:169-181`），不读不删，降级期间原样保留。
+- `src/memory/batch.ts`：
+  - `requestReviewCompaction` 收到请求时写这条记录（同一会话新请求覆盖旧请求）；内存 `reviews` 集合（`:127-131`）删掉，`due` 判定（`:358-394`）改读记录，`isRunningLifeHome` 条件和「有待处理轮次才整理」的现有契约不变，所以不建零轮行，`M2A-17` 的「无待处理轮次时不建行」照旧成立。
+  - **满足的判定**按宿主事件，不比时钟：该会话日志里在 `afterSeq` 之后有一组已提交的原生压缩（复用 `committedSummary` 的核对：同 `compactionId` 的成功 `compaction/end`、摘要和紧邻的替换检查点，`:103-120`）。Bank 摘要 `withheld` 也算满足——目标是生活会话已整理。
+  - **清除**：压缩提交后，在同一个 Core 事务里扣轮次、写 `lastSummary`、删请求（`store.transaction`，`src/core/storage.ts:183-188`）；装载时和每轮扫描时，已满足的请求直接删（覆盖降级期间旧版已压过的情况）；引擎返回空（没有可安全替换的区间，`:351-356`）或无压缩服务（`:380-381`）时删，与现在删集合项一致。异常、取消、换绑时保留。
+- Life 侧不改顺序：`finishReview` 仍是先写 `life.json`、再调 `afterReview`（`runtime.js:665-671`）；`existing` 分支照旧请求、主人补写结算照旧不请求。写盘和请求之间退出会丢这一次「回顾后提前整理」，后果是这次回顾不提前整理，之后仍按轮数和闲置阈值整理；方案接受这个窄窗口，不做跨层交接。
+- 已知待验证：宿主只刷下摘要和替换、没写成功 `compaction/end` 就崩溃时，`committedSummary` 不认这组事件（`docs/architecture.md:949` 已记），本单位不改这条，C4 场景里记录实际结果。
+
+**提交 B5 —— C6 行为清单和受影响的测试**
+
+- 新增 `tests/behavior-list/review-driver.test.mjs`，`tests/behavior-list/index.json` 登记 `C6-1` 到 `C6-6`（L1）。B2、B3、B4 各自的单元测试在各自提交里；这里只放跨部件的行为：
+  1. 日记已写好、轮次还没结束时重启 → 原日期只完成一次，不重新投递。
+  2. 日记已落盘、原生输入还没持久化时重启 → 历史日记不被覆盖，同一天最多再投一次。
+  3. 凌晨回顾（例如 00:05，写前一天的日记）投递后重启 → 启动补待办时用和 `nextReview` 相同的日期规则（`src/world/life/alarm.js:89-95`），不会凭空补出当天的待办。现在 `runtime.js:1129-1139` 按 `scheduledAt` 的当地日期推算；测试先确认是否复现，复现了就在本提交改为复用同一规则。
+  4. 换绑到 B 再换回 A → A 没写完的回顾日在 A 的 home 续做，B 的工作区不出现 A 的回顾。
+  5. 回顾后压缩请求发出后重启 → 原生压缩只落一次；请求之后已有压缩的不再压。
+  6. 同一天回顾重投两次 → 快照保持第一次的内容。
+- 已有条目原样通过：`B07`、`M2A-16`、`M2A-17`、`M2A-22`、`M2A-28`、`2A1A-14/15/16`、`C1-PRESET-17`、`C1-PRESET-20`、`EX-1`、`EX-11`。
+
+**提交 B6 —— C4 场景**
+
+- `scripts/checks/lib/c4-compaction.mjs` 新增压缩请求场景，在 `scripts/checks/lib/c4-scenarios.mjs` 注册独立的 `run`（复用该文件已有的原 home、正常对话、阈值控制和原生日志检查，`c4-compaction.mjs:67,272,314`）：
+  - `baseline` 建原 home；`candidate` 用真实回顾收尾留下请求；
+  - `downgrade` 先正常聊一轮，再分两支：旧版没压、旧版已压；
+  - `settle` 第一次升回新版：没压的那支压一次、请求清掉；已压的那支不再压、请求清掉；
+  - `rollback` 旧版续聊；`reupgrade` 已结清的请求不复发。
+  - 每个阶段同时断言请求记录的去向，和按原会话、事务号统计的原生替换次数。
+- `scripts/checks/lib/c4-scenario-life.mjs` 的回顾场景照旧（`life.json` 格式不变）。
+
+**提交 B7 —— 文档**
+
+- `docs/architecture.md`：10.7 Life 一行、10.8「回顾凭证」一行改为「`life.json` 的回顾字段，唯一写者是 Living 运行时；回顾后压缩请求是 Memory 的 Core kind `review-compaction-request`」；第 4 节和 5.8.2 补这个 kind；10.7「回顾时间设成无效值」的说法删去；B1 措辞写准（`validatePlanChange` 是 `LifeDeps` 的可选回调，提交点用 `attention.stale` 加 `stalePlanMessage`，`src/living/plan/plugin.ts:210-221`）；修正 `batch.ts:12-16` 的旧引用（`docs/architecture.md`、`docs/product.md` 两处）。
+- `docs/decisions.md` 新增一条：回顾凭证沿用接管后运行时的 `life.json`，不另起驱动；压缩请求由 Memory 的新 kind 落盘，满足按宿主事件判定。
+- `docs/product.md`：阶段 3「回顾驱动」和 C6 的口径按拍板点 9–11 改；当前状态。
+
+**不做**：不改 `life.json` 的格式和已有字段；不改 `memory-batch` 的格式；不改 `alarm.js` 的回顾默认值和校验（vendor `worldSwitch.js:5` 仍读 vendor 的同名定义，两份保持一致）；不改回顾提示词；不改 `committedSummary` 对缺 `compaction/end` 的处理。
+
+### 允许修改
 
 - A0：`scripts/arch/check.mjs`、`scripts/arch/lib/*.mjs`、`tests/arch/baseline-adopt.test.mjs`（新增）、`docs/decisions.md`、`AGENTS.md`（只改基线一行）
 - A1：`src/world/life/**`（新增）、`scripts/build/copy-taken-over.mjs`（新增）、`package.json`（只改 `scripts.build`）、`scripts/checks/check-runtime-package.mjs`、`THIRD_PARTY_NOTICES.md`、`arch/baseline/**`（只经 `--adopt`）
 - A2a、A2b、A3：上文列出的 16 个源码、3 个脚本、9 个测试文件里的导入行
 - B1：`src/living/plan/plugin.ts`、`src/world/life/runtime.js`、`src/world/life/runtime.d.ts`、`tests/behavior-list/attention-sequence.test.mjs`、`tests/behavior-list/index.json`、`docs/architecture.md`
+- B2–B7：`src/world/life/runtime.js`、`src/world/life/runtime.d.ts`、`src/world/life/types.d.ts`、`src/living/plan/plugin.ts`、`src/living/plan/review-snapshot.ts`（新增）、`src/memory/batch.ts`、`arch/storage.json`（只登记 `review-compaction-request`）、`tests/life/life-review-runtime.test.mjs`、`tests/memory/memory-batch.test.ts`、`tests/behavior-list/review-driver.test.mjs`（新增）、`tests/behavior-list/index.json`、`scripts/lib/check-life-review.mjs`、`scripts/checks/lib/c4-compaction.mjs`、`scripts/checks/lib/c4-scenarios.mjs`、`docs/architecture.md`、`docs/decisions.md`、`docs/product.md`
 - 各提交：`dist/src/**`
 
 ### 必须复用
@@ -143,7 +207,9 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
 
 - **两份 `life/` 同时加载**：vendor 的 `worldSwitch`、`persona`、`console/snapshot` 经 World 服务加载 vendor 原件；Her World 的 Life、Core、Memory 用接管副本。`photos` 的数据库句柄、`alarmTimer` 的定时器都在各自的工厂实例里，不互相影响；`lifeStore` 的模块级 `WeakMap` 要求同一个对象由同一份模块读写，执行时核对没有跨份传递。
 - **打包**：`dist/src/world/life/` 由复制脚本产出；包检查同时核对 JS、手写声明和 `origin.json` 都在包里、能加载、能读到默认模板。
-- **降级往返**：第一段和 B1 不改任何持久数据，按往返条件不实做 C4，附代码证据（`git diff v0.12.0..HEAD` 不涉及存储格式；行为清单全绿）。第二段改了 `life.json`，C4 两条往返都实做。
+- **降级往返**：第一段和 B1 不改任何持久数据。第二段不改 `life.json` 和 `memory-batch` 的格式，只新增 Core kind `review-compaction-request`，旧版不读不删；旧版自己的回顾照常带内存里的提前整理（三版都有 `afterReview`）。再升级时按会话日志里 `afterSeq` 之后有没有已提交的原生压缩判断请求是否已满足。B2 改了投递失败后的状态写法，旧版读到的仍是同样的字段；按往返条件，C4 两条往返（0.13.0-rc.1、0.6.0）都实做。
+- **投递失败与重启交错**：B2 修好后，确认没送入 → 放回待办、删 `reviewWake`、60 秒后重试；仍在队列 → 保留，等准入；已准入但刷盘失败 → 保留 `reviewWake`，轮次结束或重启时按原消息结算（现有行为）。
+- **换绑**：`life.json`、快照、压缩请求都按绑定的工作区和会话存放；换绑后旧伙伴的回顾不在新伙伴的工作区投递（场景 16，现有绑定检查 `plugin.ts:190-205,294-363`）。
 - **存储版本表**：不升。
 
 ## 概念与扩展检查
@@ -151,7 +217,7 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
 - 新工具能力：架构检查的 `--adopt`，只用在接管提交，写进决定和 `AGENTS.md`。
 - 新目录：`src/world/life/`，归第一层 `world` 模块；Core、Memory、Living 都允许依赖 `world`（`arch/layers.json:4-60`）。
 - B1 给运行时 `deps` 加一个可选钩子 `validatePlanChange`，不改层间接口。
-- 第二段的新概念「回顾凭证」在修订时登记。
+- 第二段：「回顾凭证」明确为 `life.json` 现有的三个回顾字段（拥有者 Living，`arch/storage.json` 的 `life` 一条已登记）；新增 Core kind `review-compaction-request`（拥有者 Memory，Core 容器，登记 `arch/storage.json`、architecture 第 4 节和 5.8.2）；运行时 `deps` 加可选钩子 `selfSnapshot`。
 - 不新增词表、服务、事件、设置。
 
 ## 拍板记录
@@ -159,11 +225,16 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
 1. 接管怎么做、放哪里？ — 推荐：**原样复制到第一层 `src/world/life/`，vendor 不动**。放第二层会新增 18 条依赖方向违规；从 vendor 移走会让 vendor 里另外 7 个导入它的文件坏掉。决定：按推荐（主人 2026-11-30）。
 2. 接管带进来的 22 条重复定义怎么处理？ — 推荐：**给架构检查加 `--adopt`，接管提交里由工具核对逐字节一致后收进基线**，写进决定和 `AGENTS.md`。另两种做法：手改基线（违反现行规则）；搬家时顺手消掉重复（搬家就不再是只搬家）。决定：按推荐（主人 2026-11-30）。
 3. 闹钟工具的排队窗口怎么堵？ — 推荐：**两条注册路径都在提交点复核顺序号**，当面路径改 `plugin.ts`，生活 home 路径给接管后的运行时加一个可选钩子。决定：按推荐（主人 2026-11-30）。
-4. 怎么停上游自己发起回顾？ — 推荐：**接管后直接改运行时向回顾驱动要任务**，不用「回顾时间设成无效值」的绕法。决定：按推荐（主人 2026-11-30）。
+4. 怎么停上游自己发起回顾？ — 推荐：**接管后直接改运行时向回顾驱动要任务**，不用「回顾时间设成无效值」的绕法。决定：按推荐（主人 2026-11-30）。**已由拍板点 9 取代。**
 5. 自述快照怎么处理？ — 推荐：**回顾驱动每天只写一次，已有就不覆盖**。回顾提示词会引用这份快照，完全不写会让她回顾时看不到当天开始前的自述。决定：按推荐（主人 2026-11-30）。
-6. 降级到 0.12.0 期间的回顾，接受什么口径？ — 推荐：**接受「旧版继续以后的回顾，只在新版凭证里记着、还没投递的日期，旧版找不回」**；再升级时按日记文件是否存在归并，不重复补写。要做到降级期间也一天不漏，就得让新版继续维护旧字段，等于两个写者，违背「只有一个写者」。决定：按推荐（主人 2026-11-30）。
-7. 换绑到 B 再换回 A，A 没写完的回顾日怎么办？ — 推荐：**旧的投递作废，换回后对没写完的日期重新投递一次**。旧任务不重新获得权限（场景 16），但那一天是 A 自己的日记，不该丢。决定：按推荐（主人 2026-11-30）。
+6. 降级到 0.12.0 期间的回顾，接受什么口径？ — 推荐：**接受「旧版继续以后的回顾，只在新版凭证里记着、还没投递的日期，旧版找不回」**；再升级时按日记文件是否存在归并，不重复补写。要做到降级期间也一天不漏，就得让新版继续维护旧字段，等于两个写者，违背「只有一个写者」。决定：按推荐（主人 2026-11-30）。**修订后不再适用：第二段不改 `life.json` 格式，降级不丢日期。**
+7. 换绑到 B 再换回 A，A 没写完的回顾日怎么办？ — 推荐：**旧的投递作废，换回后对没写完的日期重新投递一次**。旧任务不重新获得权限（场景 16），但那一天是 A 自己的日记，不该丢。决定：按推荐（主人 2026-11-30）。**修订后由现有行为满足：A 的待办留在 A 的 `life.json`，换回后 `start()` 对账续做。**
 8. 怎么执行？ — 推荐：**先合并记录库搬家；然后第一段和 B1 交给 Codex，在 `codex/review-driver`（从合并后的 main 切出）上执行，Claude 验收；之后由 Codex 摸清接管后运行时的回顾状态流转，Claude 修订第二段，再请你确认。** 整个单位做完才发 `0.13.0-rc.2`；记录库搬家先单独发 `0.13.0-rc.1`。决定：按推荐（主人 2026-11-30）。
+9. 第二段要不要另起回顾驱动和新的 Core 记录？ — 推荐：**不另起**。接管后运行时就是 Her World 的回顾驱动，`life.json` 现有回顾字段就是持久凭证，唯一写者是它；只修三个缺口（压缩请求落盘、快照只写一次、投递失败不卡住）。原方向（新 Core kind `life-review` 加第二层驱动）要处理两个落盘点之间的迁移、按绑定分键、降级丢日期，还要改写运行时里十几处读写点，换来的只是把同样的状态搬个地方。决定：按推荐（主人 2026-12-01）。
+10. 回顾后压缩请求落盘放哪里？ — 推荐：**Memory 新增 Core kind `review-compaction-request`**，压缩提交后和扣轮次在同一个事务里删掉；「已满足」按会话日志里有没有已提交的原生压缩判断，不比时钟。重启不丢、不会压两次，旧版不读不删。另两种做法：放进已有的 `memory-batch` 行（旧版每轮重建整行，降级就丢）；放 Life 的凭证、由 Memory 回调（要跨层回调，「压完了」和「Life 记下」之间仍有落盘缝）。决定：按推荐（主人 2026-12-01）。
+11. C6 里「已入库、还没导出时中断，重启后只补导出」怎么办？ — 推荐：**移到「真源切换」**，那时才有导出这一步。决定：按推荐（主人 2026-12-01）。
+12. 回顾投递失败卡住生活线（已复现）和凌晨回顾补待办日期算错（疑似），放在本单位修吗？ — 推荐：**都放在本单位**：B2 先写失败测试再修，回顾改用自己的重试时间、不再拖住闹钟；凌晨那条先写测试核对，复现了就修。记进故障家族，新开一族「回顾在途凭证与实际投递一致」。决定：按推荐（主人 2026-12-01）。
+13. 执行方式？ — 推荐：**交 Codex 在同一分支 `codex/review-driver` 上执行 B2–B7，Claude 验收；验收通过后在分支提交上跑 C4 两条往返，通过再合并进 main、发 `0.13.0-rc.2`。** 决定：按推荐（主人 2026-12-01）。
 
 ## 验收
 
@@ -180,7 +251,17 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
   - 代码证据：`git diff v0.12.0..HEAD` 不涉及持久格式。
 - 手动：无（第一段和 B1 没有可见变化，随第二段一起发 rc）。
 
-第二段的验收在修订时补全；手动验收届时核对隔离工作区里的 `self.history/<日期>.md` 文件（Console 没有自述历史页）。
+第二段：
+
+- 快测：B2 起每个提交后 `pnpm run build`，然后 `node --test tests/life/life-review-runtime.test.mjs tests/behavior-list/attention-sequence.test.mjs dist/tests/memory/memory-batch.test.js dist/tests/life/life-review-files.test.js`；B4 加 `pnpm run check:arch`；B5 起加 `node --test tests/behavior-list/review-driver.test.mjs tests/behavior-list/policy-life.test.mjs`。
+- 合并前：
+  - `pnpm run build && pnpm run test:behavior-list` 全绿；`pnpm run test:native-life`；包检查（同上）。
+  - C4（分支已提交的候选，在允许 `sandbox-exec`、Electron 和回环的终端）：`pnpm run check:downgrade --baseline v0.13.0-rc.1 --baseline v0.6.0 --official-v060 <0.6.0 正式原包.tgz> --candidate HEAD`。
+- 发 rc 前：`pnpm run check:release`。
+- 手动（发 `0.13.0-rc.2` 后主人在隔离机上；程序核对由 Claude 在隔离副本上跑，只输出计数和通过与否）：
+  1. 回顾前在 Console「我是谁」存一段可辨认的合成自述。设置页把「每日回顾」设成几分钟后（不要跨午夜），「晚间回顾后整理生活会话」选开 → 到点她开始回顾 → 写日记的过程中退出 DSH → 重开。
+  2. Claude 核对：这个回顾日期的日记只成功写入一次、已有历史日记的散列不变；`.chatpet/self.history/<回顾日期>.md` 是第 1 步存的那段自述。
+  3. Claude 核对：回顾结束后，生活 home 会话里这次回顾之后只有一组已提交的原生压缩；再退出重开一次，仍只有一组。
 
 ## 执行结果
 
