@@ -263,7 +263,7 @@ Room 直接使用 DSH 的工具与 `webServer`，窗口默认使用 DSH 自带�
 | Core 数据库：`companion-compaction-template` | 第一层·Core | 伙伴压缩引擎 | Core 知道哪次原生压缩使用了伙伴模板。每个会话、每次压缩事务保存模板版本和正文摘要值，供后台整理恢复时核对。新 kind，旧版本不读。 |
 | Core 数据库：`companion-compaction-sources` | 第一层·Core | 伙伴压缩引擎 | 按会话和压缩事务记录送去整理的来源版本，以持久日志的区间和正文摘要值核对。 |
 | Core 数据库：`companion-compaction-material` | 第一层·Memory | 后台整理 | **原位例外**，每个会话保留一份材料，随 Core 中的待整理轮数和检查点记忆绑定一并提交结清，写入协议见[伙伴压缩](#companion-compaction)。 |
-| Core 数据库：`review-compaction-request` | 第一层·Memory | 后台整理 | **原位例外**，按会话保存回顾后的整理请求。以 `afterSeq` 之后同一事务的成功 `compaction/end`、摘要和紧邻替换核对。Memory 在自身整理完成时于同一 Core 事务写摘要状态、扣轮数并删除请求，也会清理宿主已满足的请求。`withheld` 摘要的原生替换仍算满足。旧版按 kind 查询并保留原行。见 [`batch.ts`](../src/memory/batch.ts#L127)。 |
+| Core 数据库：`review-compaction-request` | 第一层·Memory | 后台整理 | **原位例外**，按会话保存回顾后的整理请求。若日志缩短至 `afterSeq` 以内，装载和扫描时把边界收回到当前日志末尾。以 `afterSeq` 之后同一事务的成功 `compaction/end`、摘要和紧邻替换核对，`withheld` 摘要的原生替换也算满足。Memory 用 `CoreStore.deleteIf` 按已读值删除请求，自身整理完成时在同一个 Core 事务写摘要状态、扣轮数并删请求。确认同一绑定的 home 指向新会话后清理旧 home 的请求，切换工作区绑定时保留。旧版按 kind 查询并保留原行。见 [`batch.ts`](../src/memory/batch.ts)。 |
 | Mnemosyne 记忆库 `data/memory/data/memory.db` 等 | 第一层·记忆 | Mnemosyne 服务、Pet 接口 | 她写的条目和派生观察经同一次 Bank 写事务提交。写入协议见 [10.5](#individual-memory)。 |
 | 情绪 `data/emotion/state.json`；近期账本 `.chatpet/data/memory/recent-interactions.sqlite`（`src/emotion/recent.ts:11-17,47-56`） | 第一层·情绪 | Emotion | Core 显式初始化当前情绪文件，Emotion 登记并写近期账本；近期账本在 Memory 目录，业务拥有者仍是 Emotion |
 | 共享 home 会话身份 | 第一层·Core | Core | 每个 `storageId` 对应一条 `companion-life-home`，保存 `{sessionId, arrivalPending?}`。升级时读取旧 `companion-home`，等原凭证结清，再由 `ensureCompanionHomeSession` 比较并写入新指针。旧指针留给降级后的版本。 |

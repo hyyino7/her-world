@@ -101,6 +101,7 @@ function committedSummary(events, matches) {
  * compaction maintenance transaction. Original events remain in the native log. */
 export function installMemoryBatch(ctx, host) {
     const store = host.workspace.runtime.store;
+    const native = ctx;
     const running = new Map();
     const generations = new Map();
     function reportStorageFault(message, error) {
@@ -121,17 +122,32 @@ export function installMemoryBatch(ctx, host) {
     });
     const deleteRequest = (request) => store.deleteIf(reviewRequestKind, request.sessionId, request);
     function clearSatisfiedRequests() {
-        const status = host.workspace.status();
-        if (status.state !== 'ready' || !status.target)
+        const requests = store.all(reviewRequestKind);
+        if (!requests.length)
             return;
-        for (const request of store.all(reviewRequestKind)) {
+        const binding = host.workspace.homeScope();
+        if (!binding)
+            return;
+        const homeId = host.workspace.readCompanionHome(binding)?.sessionId;
+        const workspace = native.get('workspaceRegistry')?.get(binding.workspaceId);
+        for (const request of requests) {
             if (running.has(request.sessionId))
                 continue;
             const id = request.sessionId, scope = host.native.nativeScopeFor(id);
-            if (!scope || scope.workspaceId !== status.target.id || scope.path !== status.target.path)
-                continue;
+            const inScope = scope && !scope.guest && scope.workspaceId === binding.workspaceId
+                && scope.path === binding.path && scope.storageId === binding.storageId;
             const session = ctx.agents.get(id)?.session ?? ctx.sessions?.get(id);
-            if (!session)
+            if (homeId && homeId !== id) {
+                // The previous home can lose its NativeScope as soon as the pointer moves.
+                const row = !session && store.get('memory-batch', id);
+                const sameWorkspace = workspace?.path === binding.path && workspace.sessionIds.includes(id)
+                    && (session ? session.header.cwd === binding.path : row && row.workspaceId === binding.workspaceId && row.path === binding.path);
+                if (inScope || sameWorkspace) {
+                    store.transaction(() => deleteRequest(request));
+                    continue;
+                }
+            }
+            if (!inScope || !session)
                 continue;
             const events = session.snapshotEvents();
             if (request.afterSeq >= events.length) {
@@ -316,7 +332,6 @@ export function installMemoryBatch(ctx, host) {
     ctx.on('session/event', (session, event) => {
         if (!host.native.memoryFor(session.id) || event.type !== 'turn/end' || event.data.reason.kind !== 'completed')
             return;
-        const native = ctx;
         const bound = host.workspace.sessionStatus(session, native.get('workspaceRegistry'));
         const scope = host.native.nativeScopeFor(session.id);
         if (!scope || (!scope.guest && (bound?.state !== 'ready' || !bound.target)))

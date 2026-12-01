@@ -19,7 +19,7 @@ import { CompanionPorts } from '../../src/core/tables/companion-ports.js';
 test('回顾压缩请求按原生日志结清，并在异常、取消和重启后保留', async t => {
   const kind = 'review-compaction-request', id = 'original-life-home';
   for (const scenario of ['restart', 'already-committed', 'committed-during-scan', 'truncated-at-load', 'truncated-at-scan',
-    'empty', 'no-engine', 'error', 'cancel', 'no-turns']) {
+    'replaced-home', 'empty', 'no-engine', 'error', 'cancel', 'no-turns']) {
     await t.test(scenario, async sub => {
       const root = mkdtempSync(join(tmpdir(), 'review-batch-'));
       let store = new CoreStore(root), stop: (() => Promise<void>) | undefined;
@@ -40,10 +40,13 @@ test('回顾压缩请求按原生日志结清，并在异常、取消和重启�
         if (committed) append('compaction/end',{compactionId});
         return {summarySeq,summary};
       };
-      const session = {id,get seq(){return events.length;},snapshotEvents:()=>events};
+      const session = {id,header:{cwd:root},get seq(){return events.length;},snapshotEvents:()=>events};
       const agent = {id,session,status:'idle'};
       const ports = new CompanionPorts();
-      ports.register('isRunningLifeHome', sessionId=>sessionId===id);
+      const originalBinding = {workspaceId:'repo',path:root,storageId:'bank'};
+      const otherBinding = {workspaceId:'other',path:join(root,'other'),storageId:'other-bank'};
+      let binding = originalBinding, homeId = id;
+      ports.register('isRunningLifeHome', sessionId=>sessionId===homeId);
       let request!: (id: string) => void, calls = 0, boundaryAtCompaction: number | undefined;
       const engine = {async compactNow(_agent: Agent, signal: AbortSignal) {
         calls++;
@@ -56,24 +59,38 @@ test('回顾压缩请求按原生日志结清，并在异常、取消和重启�
         return scenario==='empty' ? null : compact('candidate');
       }};
       const ctx = {agents:{get:(key:string)=>key===id ? agent : undefined},
-        get:()=>({serviceFor:()=>scenario==='no-engine' ? undefined : engine,composedPreset:()=>companionPresets.life.id}),
+        get:(key:string)=>key==='workspaceRegistry'
+          ? {get:(id:string)=> id===originalBinding.workspaceId ? {path:root,sessionIds:[session.id,'replacement-home']} : undefined}
+          : {serviceFor:()=>scenario==='no-engine' ? undefined : engine,composedPreset:()=>companionPresets.life.id},
         on(){},effect(){},logger:()=>({warn(){}})};
       const memory = {prepare:async()=>({storageId:'bank'}),assertBinding(){}};
-      const host = {native:{memoryFor:()=>memory,nativeScopeFor:()=>({workspaceId:'repo',path:root}),companionPorts:ports,
+      const host = {native:{memoryFor:()=>memory,nativeScopeFor:(id:string)=> id===homeId ? {...binding,guest:false} : undefined,companionPorts:ports,
         registerReviewCompaction(fn: typeof request){request=fn;return {revoke:async()=>{}};}},
-        workspace:{get runtime(){return {store};},status:()=>({state:'ready',target:{id:'repo',path:root}}),companionConfiguration:()=>({})}};
+        workspace:{get runtime(){return {store};},status:()=>({state:'ready',target:{id:binding.workspaceId,path:binding.path}}),
+          homeScope:()=>binding,readCompanionHome:()=>({sessionId:homeId}),companionConfiguration:()=>({})}};
       const install = () => installMemoryBatch(ctx as unknown as Context, host as unknown as ReturnType<typeof createCore>);
       const tick = async () => {sub.mock.timers.tick(1000);await new Promise<void>(resolve=>setImmediate(resolve));};
       const truncated = scenario==='truncated-at-load' || scenario==='truncated-at-scan';
       append('turn/end',{reason:{kind:'completed'}});
       if (truncated) for (let i=0;i<6;i++) append('turn/end',{reason:{kind:'completed'}});
-      if (scenario!=='no-turns') store.put('memory-batch',id,{sessionId:id,workspaceId:'repo',path:root,turns:1,lastActivity:Date.now(),lastAttempt:0});
+      if (scenario!=='no-turns' && scenario!=='replaced-home')
+        store.put('memory-batch',id,{sessionId:id,workspaceId:'repo',path:root,turns:1,lastActivity:Date.now(),lastAttempt:0});
       stop=install();
       request('missing session');
       assert.equal(store.get(kind,'missing session'),undefined);
       request(id);
       const original={version:1,sessionId:id,requestedAt:new Date().toISOString(),afterSeq:session.seq-1};
       assert.deepEqual(store.get(kind,id),original);
+      if (scenario==='replaced-home') {
+        binding=otherBinding;homeId='other-home';
+        await tick();assert.deepEqual(store.get(kind,id),original,'Switching bindings preserves the original request');
+        binding=originalBinding;homeId=id;
+        await tick();assert.deepEqual(store.get(kind,id),original,'Returning to the same home preserves the request');
+        homeId='replacement-home';
+        await tick();assert.equal(store.get(kind,id),undefined,'Replacing the home within the binding removes the old request');
+        assert.equal(calls,0);
+        return;
+      }
       if (scenario==='restart' || scenario==='already-committed' || scenario==='truncated-at-load') {
         await stop();stop=undefined;store.close();store=new CoreStore(root);
         assert.deepEqual(store.get(kind,id),original);
