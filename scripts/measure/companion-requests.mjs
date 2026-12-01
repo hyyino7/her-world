@@ -3,7 +3,7 @@ import {experiment} from './run-sequence.mjs';
 import {comparePosts} from './lib/byte-compare.mjs';
 import {companionPresets} from '../../dist/src/core/companion-presets.js';
 
-const tools = ['read','write','edit','pet_keep_photo','pet_list_photos','pet_forget_photo','pet_emotion_update',
+const tools = ['read','write','edit','pet_diary_write','pet_self_write','pet_keep_photo','pet_list_photos','pet_forget_photo','pet_emotion_update',
   'pet_memory_browse','pet_memory_people','pet_memory_read','pet_memory_recall','pet_memory_remember','pet_memory_correct','pet_memory_forget',
   'room_state','room_garden','room_photo','room_action','pet_economy_state','life_plan_read','life_plan_keep',
   'life_plan_update','life_activity_control','life_read_segment','life_read_confirm'].sort();
