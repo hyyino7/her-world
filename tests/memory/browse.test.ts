@@ -87,5 +87,6 @@ test('情节按引文时段翻看并复核记忆版本', async t => {
     memories: [{id: 'episode-one', revision: '1'}]}});
   assert.match(await f.browse({what: '情节', day: '2026-11-30'}), /\[2026-11-30 Room\] 我写的情节：我去了灯塔（id=episode-one）/);
   f.state.decisions.set('episode-one', 'ineligible');
-  assert.match(await f.browse({what: '情节', day: '2026-11-30'}), /没有找到符合的内容/);
+  assert.equal(await f.browse({what: '情节', day: '2026-11-30'}),
+    '没找到。可以换个说法，或者按人、按日期用 pet_memory_browse 翻原话和日记；没找到不代表没发生过。');
 });
