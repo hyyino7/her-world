@@ -56,7 +56,9 @@ export function c5Offline(dir, app, scripts, env, baseline) {
     setupReason(expected) {
       // Registry installation is separate from this archived-package rehearsal.
       // A missing interpreter supplies a deterministic rejection after admission.
+      const {serviceEntry}=read(installation).config.memory;
       assert.throws(()=>setup(['--apply','--no-backup','--offline','--version',baseline.version,
+        '--memory-service-entry',serviceEntry,
         '--memory-python',join(dir,'synthetic-python-absent')]),{message:expected});
     },
   };
