@@ -7,22 +7,22 @@ import {WorldRecall} from '../../dist/src/core/native/recall.js';
 import {retireDynamicContext, ENVIRONMENT_CONTEXT} from '../../dist/src/core/native/prompt.js';
 import {comparePosts} from '../../scripts/measure/lib/byte-compare.mjs';
 
-test('未启用测量时，请求保留本轮召回并退休旧召回和旧状态', () => {
+test('未启用测量时，请求保留有效开场并退休旧动态状态', async () => {
   for (const env of [{}, {CHATPET_MEASURE_OFF: ''}]) {
     const flags = measureSwitches(env), recall = new WorldRecall();
     const session = Session.create(SessionId('SYNTHETIC_home'));
     const append = message => session.append('user/message', message, {surfaceOp: 'append'});
     for (const [i, text] of ['SYNTHETIC_first', 'SYNTHETIC_second'].entries()) {
-      recall.refresh(session, 'SYNTHETIC_bank', true);
-      append(recall.prepare(session, text));
+      append(recall.prepare(session, 'SYNTHETIC_bank', text, {sources:[],memories:[]}));
       if (!i) append(createUserMessage({source: {kind: 'runtime-context', form: 'snapshot',
         sections: [{name: ENVIRONMENT_CONTEXT, text}]}, content: [{type: 'text', text}]}));
       if (!flags.has('retire')) retireDynamicContext({session}, i + 1, 1);
-      recall.request(session, i + 1, 1, true, flags.has('recall'));
+      await recall.request(session, i + 1, 1, 'SYNTHETIC_bank', async () => ({}), () => true);
     }
     const messages = session.surface.nodes.map(n => session.deriveEventMessage(session.eventAt(n)))
       .filter(m => m?.role === 'user').map(({role, content}) => ({role, content}));
-    assert.equal(JSON.stringify(messages), '[{"role":"user","content":[{"type":"text","text":"SYNTHETIC_second"}]}]');
+    assert.deepEqual(messages.flatMap(message => message.content.map(part => part.text)),
+      ['SYNTHETIC_first','SYNTHETIC_second']);
   }
 });
 

@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {Session, SessionId} from '@deepseek-ai/dsh-session';
+import {WorldRecall} from '../../dist/src/core/native/recall.js';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
 import {appendUsage, usageDay} from '../../dist/src/core/usage/ledger.js';
+import {compactionFixture} from '../../dist/tests/behavior-list/compaction-fixture.js';
 import {fixture, ownerPlan, until} from './fixture.mjs';
 import {prepareMemory} from './policy-evidence.mjs';
 
@@ -11,6 +14,24 @@ const hint = messages => messages.filter(message => message.source.kind === 'cha
 const text = message => message?.content[0].text ?? '';
 const dayMs = 86_400_000;
 
+for (const [id, day, tokens] of [['MA-A1','2026-11-15',100], ['MA-A2','2026-11-15',1], ['MA-A3',undefined,100]]) {
+  test(id + ' 回顾整理使用原生压缩并结清一次', async t => {
+    const {session, store, completeTurn, requestReview, modelCalls, batch, tick} = await compactionFixture(t, true, tokens);
+    for (let turn = 1; turn <= 5; turn++) completeTurn(turn);
+    requestReview(session.id, day);
+    await tick();
+    const summaries = session.snapshotEvents().filter(event => event.type === 'compaction/summary');
+    assert.deepEqual(summaries.flatMap(event => event.data.summary), id === 'MA-A2' ? [] : [{type:'text',text:
+      day ? day + ' 的回顾已经做完，之前的生活经过不再留在这里，那天的事和感受已经写进日记，想回看时可以用翻看工具找。'
+        : '我记得合成记录。'}]);
+    assert.equal(modelCalls(), day ? 0 : 1);
+    assert.equal(store.get('review-compaction-request', session.id), undefined);
+    if (day) assert.equal(batch().lastSummary?.reason, 'review_reset');
+    await tick(2000);
+    assert.equal(session.snapshotEvents().filter(event => event.type === 'compaction/start').length, 1);
+  });
+}
+
 test('MA-B1 开场附最近自写记忆和原话，第二轮只追加提醒', async t => {
   const f = await fixture(t, {memory:true, life:false, economy:false});
   const seed = await f.begin('owner-b', owner('合成旧原话，我明天去见同事。'));
@@ -18,7 +39,12 @@ test('MA-B1 开场附最近自写记忆和原话，第二轮只追加提醒', as
   const saved = await f.tool(seed, 'pet_memory_remember', {kind:'事实', subject:'主人', mode:'本人说',
     content:'主人明天去见同事。', evidence_quotes:['我明天去见同事。']});
   assert.ok(saved.memoryId, JSON.stringify(saved));
+  const takeover = owner('合成补充，我还要带纸灯。');
+  await f.emit('agent/inbox/inserted', {agent:seed.agent, message:takeover});
+  await f.step(seed, [takeover]);
   await f.end(seed, 'completed', '合成旧回复');
+  const one = await f.service('petMemory').connection.call('opening', {notes:1, turns:1});
+  assert.deepEqual(one.dialogue.map(row => row.text), ['合成旧原话，我明天去见同事。', '合成补充，我还要带纸灯。', '合成旧回复']);
   const id = await f.create('opening-face');
   const first = await f.begin(id, owner('合成新问题'));
   const [block] = opening(first.injections);
@@ -35,7 +61,53 @@ test('MA-B1 开场附最近自写记忆和原话，第二轮只追加提醒', as
   await f.end(second);
 });
 
-test('MA-B3 MA-B4 MA-B7 复用重启前的开场，久别取本次输入之前的主人原话', async t => {
+test('MA-B2 伙伴会话压缩结束后追加开场，区间外的旧块仍可见', async t => {
+  const f = await fixture(t, {life:false, economy:false});
+  const id = 'owner-b', first = await f.begin(id);
+  const [before] = opening(first.injections);
+  await f.end(first);
+  const session = f.agent(id).session;
+  await f.emit('session/event', session, session.append('compaction/end', {compactionId:'synthetic'}));
+  const after = await f.begin(id);
+  assert.equal(opening(after.injections).length, 1);
+  assert.notEqual(opening(after.injections)[0].id, before.id);
+  assert.ok(session.surface.nodes.some(seq => session.eventAt(seq).data?.id === before.id));
+  await f.end(after);
+});
+
+test('MA-B5 撤回 Bank 原话后冷读开场只遮住依赖失效的块', async t => {
+  const f = await fixture(t, {memory:true, life:false, economy:false});
+  const original = '合成撤回开场原话 CZ122';
+  await f.end(await f.begin('owner-b', owner(original)));
+  const other = await f.begin(await f.create('withdrawal-opening'));
+  const [before] = opening(other.injections);
+  assert.match(text(before), /CZ122/);
+  await f.end(other);
+  const bank = f.service('petMemory').connection;
+  const {records} = await bank.call('recall', {query:'CZ122'});
+  const observation = records.find(row => row.conversation?.some(line => line.text === original));
+  assert.ok(observation?.memory.id);
+  const removal = await f.begin('owner-b', owner('请撤回那句合成原话。'));
+  await f.tool(removal, 'pet_memory_forget', {memory_id:observation.memory.id, expected_version:observation.memory.version});
+  await f.end(removal);
+  await f.restart();
+  await prepareMemory(f, 'owner-b');
+  const session = Session.create(SessionId('persisted-opening'));
+  const append = message => session.append('user/message', message, {surfaceOp:'append'}).seq;
+  const stale = append(before);
+  const recall = new WorldRecall();
+  const surviving = append(recall.prepare(session, before.source.bank, '【开场】', {sources:[],memories:[]}));
+  session.append('turn/start', {turn:1});
+  session.append('step/start', {turn:1,step:1});
+  const memory = f.service('petMemory');
+  await recall.request(session, 1, 1, before.source.bank,
+    items => memory.connection.validateEach(items, before.source.bank), () => true);
+  assert.ok(session.snapshotEvents().find(row => row.sourceEventSeqs?.includes(stale)));
+  assert.ok(!session.surface.nodes.includes(stale));
+  assert.ok(session.surface.nodes.includes(surviving));
+});
+
+async function recordedOpening(t) {
   const f = await fixture(t, {life:false, economy:false});
   const id = 'owner-b', then = Date.now();
   const first = await f.begin(id, owner('合成上次原话'));
@@ -45,17 +117,37 @@ test('MA-B3 MA-B4 MA-B7 复用重启前的开场，久别取本次输入之前�
   appendUsage(f.repo, {started_at:then, ended_at:then, day:usageDay(then), session_id:id,
     entry:'dsh',preset:'companion',purpose:null,provider:'fixture',model:'fixture',requested_effort:null,outcome:'stop',
     input_miss:null,output:null,cache_read:null,cache_write:null,reasoning:null});
-  await f.restart();
-  const session = f.agent(id).session;
-  assert.ok(session.snapshotEvents().some(event => event.data?.source?.form === 'opening'));
+  return {f, id};
+}
+
+test('MA-B3 上次模型请求超过一天才刷新开场', async t => {
+  const {f, id} = await recordedOpening(t);
   t.mock.timers.tick(dayMs);
   const second = await f.begin(id, owner('合成暂未久别的输入'));
   assert.equal(opening(second.injections).length, 0);
   await f.end(second);
-  t.mock.timers.tick(dayMs * 2);
+  t.mock.timers.tick(1);
   const third = await f.begin(id, owner('合成本次输入'));
-  assert.match(text(opening(third.injections)[0]), /上次和主人说话是2 天前。/);
+  assert.equal(opening(third.injections).length, 1);
   await f.end(third);
+});
+
+test('MA-B4 重启后续聊复用仍可见的开场', async t => {
+  const {f, id} = await recordedOpening(t);
+  await f.restart();
+  const session = f.agent(id).session;
+  assert.ok(session.snapshotEvents().some(event => event.data?.source?.form === 'opening'));
+  const second = await f.begin(id, owner('合成重启后输入'));
+  assert.equal(opening(second.injections).length, 0);
+  await f.end(second);
+});
+
+test('MA-B7 久别取本次输入之前的主人原话', async t => {
+  const {f, id} = await recordedOpening(t);
+  t.mock.timers.tick(dayMs * 2);
+  const next = await f.begin(id, owner('合成本次输入'));
+  assert.match(text(opening(next.injections)[0]), /上次和主人说话是2 天前。/);
+  await f.end(next);
 });
 
 test('MA-B6 别处原话只报条数和说话人，按场合翻过后清零', async t => {

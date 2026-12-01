@@ -183,21 +183,29 @@ async function agentFixture(t,f) {
   const payload={agent,turn:1,step:1,signal:new AbortController().signal,messages:[{role:'user',id:'input',source:{kind:'user'},content:[{type:'text',text:'Question'}]}]};
   return {ctx,agent,step,payload,warnings,events,replacements,request:listeners.get('agent/request').at(-1)};
 }
-test('R6-02: actual native admission continues ordinary chat with empty recall after provider failure',async t=>{
+test('R6-02: actual native admission continues ordinary chat with a source-free opening after provider failure',async t=>{
   const f=await fixture(t),a=await agentFixture(t,f);
   a.events.push({type:'user/message',data:{id:'old-recall',source:{kind:'chatpet-recall'},content:[{type:'text',text:'Previous recall'}]}});
   a.agent.session.surface.nodes.push(0);
   t.mock.method(f.memory.connection,'call',async()=>{throw Error('fixture provider unavailable');});
   const decision=await a.step(a.payload,async()=>({kind:'enter',messages:[]}));
-  assert.equal(decision.kind,'enter');assert.deepEqual(decision.messages,[]);assert.equal(f.memory.context('owner'),'');
+  assert.equal(decision.kind,'enter');
+  assert.deepEqual(decision.messages.map(message=>message.source.kind),['chatpet-recall','chatpet-hint']);
+  assert.deepEqual(decision.messages[0].source.dependencies,{sources:[],memories:[]});
+  assert.doesNotMatch(JSON.stringify(decision.messages), /private bank|Previous recall/);
+  assert.equal(f.memory.context('owner'),'');
   await a.request({agent:a.agent,turn:1,step:1},async()=>({}));
   assert.equal(a.replacements.length,1);assert.equal(a.replacements[0].intent.surfaceOp.op,'replace');
   assert.ok(a.warnings.length>0);
 });
-test('R6-02: actual native admission strips recalled text if binding changes while next middleware awaits',async t=>{
+test('R6-02: actual native admission excludes the obsolete Bank projection after ABA during middleware',async t=>{
   const f=await fixture(t),a=await agentFixture(t,f);
   const decision=await a.step(a.payload,async()=>{f.move('B');f.move('A');return {kind:'enter',messages:[]};});
-  assert.equal(decision.kind,'enter');assert.deepEqual(decision.messages,[]);assert.equal(f.memory.context('owner'),'');
+  assert.equal(decision.kind,'enter');
+  assert.deepEqual(decision.messages.map(message=>message.source.kind),['chatpet-recall','chatpet-hint']);
+  assert.deepEqual(decision.messages[0].source.dependencies,{sources:[],memories:[]});
+  assert.doesNotMatch(JSON.stringify(decision.messages), /private bank|Previous recall/);
+  assert.equal(f.memory.context('owner'),'');
 });
 test('R6-02: actual owner Memory tools pass the prepared binding through detail and source capture',async t=>{
   const f=await fixture(t);const tool=f.native.tools('owner').find(tool=>tool.name==='pet_memory_read');
@@ -243,13 +251,14 @@ for(const change of ['none','provider','binding'])test(`Playback preference asso
   assert.equal(submission.args.sources.length,2);
 });
 
-test('R6-02: registered guest chat retains the selected shared Bank without creating another Memory scope',async t=>{
+test('R6-02: registered guest chat gets no opening and creates no other Memory scope',async t=>{
   const f=await fixture(t);
   const source=f.native.sourceTable.register({id:'guest-scope-fixture',order:10,sources:[],isGuest:()=>true,branches:{},admit:()=>({kind:'unclaimed'})});
   const a=await agentFixture(t,f);t.after(()=>source.revoke());
   const decision=await a.step(a.payload,async()=>({kind:'enter',messages:[]}));
-  assert.equal(decision.kind,'enter');assert.equal(decision.messages[0].source.bank,'bank-A');
-  assert.ok(f.requests.some(row=>row.operation==='context'));assert.ok(f.requests.every(row=>row.bank==='bank-A'));
+  assert.equal(decision.kind,'enter');assert.deepEqual(decision.messages,[]);
+  assert.ok(!f.requests.some(row=>row.operation==='context' || row.operation==='opening'));
+  assert.ok(f.requests.every(row=>row.bank==='bank-A'));
 });
 test('R6-02: summary compaction ABA leaves its original batch pending without wrong-Bank submission',async t=>{
   const f=await fixture(t);f.source('owner-source');await f.prepare();

@@ -490,7 +490,7 @@ class MemoryPort:
             captured = self.service._idempotent_get(conn, f"pet:observation:{source_id}", "observation")
             if not captured:
                 return None
-            row = conn.execute("SELECT * FROM observations WHERE id=?", (captured["id"],)).fetchone()
+            row = conn.execute("SELECT *, rowid AS pet_ordinal FROM observations WHERE id=?", (captured["id"],)).fetchone()
         if row is None:
             return None
         metadata = json.loads(row["metadata_json"])
@@ -498,7 +498,7 @@ class MemoryPort:
         if ref.get("source_id") != source_id:
             return None
         return dict(id=row["id"], content=row["content"], metadata=metadata, ref=ref, kind=row["source_kind"],
-                    recorded_at=row["created_at"], occurred_at=row["occurred_at"])
+                    recorded_at=row["created_at"], occurred_at=row["occurred_at"], ordinal=row["pet_ordinal"])
 
     def excerpts_of(self, source_id: str) -> list[dict]:
         with self.service.db.exclusive() as conn:
@@ -999,28 +999,59 @@ class MemoryPort:
                 if item:
                     result["people"].append({**item, "name": name})
             if turns:
-                recent = [item for kind in ("user_statement", "agent_inference")
-                          for item in self.recent_dialogue(scope, kind, turns)]
-                seen = set()
-                for item in recent:
-                    row = self.service.get_memory(item["id"])
-                    for dep in row["metadata"].get("pet_sources", []):
-                        source = self.source(dep["id"])
-                        if dep["id"] in seen or not self.raw_dialogue(source):
-                            continue
-                        meta = source["metadata"]
-                        occasion = meta.get("pet_occasion")
-                        if occasion not in ("当面", "Room", "桌宠", "生活"):
-                            continue
-                        dependencies = {"sources": [dep], "memories": []}
-                        if self.validate(scope, **dependencies)["decision"] != "eligible":
-                            continue
-                        seen.add(dep["id"])
-                        result["dialogue"].append({"text": source["content"], "at": source["occurred_at"] or source["recorded_at"],
-                            "role": "user" if source["kind"] == "user_statement" else "assistant",
-                            "occasion": occasion, "dependencies": dependencies})
-                result["dialogue"].sort(key=lambda row: row["at"])
+                result["dialogue"] = self.opening_dialogue(scope, turns)
         return result
+
+    def opening_dialogue(self, scope: dict, turns: int) -> list[dict]:
+        projected = {}
+
+        def original(dep):
+            key = (dep["id"], dep["revision"])
+            if key in projected:
+                return projected[key]
+            projected[key] = None
+            source = self.source(dep["id"])
+            if not self.raw_dialogue(source):
+                return
+            meta = source["metadata"]
+            occasion = meta.get("pet_occasion")
+            if occasion not in ("当面", "Room", "桌宠", "生活") or meta.get("attribution", {}).get("channel") == "external":
+                return
+            dependencies = {"sources": [dep], "memories": []}
+            if self.validate(scope, **dependencies)["decision"] != "eligible":
+                return
+            at = source["occurred_at"] or source["recorded_at"]
+            position = (datetime.fromisoformat(at), source["ordinal"])
+            line = {"text": source["content"], "at": at, "role": "user" if source["kind"] == "user_statement" else "assistant",
+                    "occasion": occasion, "dependencies": dependencies}
+            projected[key] = (position, line, meta.get("pet_roots", []))
+            return projected[key]
+
+        def recent(kind):
+            for item in self.recent_dialogue(scope, kind, turns):
+                row = self.service.get_memory(item["id"])
+                yield from row["metadata"].get("pet_sources", [])
+
+        # Final replies carry their admitted inputs as source roots. Select
+        # turns first so a burst of Life replies cannot pull in unrelated older
+        # owner messages. Inputs without a completed reply can still be seen.
+        groups, linked = [], set()
+        for dep in recent("agent_inference"):
+            if not (reply := original(dep)):
+                continue
+            position, line, roots = reply
+            group = [(position, line)]
+            for root in roots:
+                if (input_row := original(root)) and input_row[1]["role"] == "user":
+                    group.append(input_row[:2])
+                    linked.add(root["id"])
+            groups.append((position, group))
+        for dep in recent("user_statement"):
+            if dep["id"] not in linked and (input_row := original(dep)):
+                groups.append((input_row[0], [input_row[:2]]))
+        chosen = sorted(groups, key=lambda group: group[0], reverse=True)[:turns]
+        lines = {position: line for _, group in chosen for position, line in group}
+        return [lines[position] for position in sorted(lines)]
 
     def due_appointments(self, scope: dict, *, before: str) -> list[dict]:
         self.authorize(scope)

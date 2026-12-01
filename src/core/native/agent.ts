@@ -20,7 +20,6 @@ import {formatLocalTime} from '#dsh-world/timeContext';
 import {closedDiaryMessage, diaryPermission, validDiaryDay} from '../../world/life/diary.js';
 import {diaryRequestPrefix, RECORDS_MIGRATING, RECORDS_UNAVAILABLE, RECORDS_UNKNOWN} from '../../memory/records/store.js';
 import {protectRecordExport} from '../../memory/records/companion-writing.js';
-import { Rejection } from '../storage.js';
 import type { PetWorld } from '../../world/service.js';
 import {companionRecordTools,matchesNativeScope,type RecordToolSource,type NativeScope,type NativeSourceSelection} from './conversation.js';
 import {installCompanionFoundation} from '../companion-foundation.js';
@@ -535,9 +534,6 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
       if (memory && binding && deferred) try {
         await memory.capture(deferred.sourceIds, binding);
       } catch (error) {
-        const code = error instanceof Rejection ? error.detail.code
-          : error && typeof error === 'object' && 'code' in error ? error.code : undefined;
-        if (code === 'STALE_BINDING') return {kind:'reject'};
         memory.unavailable(error);
         ctx.logger('chatpet-memory').warn('Conversation retained; Memory write pending', error);
       }

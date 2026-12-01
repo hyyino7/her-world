@@ -1,16 +1,14 @@
-import test, {type TestContext} from 'node:test';
+import test from 'node:test';
+import {compactionFixture} from '../behavior-list/compaction-fixture.js';
 import assert from 'node:assert/strict';
 import {companionPresets} from '../../src/core/companion-presets.js';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Context } from '@deepseek-ai/cordis';
+import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import { createAssistantMessage, createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm';
-import { Session, SessionId } from '@deepseek-ai/dsh-session';
 import { CoreStore, digest } from '../../src/core/storage.js';
 import { createCore } from '../../src/core/index.js';
-import { CompanionCompactionEngine } from '../../src/core/companion-compaction.js';
 import { installMemoryBatch } from '../../src/memory/batch.js';
 import { MemoryConnection, type ValidationItem } from '../../src/memory/client.js';
 import { NativeMemory } from '../../src/core/native/memory.js';
@@ -498,85 +496,8 @@ test('当面材料在回执中断后续写，且只按精确原生替换扣轮�
   }
 });
 
-async function idleFace(t: TestContext, life = false, shadowedTokens = 100) {
-  const root = mkdtempSync(join(tmpdir(), 'compaction-idle-face-'));
-  t.mock.timers.enable({apis: ['Date', 'setInterval'], now: 1_800_000_000_000});
-  const session = Session.create(SessionId('idle-face')), store = new CoreStore(root), ctx = new Context();
-  const selection = {provider: 'fixture', model: 'chat'};
-  const binding = {workspaceId: 'repo', path: root, storageId: 'bank', bootId: 'fixture', generation: 1};
-  const target = {id: binding.workspaceId, path: root};
-  const ready = () => ({state: 'ready', target});
-  const connection = new MemoryConnection({dataDir: root, python: '/unused/python'});
-  connection.call = async <T>(operation: string, args: Record<string, unknown>) => {
-    if (operation === 'summary') return {id: args.material_id ? 'material-memory' : 'checkpoint-memory'} as T;
-    assert.equal(operation, 'validate');
-    const items = args.items as ValidationItem[] | undefined;
-    return (items ? {decisions: Object.fromEntries(items.map(({key}) => [key, 'eligible']))} : {decision: 'eligible'}) as T;
-  };
-  const memory = {connection, prepare: async () => binding, assertBinding() {}};
-  let requestReview!: (id: string, day?: string) => void;
-  const host = {native: {memoryFor: () => memory, nativeScopeFor: () => ({...binding, guest: false}),
-      registerReviewCompaction: (request: typeof requestReview) => {requestReview = request; return {revoke: async () => {}};},
-      companionPorts: new CompanionPorts()},
-    workspace: {runtime: {store}, status: ready, sessionStatus: ready, homeScope: () => binding,
-      readCompanionHome: () => ({sessionId: session.id}),
-      companionConfiguration: () => ({memorySummaryTurns: null, memorySummaryIdleMinutes: 1, memorySummaryMinimumMinutes: 0})}};
-  const agent = {id: session.id, session, status: 'idle', ctx, options: selection,
-    runMaintenance: async <T>(job: (signal: AbortSignal) => Promise<T>) => job(new AbortController().signal)} as unknown as Agent;
-  let modelCalls = 0, stop = async () => {};
-  t.after(async () => {await stop(); await ctx.fiber.dispose(); store.close(); rmSync(root, {recursive: true, force: true});});
-  await ctx.plugin(scope => {
-    scope.provide('petCore', host);
-    scope.provide('petWorld', {sessionStatus: ready});
-    scope.provide('sessions', {flush: async () => true});
-    scope.provide('tokenMeter', {
-      measure: () => ({nodes: session.surface.nodes.map(seq => ({seq, tokens: shadowedTokens, heuristicTokens: shadowedTokens}))}),
-      estimateMessage: () => 10,
-    });
-    scope.provide('llm', {async *stream() {
-      modelCalls++;
-      yield {type: 'block-start', index: 0, blockType: 'text'};
-      yield {type: 'block-end', index: 0, block: {type: 'text', text: '我记得合成记录。'}};
-      yield {type: 'finish', reason: {kind: 'stop'}};
-    }});
-  });
-  await ctx.plugin(CompanionCompactionEngine, {auto: false});
-  const engine = ctx.get('compaction') as CompanionCompactionEngine;
-  type TurnEnd = ReturnType<typeof session.append<'turn/end'>>;
-  let observe!: (session: Session, event: TurnEnd) => void;
-  const batchContext = {agents: {get: () => agent}, sessions: ctx.get('sessions'),
-    get: (key: string) => key === 'agentPresets'
-      ? {serviceFor: () => engine, composedPreset: () => life ? companionPresets.life.id : companionPresets.face.id} : undefined,
-    on(_: string, listener: typeof observe) {observe = listener;}, effect() {}, logger: () => ({warn() {}})};
-  if (life) host.native.companionPorts.register('isRunningLifeHome', id => id === session.id);
-  stop = installMemoryBatch(batchContext as unknown as Context, host as unknown as ReturnType<typeof createCore>);
-
-  function completeTurn(turn: number) {
-    session.append('turn/start', {turn});
-    const step = 1;
-    if (turn === 1) session.append('system/message', {turn, step, message: createSystemMessage('合成身份')}, {surfaceOp: 'append'});
-    const message = createUserMessage({source: {kind: 'user'}, content: [{type: 'text', text: '合成输入 ' + turn}]});
-    const input = session.append('user/message', message, {surfaceOp: 'append'});
-    store.put('native-user-source', digest([session.id, message.id]), 'fixture-input-' + turn);
-    session.append('step/start', {turn, step});
-    const reply = session.append('assistant/message', {turn, step, stream: [], message: createAssistantMessage({
-      source: selection, content: [{type: 'text', text: '合成回复 ' + turn}],
-    })}, {surfaceOp: 'append'});
-    session.append('step/end', {turn, step});
-    observe(session, session.append('turn/end', {turn, reason: {kind: 'completed'}}));
-    return [input.seq, reply.seq];
-  }
-  async function tick(ms = 1000) {
-    t.mock.timers.tick(ms);
-    await new Promise<void>(done => setImmediate(done));
-  }
-  const batch = () => store.require<{turns: number; lastSummary?: {seq: number}; retryAt?: number; failures?: number}>('memory-batch', session.id);
-  const material = () => store.get<{state: string}>('companion-compaction-material', session.id);
-  return {agent, batch, completeTurn, connection, engine, material, requestReview, modelCalls: () => modelCalls, session, store, tick};
-}
-
 test('当面第六轮手动压缩后，第十轮闲置接合并整理，保留最近四轮', async t => {
-  const {agent, batch, completeTurn, engine, material, modelCalls, session, store, tick} = await idleFace(t);
+  const {agent, batch, completeTurn, engine, material, modelCalls, session, store, tick} = await compactionFixture(t);
   const firstSix = Array.from({length: 6}, (_, i) => completeTurn(i + 1)).flat();
   const signal = new AbortController().signal;
   const manual = await engine.compactNow(agent, signal);
@@ -605,7 +526,7 @@ test('当面第六轮手动压缩后，第十轮闲置接合并整理，保留�
 });
 
 test('逐项校验返回 422 时，后台材料不落盘并保留轮数退避', async t => {
-  const {batch, completeTurn, connection, material, modelCalls, tick} = await idleFace(t);
+  const {batch, completeTurn, connection, material, modelCalls, tick} = await compactionFixture(t);
   const validate = t.mock.method(connection, 'call', async (_operation: string, _args: Record<string, unknown>, _bank?: string) => {
     throw Object.assign(Error('旧 provider 不支持 items'), {status: 422});
   });
@@ -622,21 +543,3 @@ test('逐项校验返回 422 时，后台材料不落盘并保留轮数退避', 
   assert.equal(batch().failures, 1);
   assert.ok((batch().retryAt ?? 0) > Date.now());
 });
-
-for (const [id, day, tokens] of [['MA-A1','2026-11-15',100], ['MA-A2','2026-11-15',1], ['MA-A3',undefined,100]] as const) {
-  test(id + ' 回顾整理使用原生压缩并结清一次', async t => {
-    const {session, store, completeTurn, requestReview, modelCalls, batch, tick} = await idleFace(t, true, tokens);
-    for (let turn = 1; turn <= 5; turn++) completeTurn(turn);
-    requestReview(session.id, day);
-    await tick();
-    const summaries = session.snapshotEvents().filter(event => event.type === 'compaction/summary');
-    assert.deepEqual(summaries.flatMap(event => event.data.summary), id === 'MA-A2' ? [] : [{type:'text',text:
-      day ? day + ' 的回顾已经做完，之前的生活经过不再留在这里，那天的事和感受已经写进日记，想回看时可以用翻看工具找。'
-        : '我记得合成记录。'}]);
-    assert.equal(modelCalls(), day ? 0 : 1);
-    assert.equal(store.get('review-compaction-request', session.id), undefined);
-    if (day) assert.equal((batch().lastSummary as {reason?:string})?.reason, 'review_reset');
-    await tick(2000);
-    assert.equal(session.snapshotEvents().filter(event => event.type === 'compaction/start').length, 1);
-  });
-}

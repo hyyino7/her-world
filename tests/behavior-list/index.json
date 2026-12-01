@@ -7,6 +7,24 @@
   },
   "entries": [
     {
+      "id": "MA-B4",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B4 重启后续聊复用仍可见的开场",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-B7",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B7 久别取本次输入之前的主人原话",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
       "id": "MA-D2",
       "categories": [],
       "level": "L1",
@@ -63,8 +81,8 @@
     {
       "id": "MA-A1",
       "categories": [],
-      "level": "L3",
-      "file": "dist/tests/memory/memory-batch.test.js",
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
       "name": "MA-A1 回顾整理使用原生压缩并结清一次",
       "l1Stage": "阶段 3",
       "families": []
@@ -72,8 +90,8 @@
     {
       "id": "MA-A2",
       "categories": [],
-      "level": "L3",
-      "file": "dist/tests/memory/memory-batch.test.js",
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
       "name": "MA-A2 回顾整理使用原生压缩并结清一次",
       "l1Stage": "阶段 3",
       "families": []
@@ -81,8 +99,8 @@
     {
       "id": "MA-A3",
       "categories": [],
-      "level": "L3",
-      "file": "dist/tests/memory/memory-batch.test.js",
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
       "name": "MA-A3 回顾整理使用原生压缩并结清一次",
       "l1Stage": "阶段 3",
       "families": []
@@ -99,9 +117,9 @@
     {
       "id": "MA-B2",
       "categories": [],
-      "level": "L3",
-      "file": "dist/tests/world/world-recall.test.js",
-      "name": "开场只在新段、压缩后或上次模型请求超过一天时追加，重启后沿用原块",
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B2 伙伴会话压缩结束后追加开场，区间外的旧块仍可见",
       "l1Stage": "阶段 4",
       "families": []
     },
@@ -110,16 +128,16 @@
       "categories": [],
       "level": "L1",
       "file": "tests/behavior-list/memory-attention.test.mjs",
-      "name": "MA-B3 MA-B4 MA-B7 复用重启前的开场，久别取本次输入之前的主人原话",
+      "name": "MA-B3 上次模型请求超过一天才刷新开场",
       "l1Stage": "阶段 4",
       "families": []
     },
     {
       "id": "MA-B5",
       "categories": [],
-      "level": "L3",
-      "file": "dist/tests/world/world-recall.test.js",
-      "name": "备用开场依赖随消息落盘，重启后也只撤下失效的块",
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B5 撤回 Bank 原话后冷读开场只遮住依赖失效的块",
       "l1Stage": "阶段 4",
       "families": []
     },
@@ -2677,7 +2695,7 @@
       "categories": [],
       "level": "L1",
       "file": "tests/behavior-list/measure-switches.test.mjs",
-      "name": "未启用测量时，请求保留本轮召回并退休旧召回和旧状态",
+      "name": "未启用测量时，请求保留有效开场并退休旧动态状态",
       "l1Stage": "阶段 4",
       "families": []
     },
