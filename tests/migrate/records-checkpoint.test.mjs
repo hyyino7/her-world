@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import {execFile} from 'node:child_process';
-import {closeSync,copyFileSync,mkdirSync,mkdtempSync,openSync,readFileSync,readdirSync,realpathSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
+import {execFile,spawnSync} from 'node:child_process';
+import {closeSync,copyFileSync,existsSync,mkdirSync,mkdtempSync,openSync,readFileSync,readdirSync,realpathSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {promisify} from 'node:util';
@@ -13,16 +13,20 @@ import {launch,profileEnvironment} from '../../scripts/checks/lib/c4-run.mjs';
 
 const run=promisify(execFile);
 const app='/Applications/DeepSeek Harness.app/Contents';
+const previousTag='v0.13.0-rc.2';
+const installedRequired = !existsSync(join(app,'MacOS/DeepSeek Harness')) ? '需要本机 rc.5 宿主'
+  : spawnSync('/usr/bin/git',['show-ref','--verify','--quiet','refs/tags/'+previousTag],{cwd:repo}).status !== 0
+    && '需要本地 '+previousTag+' 标签';
 const sentinel='CHECKPOINT_SYNTHETIC_58eecfd4e1064087';
 const entry=join(repo,'scripts/migrate/records-checkpoint.mjs');
 
-test('记录迁移检查点逐份读回，输出、stderr 和日志均无合成哨兵', {timeout:300000}, async t=>{
+test('记录迁移检查点逐份读回，输出、stderr 和日志均无合成哨兵', {skip:installedRequired,timeout:300000}, async t=>{
   const root=realpathSync(mkdtempSync(join(tmpdir(),'checkpoint-synthetic-'))), dir=join(root,'copy-'+sentinel);
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   mkdirSync(dir);
   fixture(dir);
   const env=toolEnv(root);
-  const previous=pack('v0.13.0-rc.2','previous',true,root,env);
+  const previous=pack(previousTag,'previous',true,root,env);
   const candidate=pack('HEAD','candidate',false,root,env);
   const deps=prepareDependencies(root,env,previous,candidate);
   const profile=install(dir,previous,deps,env);
