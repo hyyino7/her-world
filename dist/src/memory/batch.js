@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { digest } from '../core/storage.js';
+import { canonical, digest } from '../core/storage.js';
 import { COMPANION_TEMPLATE, companionSummaryText, freezeCompactionPrefix, readCompanionTemplate } from '../core/companion-compaction.js';
 import { checkpointSummary, readCompactionSources } from '../core/companion-sources.js';
 import { companionPresets } from '../core/companion-presets.js';
 import { sameHomeBinding } from '../core/home-binding.js';
+const reviewRequestKind = 'review-compaction-request';
 const retainedTurns = 4;
 function turnBoundary(events) {
     let start;
@@ -80,20 +81,14 @@ function landedSummary(session, material, events = session.snapshotEvents()) {
 }
 // DSH appends the replacement immediately after its summary. A successful close
 // from another transaction cannot authorize either event.
-function committedSummary(events, row, companion) {
+function committedSummary(events, matches) {
     const closed = new Set();
     for (let i = events.length - 1; i >= 0; i--) {
         const event = events[i];
         if (event.type === 'compaction/end' && event.data.error === undefined) {
             closed.add(event.data.compactionId);
         }
-        else if (event.type === 'compaction/summary' && closed.has(event.data.compactionId)) {
-            if (row.summary) {
-                if (event.seq !== row.summary.seq || companionSummaryText(event.data.summary) !== row.summary.content)
-                    continue;
-            }
-            else if ((!companion && event.time < row.lastActivity) || event.seq <= (row.lastSummary?.seq ?? -1))
-                continue;
+        else if (event.type === 'compaction/summary' && closed.has(event.data.compactionId) && matches(event)) {
             const next = events[i + 1];
             if (next?.type === 'user/message' && typeof next.surfaceOp === 'object' && next.surfaceOp.op === 'replace' &&
                 next.data.source.kind === 'compact-checkpoint' && next.data.source.compactionId === event.data.compactionId &&
@@ -107,10 +102,35 @@ function committedSummary(events, row, companion) {
 export function installMemoryBatch(ctx, host) {
     const store = host.workspace.runtime.store;
     const running = new Map();
-    const reviews = new Set();
     const generations = new Map();
-    const requests = host.native.registerReviewCompaction(id => { if (host.native.memoryFor(id))
-        reviews.add(id); });
+    const requests = host.native.registerReviewCompaction(id => {
+        const session = ctx.agents.get(id)?.session;
+        if (!session || !host.native.memoryFor(id))
+            return;
+        const request = { version: 1, sessionId: id, requestedAt: new Date().toISOString(), afterSeq: session.seq - 1 };
+        store.put(reviewRequestKind, id, request);
+    });
+    const deleteRequest = (request) => {
+        // Use Core's existing transaction connection and preserve any newer request for this session.
+        store.db.prepare('DELETE FROM records WHERE kind=? AND id=? AND value=?')
+            .run(reviewRequestKind, request.sessionId, canonical(request));
+    };
+    function clearSatisfiedRequests() {
+        const status = host.workspace.status();
+        if (status.state !== 'ready' || !status.target)
+            return;
+        for (const request of store.all(reviewRequestKind)) {
+            if (running.has(request.sessionId))
+                continue;
+            const id = request.sessionId, scope = host.native.nativeScopeFor(id);
+            if (!scope || scope.workspaceId !== status.target.id || scope.path !== status.target.path)
+                continue;
+            const session = ctx.agents.get(id)?.session ?? ctx.sessions?.get(id);
+            if (session && committedSummary(session.snapshotEvents(), event => event.seq > request.afterSeq))
+                store.transaction(() => deleteRequest(request));
+        }
+    }
+    clearSatisfiedRequests();
     for (const material of store.all('companion-compaction-material')) {
         if (material.state !== 'ready' && material.state !== 'pending')
             continue;
@@ -285,7 +305,7 @@ export function installMemoryBatch(ctx, host) {
         store.put('memory-batch', session.id, { sessionId: session.id, workspaceId: scope.workspaceId, path: scope.path,
             turns: (old?.turns ?? 0) + 1, lastActivity: event.time, lastAttempt: old?.lastAttempt ?? 0, retryAt: old?.retryAt ?? 0, failures: old?.failures ?? 0, ...(old?.summary ? { summary: old.summary } : {}), ...(old?.lastSummary ? { lastSummary: old.lastSummary } : {}) });
     }, { global: true });
-    async function run(row, agent, compaction, recovered, events, signal) {
+    async function run(row, agent, compaction, recovered, events, request, signal) {
         const memory = host.native.memoryFor(row.sessionId);
         if (!memory)
             throw Error('Memory service is unavailable');
@@ -298,6 +318,7 @@ export function installMemoryBatch(ctx, host) {
         let checkpointEvent = recovered;
         const legacySources = () => companion ? [] : store.get('native-session-sources', row.sessionId) ?? [];
         let pending;
+        let empty = false;
         if (recovered) {
             pending = row.summary ?? { seq: recovered.seq, content: companionSummaryText(recovered.data.summary),
                 sources: legacySources(), turns: companion ? recoveredTurns(agent.session, events, recovered, row) : row.turns };
@@ -307,6 +328,7 @@ export function installMemoryBatch(ctx, host) {
             if (!matches(row) || signal.aborted)
                 return false;
             memory.assertBinding(binding);
+            empty = result === null;
             if (result) {
                 const event = agent.session.snapshotEvents().find(event => event.seq === result.summarySeq);
                 if (event?.type === 'compaction/summary')
@@ -319,6 +341,7 @@ export function installMemoryBatch(ctx, host) {
             }
         }
         const consumedTurns = pending?.turns ?? row.turns;
+        let lastSummary, summaryMemory;
         if (pending) {
             const checkpoint = pending.seq;
             let withheld = null;
@@ -368,18 +391,26 @@ export function installMemoryBatch(ctx, host) {
             if (!matches(row) || signal.aborted)
                 return false;
             if (saved?.id && pending)
-                store.put('native-summary-memory', digest([row.sessionId, pending.seq]), saved.id);
-            const latest = store.get('memory-batch', row.sessionId);
-            store.put('memory-batch', row.sessionId, { ...latest, lastSummary: { seq: checkpoint, state: saved?.id ? 'joined' : 'withheld', reason: saved?.id ? null : withheld ?? 'no_observed_sources', at: Date.now() } });
+                summaryMemory = { seq: pending.seq, id: saved.id };
+            lastSummary = { seq: checkpoint, state: saved?.id ? 'joined' : 'withheld', reason: saved?.id ? null : withheld ?? 'no_observed_sources', at: Date.now() };
         }
         memory.assertBinding(binding);
-        const latest = store.get('memory-batch', row.sessionId);
-        // Maintenance serializes waking input; preserve any newly completed turns.
-        const { summary: _summary, error: _error, ...clean } = latest;
-        store.put('memory-batch', row.sessionId, { ...clean, turns: Math.max(0, latest.turns - consumedTurns), failures: 0, retryAt: 0 });
+        const satisfied = request && (empty || committedSummary(agent.session.snapshotEvents(), event => event.seq > request.afterSeq));
+        store.transaction(() => {
+            const latest = store.require('memory-batch', row.sessionId);
+            // Maintenance serializes waking input; preserve any newly completed turns.
+            const { summary: _summary, error: _error, ...clean } = latest;
+            if (summaryMemory)
+                store.put('native-summary-memory', digest([row.sessionId, summaryMemory.seq]), summaryMemory.id);
+            store.put('memory-batch', row.sessionId, { ...clean, ...(lastSummary && { lastSummary }),
+                turns: Math.max(0, latest.turns - consumedTurns), failures: 0, retryAt: 0 });
+            if (satisfied)
+                deleteRequest(request);
+        });
         return true;
     }
     const interval = setInterval(() => {
+        clearSatisfiedRequests();
         for (const row of store.all('memory-batch')) {
             if (!row.turns || !matches(row) || running.has(row.sessionId))
                 continue;
@@ -392,7 +423,8 @@ export function installMemoryBatch(ctx, host) {
             const companion = face || preset === companionPresets.life.id;
             const material = face ? materialFor(row.sessionId) : undefined;
             const configured = host.workspace.companionConfiguration(), now = Date.now();
-            const review = reviews.has(row.sessionId) && host.native.companionPorts.get('isRunningLifeHome')?.(row.sessionId);
+            const request = store.get(reviewRequestKind, row.sessionId);
+            const review = request && host.native.companionPorts.get('isRunningLifeHome')?.(row.sessionId);
             const dueTurns = configured.memorySummaryTurns != null && row.turns >= configured.memorySummaryTurns;
             const dueIdle = configured.memorySummaryIdleMinutes != null && now - row.lastActivity >= configured.memorySummaryIdleMinutes * 60_000;
             const due = (review || dueTurns || dueIdle || material?.state === 'pending') && !(row.retryAt && now < row.retryAt) &&
@@ -408,11 +440,16 @@ export function installMemoryBatch(ctx, host) {
                 continue;
             if ((!due && compaction && !settle) || (settle && row.retryAt && now < row.retryAt))
                 continue;
-            const recovered = committedSummary(events, row, companion);
+            const recovered = committedSummary(events, event => row.summary
+                ? event.seq === row.summary.seq && companionSummaryText(event.data.summary) === row.summary.content
+                : (companion || event.time >= row.lastActivity) && event.seq > (row.lastSummary?.seq ?? -1));
             if (!compaction && !recovered) {
                 const { summary: _invalid, ...rest } = row;
-                store.put('memory-batch', row.sessionId, { ...rest, turns: 0, failures: 0, retryAt: 0, error: 'no_compaction_service' });
-                reviews.delete(row.sessionId);
+                store.transaction(() => {
+                    store.put('memory-batch', row.sessionId, { ...rest, turns: 0, failures: 0, retryAt: 0, error: 'no_compaction_service' });
+                    if (request)
+                        deleteRequest(request);
+                });
                 continue;
             }
             if (!due && !settle)
@@ -422,11 +459,8 @@ export function installMemoryBatch(ctx, host) {
                 continue;
             const abort = new AbortController();
             store.put('memory-batch', row.sessionId, { ...row, lastAttempt: now });
-            const job = useMaterial ? runMaterial(row, agent, compaction, abort.signal) : run(row, agent, compaction, recovered, events, abort.signal);
-            const done = job.then(consumed => {
-                if (consumed && !abort.signal.aborted && review)
-                    reviews.delete(row.sessionId);
-            }).catch(error => {
+            const job = useMaterial ? runMaterial(row, agent, compaction, abort.signal) : run(row, agent, compaction, recovered, events, request, abort.signal);
+            const done = job.catch(error => {
                 const latest = store.get('memory-batch', row.sessionId);
                 if (latest && matches(row)) {
                     const messages = [];
@@ -446,7 +480,6 @@ export function installMemoryBatch(ctx, host) {
     const stop = async () => {
         clearInterval(interval);
         const revoke = [requests.revoke(), readMaterial.revoke(), reportLanding.revoke()];
-        reviews.clear();
         for (const job of running.values())
             job.abort.abort();
         await Promise.all([...running.values()].map(job => job.done).concat(revoke));

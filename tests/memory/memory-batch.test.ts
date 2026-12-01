@@ -16,6 +16,84 @@ import { MemoryConnection, type ValidationItem } from '../../src/memory/client.j
 import { NativeMemory } from '../../src/core/native/memory.js';
 import { CompanionPorts } from '../../src/core/tables/companion-ports.js';
 
+test('回顾压缩请求按原生日志结清，并在异常、取消和重启后保留', async t => {
+  const kind = 'review-compaction-request', id = 'original-life-home';
+  for (const scenario of ['restart', 'already-committed', 'committed-during-scan', 'empty', 'no-engine', 'error', 'cancel', 'no-turns']) {
+    await t.test(scenario, async sub => {
+      const root = mkdtempSync(join(tmpdir(), 'review-batch-'));
+      let store = new CoreStore(root), stop: (() => Promise<void>) | undefined;
+      sub.after(async () => { await stop?.(); store.close(); rmSync(root, {recursive:true, force:true}); });
+      sub.mock.timers.enable({apis:['Date','setInterval'], now:1_800_000_000_000});
+      const events: object[] = [];
+      const append = (type: string, data: object, extra = {}) => {
+        const seq = events.length;
+        events.push({type,data,seq,time:Date.now(),...extra});
+        return seq;
+      };
+      const summary = [{type:'text',text:'Synthetic review summary.'}];
+      const compact = (compactionId: string, committed = true) => {
+        append('compaction/start',{compactionId});
+        const summarySeq=append('compaction/summary',{compactionId,summary,shadowedRange:{start:0,end:0},shadowedSeqs:[]});
+        append('user/message',{source:{kind:'compact-checkpoint',compactionId}},
+          {surfaceOp:{op:'replace',startSeq:0,endSeq:0},sourceEventSeqs:[summarySeq]});
+        if (committed) append('compaction/end',{compactionId});
+        return {summarySeq,summary};
+      };
+      const session = {id,get seq(){return events.length;},snapshotEvents:()=>events};
+      const agent = {id,session,status:'idle'};
+      const ports = new CompanionPorts();
+      ports.register('isRunningLifeHome', sessionId=>sessionId===id);
+      let request!: (id: string) => void, calls = 0;
+      const engine = {async compactNow(_agent: Agent, signal: AbortSignal) {
+        calls++;
+        if (scenario==='error') throw Error('Synthetic engine failure');
+        if (scenario==='cancel') {
+          await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));
+          return null;
+        }
+        return scenario==='empty' ? null : compact('candidate');
+      }};
+      const ctx = {agents:{get:(key:string)=>key===id ? agent : undefined},
+        get:()=>({serviceFor:()=>scenario==='no-engine' ? undefined : engine,composedPreset:()=>companionPresets.life.id}),
+        on(){},effect(){},logger:()=>({warn(){}})};
+      const memory = {prepare:async()=>({storageId:'bank'}),assertBinding(){}};
+      const host = {native:{memoryFor:()=>memory,nativeScopeFor:()=>({workspaceId:'repo',path:root}),companionPorts:ports,
+        registerReviewCompaction(fn: typeof request){request=fn;return {revoke:async()=>{}};}},
+        workspace:{get runtime(){return {store};},status:()=>({state:'ready',target:{id:'repo',path:root}}),companionConfiguration:()=>({})}};
+      const install = () => installMemoryBatch(ctx as unknown as Context, host as unknown as ReturnType<typeof createCore>);
+      const tick = async () => {sub.mock.timers.tick(1000);await new Promise<void>(resolve=>setImmediate(resolve));};
+      append('turn/end',{reason:{kind:'completed'}});
+      if (scenario!=='no-turns') store.put('memory-batch',id,{sessionId:id,workspaceId:'repo',path:root,turns:1,lastActivity:Date.now(),lastAttempt:0});
+      stop=install();
+      request('missing session');
+      assert.equal(store.get(kind,'missing session'),undefined);
+      request(id);
+      const original={version:1,sessionId:id,requestedAt:new Date().toISOString(),afterSeq:0};
+      assert.deepEqual(store.get(kind,id),original);
+      if (scenario==='restart' || scenario==='already-committed') {
+        await stop();stop=undefined;store.close();store=new CoreStore(root);
+        assert.deepEqual(store.get(kind,id),original);
+        if (scenario==='already-committed') compact('downgrade');
+        else compact('interrupted',false);
+        stop=install();
+        assert.deepEqual(store.get(kind,id),scenario==='restart' ? original : undefined);
+      }
+      if (scenario==='committed-during-scan') compact('external');
+      await tick();
+      if (scenario==='cancel') { await stop();stop=undefined; }
+      const settles = ['restart','already-committed','committed-during-scan','empty','no-engine'].includes(scenario);
+      assert.deepEqual(store.get(kind,id),settles ? undefined : original);
+      assert.equal(calls,['restart','empty','error','cancel'].includes(scenario) ? 1 : 0);
+      const row=store.get<{turns:number;lastSummary?:{state:string}}>('memory-batch',id);
+      if (scenario==='restart') assert.deepEqual([row?.turns,row?.lastSummary?.state],[0,'withheld']);
+      if (scenario==='empty' || scenario==='no-engine') assert.equal(row?.turns,0);
+      if (scenario==='error' || scenario==='cancel') assert.equal(row?.turns,1);
+      if (scenario==='no-turns') assert.equal(row,undefined);
+      if (scenario==='restart') {await tick();assert.equal(calls,1);}
+    });
+  }
+});
+
 test('idle batching retains a committed native summary for retry without a second inference', async t => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'pet-batch-'))), repo = join(root, 'repo'); mkdirSync(repo);
   const host = createCore({dataDir:join(repo,'.chatpet/data/core'),companionId:'fish',scopeId:'owner',ownerActorId:'owner',displayName:'Fish',character:'Fixture'});
