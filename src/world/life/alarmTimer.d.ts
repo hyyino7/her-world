@@ -10,6 +10,7 @@ export declare const realTimers: LifeTimers;
 export declare function createAlarmTimer(deps: {
     clock: () => Date;
     timers: LifeTimers;
+    busyRecheckAt?: () => number | undefined;
     dueAlarm: () => string | undefined;
     fire: () => void;
 }): {

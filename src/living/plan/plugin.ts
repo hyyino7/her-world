@@ -370,6 +370,7 @@ export class CompanionLife {
       },
       inWorkspace: id => canWrite()
         && eligible(id) && !host.native.isGuest(id),
+      faceBusyUntil: () => host.native.companionPorts.get('faceBusyUntil')?.(),
       alarmContext: () => [this.living.get('body')?.promptLine(bound.id),bound.plan.summary()].filter(Boolean).join('\n'),
       hasCurrentPlan: () => !!bound.plan.read().plan,
       requirePlanningDecision: true,

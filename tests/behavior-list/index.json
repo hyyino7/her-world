@@ -7,6 +7,15 @@
   },
   "entries": [
     {
+      "id": "MA-D1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-D1 当面进行中和结束五分钟内保留生活闹钟，随后只投一次",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
       "id": "MA-C1",
       "categories": [],
       "level": "L1",

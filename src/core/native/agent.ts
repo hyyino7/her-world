@@ -29,6 +29,8 @@ import {installUsageListener} from '../usage/listener.js';
 import {readLedger} from '../usage/ledger.js';
 import {prepareLifeHistory,applyLifeHistory,type HistoryProjection} from './history-maintenance.js';
 
+const faceQuietMs = 5 * 60_000;
+
 export const name = 'chatpet-agent';
 export const inject = ['petCore', 'petWorld', 'agents', 'systemPrompt', 'tools'];
 interface WorkspaceView { id: string; path: string; sessionIds: readonly string[] }
@@ -58,6 +60,15 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
   const historyPrepared=new Map<Agent,{scope:NativeScope;changes:HistoryProjection[]}>();
   let historyClosing=false;
   const recall = new WorldRecall();
+  const faceTurns = new Map<string, {turn: number; binding: HomeBinding}>();
+  let lastFaceEnd: {at: number; binding: HomeBinding} | undefined;
+  const faceBusy = host.native.companionPorts.register('faceBusyUntil', () => {
+    const binding = host.workspace.homeScope();
+    if (!binding) return;
+    if ([...faceTurns.values()].some(active => sameHomeBinding(active.binding, binding))) return Infinity;
+    if (lastFaceEnd && sameHomeBinding(lastFaceEnd.binding, binding) && lastFaceEnd.at + faceQuietMs > Date.now())
+      return lastFaceEnd.at + faceQuietMs;
+  });
   const agentFor = (id:string) => ctx.agents.get(id as SessionId) ?? agents.get(id);
   const nativeScopeFor = (id:string):NativeScope|undefined => {
     const status=host.workspace.status();
@@ -177,6 +188,12 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
       constrainLife(agent,selection);
     }
   });
+  const ownerForeground = (accepted: ReturnType<typeof selectStepSources>) =>
+    !!accepted?.some(({selection}) => selection.branch.toolSource === 'owner' && selection.branch.turnKind === 'foreground');
+  const admitFace = (agent: Agent, saved: ManagedTurn, accepted: ReturnType<typeof selectStepSources>) => {
+    if (!saved.binding || saved.scope.guest || !ownerForeground(accepted) || faceTurns.get(agent.id)?.turn === saved.turn) return;
+    faceTurns.set(agent.id, {turn:saved.turn, binding:saved.binding});
+  };
   const observe = ({agent, turn}: {agent: Agent; turn: number}, accepted: NonNullable<ReturnType<typeof selectStepSources>>, scope: NativeScope, companionPreset: boolean) => {
     const pending = freshOwnerInbox.get(agent);
     const messages = accepted.map(({message}) => message);
@@ -406,6 +423,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
         persistentToolGuard:selections.find(selection=>selection.context.guardDuringTakeover)};
       if(!trackExtensions(saved,accepted))return {kind:'reject'};
       turns.set(payload.agent.id,saved);
+      admitFace(payload.agent, saved, accepted);
       if(foreground){clearContinuation(payload.agent.id);releaseLifePolicy(payload.agent);}else {
         for(const selection of selections)if(!selection.context.guardDuringTakeover)constrainLife(payload.agent,selection);
         saved.lifePolicy=lifePolicies.get(payload.agent)?.selection;
@@ -424,6 +442,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
       const admitted=selectStepSources(payload.agent,payload.messages);
       if(!admitted||!trackExtensions(saved!,admitted))return {kind:'reject'};
       stepInputs=admitted;
+      admitFace(payload.agent, saved!, admitted);
       if(admitted.length)observe(payload,admitted,saved!.scope,!!companion);
       if(admitted.some(({selection})=>selection.branch.toolSource==='owner')) saved!.recordSource='owner';
       if(saved!.background && admitted.some(({selection})=>selection.branch.turnKind==='foreground')) {
@@ -484,7 +503,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
             host.workspace.runtime.identity().displayName);
           injections.push(recall.prepare(session, scope.storageId, text, dependencies));
         }
-        if (stepInputs?.some(({selection}) => selection.branch.toolSource === 'owner')) injections.push(memoryHint());
+        if (ownerForeground(stepInputs)) injections.push(memoryHint());
       }
       if (memory && binding && deferred) try {
         await memory.capture(deferred.sourceIds, binding);
@@ -505,10 +524,26 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     }
   };
   // Basic compaction uses a normal listener and may already be mounted by the preset.
-  ctx.on('agent/pre-step',onStep,{prepend:true});
+  ctx.on('agent/pre-step', async (payload, next) => {
+    const previous = faceTurns.get(payload.agent.id);
+    let entered = false;
+    try {
+      const decision = await onStep(payload, next);
+      entered = decision.kind === 'enter';
+      return decision;
+    } finally {
+      const active = faceTurns.get(payload.agent.id);
+      if (!entered && active?.turn === payload.turn && active !== previous) faceTurns.delete(payload.agent.id);
+    }
+  }, {prepend:true});
   ctx.on('session/event',(session,event)=>{
     if(String(event.type)==='compaction/end' && !(event.data as {error?:unknown}).error)recall.compacted(session);
     if(event.type!=='turn/end')return;
+    const activeFace = faceTurns.get(session.id);
+    if (activeFace?.turn === event.data.turn) {
+      faceTurns.delete(session.id);
+      if (sameHomeBinding(activeFace.binding, host.workspace.homeScope())) lastFaceEnd = {at:Date.now(), binding:activeFace.binding};
+    }
     host.native.usageEvidence.end(session.id);
     const saved=turns.get(session.id);if(!saved)return;
     const result=nativeResult(session.snapshotEvents(),inputs.get(session.id) ?? '');
@@ -532,6 +567,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
   ctx.on('agent/disposed',({agent})=>{
     host.native.usageEvidence.end(agent.id);
     host.native.forgetActivity(agent.id);
+    faceTurns.delete(agent.id);
     void host.native.end(agent.id).catch(()=>{});
     host.native.memory?.clear(agent.id);
     agents.delete(agent.id);turns.delete(agent.id);inputs.delete(agent.id);
@@ -543,6 +579,8 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
   const stop=()=>stopped ??= (async()=>{
     stopRecordBinding();
     readiness.revoke();
+    faceBusy.revoke();
+    faceTurns.clear();
     stopUsage();
     historyClosing=true;historyReady.clear();historyPrepared.clear();stopHistoryStatus();
     await Promise.allSettled([...pending]);await archiveTail;

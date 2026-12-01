@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
 import {appendUsage, usageDay} from '../../dist/src/core/usage/ledger.js';
-import {fixture, until} from './fixture.mjs';
+import {fixture, ownerPlan, until} from './fixture.mjs';
 import {prepareMemory} from './policy-evidence.mjs';
 
 const owner = text => createUserMessage({source:{kind:'user'},content:[{type:'text',text}]});
@@ -130,4 +130,30 @@ test('MA-C2 回想、翻看和人物工具零命中都有定稿提示', async t 
   assert.equal(await f.tool(turn, 'pet_memory_browse', {what:'原话', day:'1999-01-01'}), prompt);
   assert.equal(await f.tool(turn, 'pet_memory_people', {name:'毫无对应的人名'}), prompt);
   await f.end(turn);
+});
+
+test('MA-D1 当面进行中和结束五分钟内保留生活闹钟，随后只投一次', async t => {
+  const f = await fixture(t, {policy:true, economy:false});
+  await f.enable();
+  const home = await f.home();
+  const greeting = () => home.inbox.nextStep.find(message => message.source.purpose === 'first');
+  await until(greeting, '等待生活问候进入 home');
+  await ownerPlan(f, [], home.id, greeting());
+  const face = await f.begin('owner-b', owner('现在当面聊。'));
+  await f.tool(face, 'plan_next', {after_minutes:1, note:'合成的当面等待闹钟'});
+  const sent = () => f.sent.filter(message => text(message).includes('合成的当面等待闹钟'));
+  const runtime = f.life.runtime;
+  t.mock.timers.tick(60_001);
+  await runtime.deliver();
+  assert.equal(sent().length, 0);
+  await f.end(face);
+  t.mock.timers.tick(299_999);
+  await runtime.deliver();
+  assert.equal(sent().length, 0);
+  t.mock.timers.tick(1);
+  await runtime.deliver();
+  assert.equal(sent().length, 1);
+  await runtime.deliver();
+  assert.equal(sent().length, 1);
+  assert.equal(f.cancellations.length, 0);
 });

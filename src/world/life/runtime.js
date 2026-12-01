@@ -329,7 +329,22 @@ export function createLifeRuntime(deps) {
             return { kind: 'review', at: review.at, review };
         return alarm && { kind: 'alarm', at: alarm.at, alarm };
     }
-    const timer = createAlarmTimer({ clock, timers, dueAlarm: () => nextJob()?.at, fire: () => void deliver() });
+    const settlesFacts = job => job.kind === 'fact-ack' || job.kind === 'fact-reconcile';
+    function busyRecheckAt(job) {
+        if (!job || settlesFacts(job)) return;
+        const now = clock().getTime(), busy = deps.faceBusyUntil?.();
+        if (busy > now) return busy === Infinity ? now + 60_000 : busy;
+    }
+    const timer = createAlarmTimer({clock, timers, dueAlarm: () => nextJob()?.at,
+        busyRecheckAt: () => {
+            const job = nextJob();
+            return job && Date.parse(job.at) <= clock().getTime() ? busyRecheckAt(job) : undefined;
+        }, fire: () => void deliver()});
+    function deferForFace() {
+        if (!(deps.faceBusyUntil?.() > clock().getTime())) return false;
+        timer.arm();
+        return true;
+    }
     const morning = (now) => ({ at: nextLocalTime(now, wake(), timeZone).toISOString(), note: '', setAt: now.toISOString(), source: 'fallback' });
     /** A new alarm replaces a failing one, so its backoff and fault go with it. Saved or not, it is armed. */
     function setAlarm(alarm) {
@@ -456,6 +471,7 @@ export function createLifeRuntime(deps) {
         const job = nextJob();
         if (stopped || !job || state.delivering && job.kind !== 'fact-reconcile')
             return delivery ?? Promise.resolve();
+        if (!settlesFacts(job) && deferForFace()) return delivery ?? Promise.resolve();
         return delivery ??= (job.kind === 'fact-reconcile' ? home.open().then(agent => { if (!stopped) return reconcile(agent); }).catch(error => { faults.set('facts',errorText(error));timer.failed(); })
             : job.kind === 'fact-ack' ? acknowledgeFacts(job.facts) : job.kind === 'facts' ? sendFacts(job.facts)
             : job.kind === 'alarm' ? send(job.alarm) : job.kind === 'review' ? lookBack(job.review, job.retry) : greet(job.greeting)).finally(() => { delivery = undefined; });
@@ -526,11 +542,11 @@ export function createLifeRuntime(deps) {
         try {
             if (!deps.facts) throw new Error('互动事实所属组件暂不可用');
             agent = await home.open();
-            if (stopped) return;
+            if (stopped || deferForFace()) return;
             refreshState();
             if (state.factBatch?.messageId !== batch.messageId || state.delivering) return;
             const material = await deps.facts.read(batch.refs);
-            if (stopped || host.isArchived(agent.id) || !includes(agent.session)) return;
+            if (stopped || host.isArchived(agent.id) || !includes(agent.session) || deferForFace()) return;
             refreshState();
             if (state.factBatch?.messageId !== batch.messageId || state.delivering) return;
             const source = {kind:'dsh-world-life',facts:material.facts};
@@ -557,16 +573,15 @@ export function createLifeRuntime(deps) {
      * A message of the plugin's own counts once its turn starts a step.
      * Put it back only when it is known not to have reached a native step.
      */
-    async function sayOwn(what, source, scheduledAt, job, take, putBack, text, delivered) {
+    async function sayOwn(what, source, scheduledAt, job, take, putBack, text, delivered, prepare) {
         let agent, messageId;
         let steering = false;
         try {
             agent = await home.open();
-            if (stopped)
-                return;
-            const prepared = take();
-            if (prepared) await prepared;
-            if (stopped) return;
+            if (stopped || deferForFace()) return;
+            if (prepare) await prepare();
+            if (stopped || deferForFace()) return;
+            take();
             const now = clock();
             const message = createUserMessage({source:{kind:'dsh-world-life',purpose:source,
                 ...('review' in job ? {reviewDay:job.review.day} : {})},content:[{type:'text',text:text(now)}]});
@@ -725,21 +740,23 @@ export function createLifeRuntime(deps) {
             // A new daily opportunity also carries older unfinished dates.
             review = retry ? item : state.pendingReviews[0];
         }
-        const take = async () => {
-            // Startup recovery still needs retryAt while resolving the old home.
-            if (deps.reviewDiaryStatus) delete review.retryAt;
-            reviewing = review.day;
+        const prepare = async () => {
             try {
                 snapshot = await deps.selfSnapshot?.(review.day);
                 faults.clear('snapshot');
             } catch (error) { faults.set('snapshot', `我是谁没能留底：${errorText(error)}`); ctx.logger.error(error); }
+        };
+        const take = () => {
+            // Startup recovery still needs retryAt while resolving the old home.
+            if (deps.reviewDiaryStatus) delete review.retryAt;
+            reviewing = review.day;
             advanceReviewSchedule();
         };
         const existing = (dir) => { const file = join(options.worldDir, dir, `${review.day}.jsonl`); return existsSync(file) ? file : undefined; };
         return sayOwn('每日回顾', 'review', review.at, { review }, take, why => putBackReview(review, why), now => reviewText(review, now, {
             ...withValue('conversations', existing('conversations')), ...withValue('activity', existing('activity')), ...withValue('snapshot', snapshot),
             diaryDir: options.diaryDir, selfFile: options.selfFile,
-        }, timeZone, wake(), alarmMessages(), templateValues()), deps.reviewDiaryStatus ? undefined : () => deps.afterReview?.());
+        }, timeZone, wake(), alarmMessages(), templateValues()), deps.reviewDiaryStatus ? undefined : () => deps.afterReview?.(), prepare);
     }
     async function send(alarm) {
         let planRevision;
@@ -748,8 +765,7 @@ export function createLifeRuntime(deps) {
             // Resolve (or rebuild) the home first: a rebuilt home must still see this alarm as pending.
             const agent = await home.open();
             refreshState();
-            if (stopped)
-                return;
+            if (stopped || deferForFace()) return;
             if (state.alarm !== alarm) {
                 timer.arm();
                 return;

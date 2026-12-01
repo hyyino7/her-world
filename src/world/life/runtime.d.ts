@@ -29,6 +29,7 @@ export interface LifeDeps {
     /** Opt-in native write receipt verification; existing old diaries are retained. */
     reviewDiaryStatus?: (day:string,session:Agent['session'],messageId:string) => 'written'|'existing'|'missing';
     selfSnapshot?: (day: string) => string | undefined | Promise<string | undefined>;
+    faceBusyUntil?: () => number | undefined;
     /** Read-only facts appended after the user's alarm template is rendered. */
     alarmContext?: (now: Date) => string | undefined;
     photos?: () => PhotoStore;
