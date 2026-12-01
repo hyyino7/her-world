@@ -7,6 +7,119 @@
   },
   "entries": [
     {
+      "id": "TS-1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-1 文件模式留下的原始字节在配置 Bank 后只迁移一次",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-2",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-2 迁移提交后遗失回执，冷启动从清单续做且不重复建版",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-3",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-3 热装载写文件并提示重启，下一次冷启动才迁移",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-4",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-4 提交早于导出，重启核对旧散列并补导出当前版",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-5",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-5 rename 后确认前退出时只补账本",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-6",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-6 版本 2 和 3 并发提交时导出只向前",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-7",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-7 Console 与自述工具同时改同一版本，恢复上一版保留原字节",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-8",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-8 记忆库起不来时文件仍可读，Life 就绪且记录拒写",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "TS-9",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-9 记录索引就绪之前，显式开启 Life 不会启动 home 投递",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "TS-10",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-10 A→B→A 后旧写入的迟到回执不刷新当前记录与回顾",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "TS-11",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-11 有 Bank 且 Memory 关闭时各主人入口读同一自述并共用导出守卫",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
       "id": "C6-1",
       "categories": [],
       "level": "L1",

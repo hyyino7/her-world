@@ -35,7 +35,9 @@ export async function eventually(check, label) {
 // workspace registry, and disk-backed session persistence in a disposable directory.
 export async function cordisFixture(t, {crop = false, now = new Date(2026,10,15,22,59), legacyGarden = false,
   order = Object.keys(livingEntries), io = {}, existing, memory = false} = {}) {
-  t.mock.timers.enable({apis:['Date'], now:Number(now)});
+  let clockStarted = !existing?.config.memory;
+  const setFixtureClock = () => t.mock.timers.enable({apis:['Date'], now:Number(now)});
+  if (clockStarted) setFixtureClock();
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'her-world-entries-')));
   const repo = existing?.repo ?? join(root, 'workspace'), id = existing?.target.id ?? 'world';
   const directory = join(repo, '.chatpet/data/life');
@@ -221,6 +223,17 @@ export async function cordisFixture(t, {crop = false, now = new Date(2026,10,15,
       ...(memory?{memory:{python:resolve('.venv/bin/python'),dataDir:join(repo,'.chatpet/data/memory')}}:{})};
     await ctx.plugin(existing?.corePlugin ?? corePlugin,config);
     const core = ctx.petCore, request = label=>core.operator.request(label);
+    if (!clockStarted) {
+      // The Room migration fixture also mocks setTimeout. Let the real local
+      // Bank complete its subprocess startup before freezing the Life clock.
+      if (core.workspace.status().state==='ready' && core.records.forWorkspace) {
+        const records=core.records.forWorkspace(id);
+        assert.ok(await records.awaitWriteReady());
+        assert.ok(records.ready);
+      }
+      setFixtureClock();
+      clockStarted=true;
+    }
     if (!existing && core.workspace.status().state!=='ready') {
       const prefs = await core.services.preferences.read(request('read'),{});
       assert.ok(prefs.ok);
