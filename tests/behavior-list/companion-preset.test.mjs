@@ -263,6 +263,11 @@ test('C1 启动时未准入的旧闹钟和回顾在旧 home 补投结清，下�
       await f.end(owner);
     }
     sub.mock.timers.tick(60_000);
+    if (source === 'review') {
+      assert.equal(store.read().delivering,undefined,'当面结束后一分钟仍在安静期内');
+      assert.equal(pointer(),undefined,'安静期内没有提前换家');
+      sub.mock.timers.tick(4*60_000);
+    }
     await until(() => store.read().delivering,'下一次到期应由 Life 自主唤醒');
     const next = store.read().delivering;
     assert.notEqual(pointer(),sessionId);

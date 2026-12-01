@@ -24,17 +24,15 @@ export function assertObservation(f,sessionId,messageId,origin,actorId,attributi
   return source;
 }
 export async function nextReview(f,t,compactAfterReview=false) {
-  const homeAtStart=await f.home();
-  // The synthetic host queues Life input without running it. Settle the
-  // arrival before advancing the clock and discarding the inbox on restart.
-  const greeting=()=>homeAtStart.inbox.nextStep.find(row=>row.source?.purpose==='first');
+  const home=await f.home();
+  const greeting=()=>home.inbox.nextStep.find(row=>row.source?.purpose==='first');
   await until(greeting,'新家的第一句话到达原生 home');
-  await ownerPlan(f,[],homeAtStart.id,greeting());
+  await ownerPlan(f,[],home.id,greeting());
   const preferences=(await f.life.snapshot('world')).preferences;
   await f.life.settings('world',preferences,{...preferences,review:'23:00',compactAfterReview});
-  t.mock.timers.tick(61_000);
-  await f.restart();
-  const home=await f.home();
+  // Advance past the review time and any quiet period on the running Life instance.
+  t.mock.timers.tick(5*60_000);
+  await f.life.runtime.deliver();
   const queue=()=>home.inbox.nextStep.find(row=>row.source?.purpose==='review');
   await until(queue,'回顾到达原生 home');
   return {home,message:queue()};
