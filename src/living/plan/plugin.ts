@@ -293,8 +293,14 @@ export class CompanionLife {
   private async startRuntime(resumed = false) {
     if (this.runtime || !this.binding || !this.enabled || !this.isOpen()) return;
     const bound = this.binding, native = this.native(), host = this.host;
-    if (host.native.companionPorts.get('recordsReady')?.(bound.scope) === false) return;
     const canStart = () => this.isOpen() && this.enabled && this.isCurrentBinding(bound);
+    const recordsReady = host.native.companionPorts.get('recordsReady');
+    if (recordsReady?.(bound.scope) === false) {
+      // An explicit enable returns after its home has started when records
+      // become ready. Background ticks are woken by records.ready instead.
+      if (!resumed || !await host.records.forWorkspace(bound.id).awaitWriteReady() ||
+          !canStart() || !recordsReady(bound.scope)) return;
+    }
     lookupLifeOutlet(this.ctx, host, 'desktop')?.pause();
     await this.ctx.get('petTranscripts')?.restore();
     if (!canStart()) return;
