@@ -323,7 +323,7 @@ export function createLifeRuntime(deps) {
         const retry = validClockTime(options.schedule().review) && state.pendingReviews?.find(item => item.retryAt);
         if (retry && (!review || Date.parse(retry.retryAt) < Date.parse(review.at))
             && (!alarm || Date.parse(retry.retryAt) <= Date.parse(alarm.at)))
-            return {kind:'review',at:retry.retryAt,review:{at:retry.at,day:retry.day}};
+            return {kind:'review',at:retry.retryAt,review:{at:retry.at,day:retry.day},retry:true};
         if (greeting)
             return { kind: 'greeting', at: greeting.at, greeting };
         if (review && (!alarm || Date.parse(review.at) <= Date.parse(alarm.at)))
@@ -459,7 +459,7 @@ export function createLifeRuntime(deps) {
             return delivery ?? Promise.resolve();
         return delivery ??= (job.kind === 'fact-reconcile' ? home.open().then(agent => { if (!stopped) return reconcile(agent); }).catch(error => { faults.set('facts',errorText(error));timer.failed(); })
             : job.kind === 'fact-ack' ? acknowledgeFacts(job.facts) : job.kind === 'facts' ? sendFacts(job.facts)
-            : job.kind === 'alarm' ? send(job.alarm) : job.kind === 'review' ? lookBack(job.review) : greet(job.greeting)).finally(() => { delivery = undefined; });
+            : job.kind === 'alarm' ? send(job.alarm) : job.kind === 'review' ? lookBack(job.review, job.retry) : greet(job.greeting)).finally(() => { delivery = undefined; });
     }
     /** A native step acknowledgement is separate from understanding or replying. */
     async function acknowledgeFacts(batch) {
@@ -607,11 +607,20 @@ export function createLifeRuntime(deps) {
     const greet = (greeting) => sayOwn(greeting.kind === 'arrival' ? '新家的第一句话' : '重新开始的那句话', greeting.kind === 'arrival' ? 'first' : 'return', greeting.at, { greeting }, () => { delete state.greeting; }, () => { state.greeting ??= greeting; }, () => greetingText(greeting.kind, timeZone, wake(), alarmMessages(), templateValues()));
     /** The day whose look back her home is in now: its diary stays open until that turn ends, even past midnight. */
     let reviewing;
+    function pendingReview(review) {
+        state.pendingReviews ??= [];
+        let item = state.pendingReviews.find(item => item.day === review.day);
+        if (!item) state.pendingReviews.push(item = {...review,attempts:0});
+        return item;
+    }
     function advanceReviewSchedule() {
         const time = options.schedule().review;
+        const now = clock();
         if (!validClockTime(time)) delete state.review;
-        else if (!state.review || Date.parse(state.review.at) <= clock().getTime())
-            state.review = nextReview(clock(), timeZone, time);
+        else if (!state.review || Date.parse(state.review.at) <= now.getTime()) {
+            if (state.review && deps.reviewDiaryStatus) pendingReview(state.review);
+            state.review = nextReview(now, timeZone, time);
+        }
     }
     function putBackReview(review, why) {
         reviewing = undefined;
@@ -620,9 +629,7 @@ export function createLifeRuntime(deps) {
             return false;
         }
         advanceReviewSchedule();
-        state.pendingReviews ??= [];
-        let item = state.pendingReviews.find(item => item.day === review.day);
-        if (!item) state.pendingReviews.push(item = {...review,attempts:0});
+        const item = pendingReview(review);
         item.failure = `日记 ${item.day} 尚无成功写入回执（${why}）；保留补写任务`;
         if ((item.attempts ?? 0) < (deps.planningRepairAttempts?.() ?? 1)) {
             item.attempts = (item.attempts ?? 0) + 1;
@@ -710,15 +717,12 @@ export function createLifeRuntime(deps) {
         }
         timer.arm();
     }
-    function lookBack(review) {
+    function lookBack(review, retry) {
         let snapshot;
         if (deps.reviewDiaryStatus) {
-            state.pendingReviews ??= [];
-            if (!state.pendingReviews.some(item => item.day === review.day))
-                state.pendingReviews.push({...review,attempts:0});
+            const item = pendingReview(review);
             // A new daily opportunity also carries older unfinished dates.
-            // Each exact day is dispatched separately, with its own file scope.
-            review = state.pendingReviews[0];
+            review = retry ? item : state.pendingReviews[0];
         }
         const take = () => {
             // Startup recovery still needs retryAt while resolving the old home.

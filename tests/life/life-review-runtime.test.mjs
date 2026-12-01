@@ -271,6 +271,40 @@ test('failed and empty writes retain review; automatic retry is bounded and orig
   await f.advance(60_000);assert.equal(f.sent.length,2);
 });
 
+test('an overdue retry dispatches its own date and does not delay the alarm behind an exhausted review',async t=>{
+  const f=await fixture(t);f.runtime.stop();
+  f.now=Date.parse('2026-11-15T22:00:00Z');
+  f.store.update(state=>{
+    state.pendingReviews=[
+      {day:'2026-11-13',at:'2026-11-13T23:00:00Z',attempts:1},
+      {day:'2026-11-14',at:'2026-11-14T23:00:00Z',attempts:1,retryAt:'2026-11-15T21:59:00Z'},
+    ];
+    state.alarm={at:'2026-11-15T22:00:30Z',setAt:'2026-11-15T21:00:00Z',note:'Existing plan',source:'plan'};
+  });
+  await f.start();await f.advance(0);
+  assert.equal((await f.admit()).source.reviewDay,'2026-11-14');
+  await f.end();
+  await f.advance(29_999);assert.equal(f.sent.length,1);
+  await f.advance(1);assert.match((await f.admit()).content[0].text,/Existing plan/);
+  await f.end();await f.advance(60_000);
+  assert.equal(f.sent.length,2,'The exhausted older date waits for a daily review');
+});
+
+test('a retry and an overdue daily review keep both dates pending when the schedule advances',async t=>{
+  const f=await fixture(t);f.runtime.stop();
+  f.store.update(state=>{
+    state.pendingReviews=[{day:'2026-11-14',at:'2026-11-14T23:00:00Z',attempts:1,retryAt:'2026-11-15T22:59:00Z'}];
+  });
+  await f.start();await f.advance(0);
+  assert.equal((await f.admit()).source.reviewDay,'2026-11-14');
+  const state=f.store.read();
+  assert.deepEqual(state.pendingReviews.map(item=>item.day),['2026-11-14','2026-11-15']);
+  assert.equal(state.review.day,'2026-11-16');
+  await f.write('2026-11-14');await f.end();
+  await f.advance(60_000);
+  assert.equal((await f.admit()).source.reviewDay,'2026-11-15');
+});
+
 test('owner cancellation waits for next daily opportunity; backlog dates run separately and existing history is preserved',async t=>{
   const f=await fixture(t);await f.advance(0);await f.admit();await f.end('aborted');
   await f.advance(60_000);assert.equal(f.sent.length,1);
