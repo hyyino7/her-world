@@ -272,7 +272,10 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
         } else yield chunk;
       }
     }
-    if(dsh)for await(const chunk of await middleware('llm/stream',[{sessionId:agent.id,signal:signal()}],model))stream.push(chunk);
+    if (dsh) {
+      const messages = agent.session.snapshotEvents().filter(event => event.type === 'user/message').map(event => event.data);
+      for await (const chunk of await middleware('llm/stream',[{sessionId:agent.id,signal:signal(),messages}],model)) stream.push(chunk);
+    }
     const content=dsh?stream.flatMap(chunk=>chunk.type==='block-end'?[chunk.block]:[]):[{type:'text',text}];
     await emit('session/event',agent.session,agent.session.append('assistant/message',{turn,message:{role:'assistant',content},stream}));
     if(!policy)agent.status='idle';

@@ -3,6 +3,7 @@ import { nativeResult } from './result.js';
 import { registerWorldContext, registerWorldPrompt, retireLegacyPrompt, retireDynamicContext } from './prompt.js';
 import { dayMs, memoryHint, WorldRecall } from './recall.js';
 import { formatOpening, NativeMemory } from './memory.js';
+import { appointmentKey } from '../../memory/appointment-reminders.js';
 import { coldRecordStart, migrateRecords } from '../../memory/records/migrate.js';
 import { sameHomeBinding } from '../home-binding.js';
 import { formatLocalTime } from '#dsh-world/timeContext';
@@ -33,6 +34,23 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
     const historyPrepared = new Map();
     let historyClosing = false;
     const recall = new WorldRecall();
+    const missedOpenings = new Map();
+    const stopOpeningReceipts = ctx.on('llm/stream', async function* (options, next) {
+        const id = options.sessionId, pending = id && missedOpenings.get(id);
+        if (id && pending && options.purpose !== 'compaction' && !options.signal?.aborted &&
+            host.native.memoryFor(id) === pending.memory && sameHomeBinding(host.workspace.homeScope(), pending.binding) &&
+            options.messages?.some(message => message.role === 'user' && message.id === pending.messageId)) {
+            try {
+                for (const appointment of pending.appointments)
+                    pending.memory.recordAppointment(appointment, 'missed');
+                missedOpenings.delete(id);
+            }
+            catch (error) {
+                pending.memory.unavailable(error);
+            }
+        }
+        yield* next();
+    }, { global: true });
     const faceTurns = new Map();
     let lastFaceEnd;
     const faceBusy = host.native.companionPorts.register('faceBusyUntil', () => {
@@ -602,6 +620,7 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
                 const { memoryIdleRefreshHours } = host.workspace.companionSettings();
                 if (recall.refresh(session, scope.storageId, lastRequest(scope, agent.id), memoryIdleRefreshHours * dayMs / 24, now)) {
                     let projection;
+                    let missed = [];
                     if (memory && binding)
                         try {
                             projection = await memory.opening(binding);
@@ -610,11 +629,31 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
                         catch (error) {
                             memory.unavailable(error);
                         }
+                    if (memory && binding && saved.binding)
+                        try {
+                            ({ missed } = await memory.dueAppointments(binding, now));
+                        }
+                        catch (error) {
+                            memory.unavailable(error);
+                        }
                     if (!canContinue())
                         return { kind: 'reject' };
+                    if (host.native.memoryFor(agent.id) !== memory) {
+                        projection = undefined;
+                        missed = [];
+                    }
+                    const homeBinding = saved.binding;
+                    const reserved = new Set([...missedOpenings.values()].flatMap(pending => sameHomeBinding(pending.binding, homeBinding)
+                        ? pending.appointments.map(appointmentKey) : []));
+                    missed = missed.filter(row => !reserved.has(appointmentKey(row)) && !memory?.appointmentSettled(row));
                     const ownerAt = host.native.lastOwnerDialogue(scope, firstInputs);
-                    const { text, dependencies } = formatOpening(projection, ownerAt, now, host.records.timeZone, host.workspace.runtime.identity().displayName);
-                    injections.push(recall.prepare(session, scope.storageId, text, dependencies));
+                    const { text, dependencies } = formatOpening(projection, ownerAt, now, host.records.timeZone, host.workspace.runtime.identity().displayName, missed);
+                    const opening = recall.prepare(session, scope.storageId, text, dependencies);
+                    injections.push(opening);
+                    if (missed.length && memory && homeBinding)
+                        missedOpenings.set(agent.id, {
+                            messageId: opening.id, turn: payload.turn, binding: homeBinding, memory, appointments: missed,
+                        });
                 }
                 if (ownerForeground(stepInputs))
                     injections.push(memoryHint());
@@ -638,6 +677,8 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
                 messages: [...injections, ...decision.messages] };
         }
         finally {
+            if (!entered && missedOpenings.get(payload.agent.id)?.turn === payload.turn)
+                missedOpenings.delete(payload.agent.id);
             deferred?.release();
             finishEntry?.(entered);
         }
@@ -662,6 +703,8 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
             recall.compacted(session);
         if (event.type !== 'turn/end')
             return;
+        if (missedOpenings.get(session.id)?.turn === event.data.turn)
+            missedOpenings.delete(session.id);
         const activeFace = faceTurns.get(session.id);
         if (activeFace?.turn === event.data.turn) {
             faceTurns.delete(session.id);
@@ -704,6 +747,7 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         host.native.usageEvidence.end(agent.id);
         host.native.forgetActivity(agent.id);
         faceTurns.delete(agent.id);
+        missedOpenings.delete(agent.id);
         void host.native.end(agent.id).catch(() => { });
         host.native.memory?.clear(agent.id);
         agents.delete(agent.id);
@@ -721,6 +765,8 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         faceBusy.revoke();
         faceTurns.clear();
         stopUsage();
+        stopOpeningReceipts();
+        missedOpenings.clear();
         historyClosing = true;
         historyReady.clear();
         historyPrepared.clear();

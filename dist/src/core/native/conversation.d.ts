@@ -77,6 +77,12 @@ export declare class CoreNative {
     memoryFor(_sessionId: string): NativeMemory | undefined;
     registerReviewCompaction(request: (sessionId: string, day?: string) => void): import("../../contracts/tables.js").TableRegistration;
     requestReviewCompaction(sessionId: string, day?: string): void;
+    private appointmentHome;
+    dueAppointments(): Promise<{
+        timely: import("./memory.js").Appointment[];
+        missed: import("./memory.js").Appointment[];
+    }>;
+    appointmentDelivered(rootId: string, when: string): void;
     /** Native DSH owns the turn. Core retains only input references and selected policy metadata. */
     observeInputs(sessionId: string, turn: number, messages: readonly UserMessage[], scope?: NativeScope, companionPreset?: boolean, freshInbox?: ReadonlySet<string>): string[];
     /** Called only by scoped native input/prompt adapters, never a model tool. */

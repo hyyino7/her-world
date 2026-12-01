@@ -16,8 +16,10 @@ import { VoiceTable } from '../tables/voice.js';
 import { UsageEvidence } from '../usage/evidence.js';
 import { ConsoleTable } from '../tables/console.js';
 import { CompanionAttention, type Attention, type AttentionToken } from '../attention.js';
+import {sameHomeBinding} from '../home-binding.js';
 import type { HomeBinding } from '../workspace.js';
 import type {MemoryRecords, RecordKind} from '../../memory/records/store.js';
+import type {AppointmentReference} from '../../memory/appointment-reminders.js';
 import {requestWithdrawal} from '../../memory/withdrawal-log.js';
 import vocabulary from '../../memory/kinds.json' with { type: 'json' };
 import { browseKinds, browseOccasions, browseSpeakers, memoryNotFound, unavailableBrowse } from '../../memory/browse.js';
@@ -200,6 +202,29 @@ export class CoreNative {
   }
   requestReviewCompaction(sessionId: string, day?: string): void {
     this.reviewCompaction.get('review')?.value.request(sessionId, day);
+  }
+  private appointmentHome() {
+    const workspace = this.runtime.files, scope = workspace?.homeScope();
+    const id = scope && workspace?.readCompanionHome(scope)?.sessionId;
+    const memory = id && this.memoryFor(id);
+    if (scope && id && memory && matchesNativeScope(this.nativeScopeFor(id), {...scope, guest:false}))
+      return {id, scope, memory};
+  }
+  async dueAppointments() {
+    const home = this.appointmentHome();
+    if (!home) return {timely: [], missed: []};
+    const {id, scope, memory} = home;
+    const binding = await memory.prepare(id, scope);
+    const due = await memory.dueAppointments(binding);
+    const current = this.appointmentHome();
+    return current?.id === id && current.memory === memory && sameHomeBinding(current.scope, scope)
+      ? due : {timely: [], missed: []};
+  }
+  appointmentDelivered(rootId: string, when: string) {
+    const home = this.appointmentHome();
+    check(home, '约定提醒的生活会话或记忆库暂不可用');
+    const appointment: AppointmentReference = {rootId, when};
+    home!.memory.recordAppointment(appointment, 'delivered');
   }
   /** Native DSH owns the turn. Core retains only input references and selected policy metadata. */
   observeInputs(sessionId: string, turn: number, messages: readonly UserMessage[], scope = this.current(sessionId),

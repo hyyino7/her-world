@@ -8,6 +8,7 @@ import type { LifeHost } from './host.ts';
 import type { LifeStore } from './lifeStore.ts';
 import type { Notifier } from './notify.ts';
 import type { PhotoStore } from './photos.ts';
+import type {AppointmentReference} from '../../memory/appointment-reminders.js';
 import type { Alarm, LifeOptions, Review, FactRef } from './types.ts';
 export interface LifeDeps {
     ctx: Context;
@@ -30,6 +31,10 @@ export interface LifeDeps {
     reviewDiaryStatus?: (day:string,session:Agent['session'],messageId:string) => 'written'|'existing'|'missing';
     selfSnapshot?: (day: string) => string | undefined | Promise<string | undefined>;
     faceBusyUntil?: () => number | undefined;
+    appointments?: {
+        due(): Promise<(AppointmentReference & {text: string})[]>;
+        delivered(sessionId:string, appointment:AppointmentReference): void;
+    };
     /** Read-only facts appended after the user's alarm template is rendered. */
     alarmContext?: (now: Date) => string | undefined;
     photos?: () => PhotoStore;

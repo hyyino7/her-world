@@ -5,10 +5,11 @@ import { canonical, check, digest, reject } from '../storage.js';
 import { finalReply } from '../upstream/messages.js';
 import { sameHomeBinding } from '../home-binding.js';
 import { preferences } from '../preferences.js';
+import { appointmentSettled, appointmentTime, recordAppointment } from '../../memory/appointment-reminders.js';
 import { recordDiaryDates } from '../../memory/records/journal.js';
 import { replayWithdrawalLog, takeWithdrawalMessages } from '../../memory/withdrawal-log.js';
 import { browseMemory, memoryNotFound, searchArchiveDialogue, unavailableBrowse } from '../../memory/browse.js';
-export function formatOpening(projection, ownerAt, now, zone, name) {
+export function formatOpening(projection, ownerAt, now, zone, name, missed = []) {
     const { people, notes, dialogue } = projection ?? { people: [], notes: [], dialogue: [] };
     const time = (at) => formatLocalTime(new Date(at), zone).slice(0, 16).replace('T', ' ');
     const lines = ['【开场】'];
@@ -16,12 +17,14 @@ export function formatOpening(projection, ownerAt, now, zone, name) {
         lines.push(`上次和主人说话是${relativeTime(ownerAt, now, zone)}。`);
     if (people.length)
         lines.push('人物：', ...people.map(row => row.text));
+    if (missed.length)
+        lines.push('错过的约定：', ...missed.map(row => `- ${row.text}（约在 ${appointmentTime(row.when, zone)}）`));
     if (notes.length)
         lines.push('我最近记下的：', ...notes.map(row => `- ${time(row.at)} ${row.text}`));
     if (dialogue.length)
         lines.push(`最近的对话（${time(dialogue[0].at)} 到 ${time(dialogue.at(-1).at)}，更早的不在这里）：`, ...dialogue.map(row => `${time(row.at)} ${row.role === 'user' ? '主人' : name}（${row.occasion}）：${row.text}`));
     lines.push('这里没有的，用回想和翻看工具去更早的记忆里找；没找到不代表没发生过。');
-    const rows = [...people, ...notes, ...dialogue];
+    const rows = [...people, ...missed, ...notes, ...dialogue];
     const unique = (key) => [...new Map(rows.flatMap(row => row.dependencies[key])
             .map(dep => [JSON.stringify([dep.id, dep.revision]), dep])).values()];
     return { text: lines.join('\n'), dependencies: { sources: unique('sources'), memories: unique('memories') } };
@@ -330,6 +333,24 @@ export class NativeMemory {
         const projection = await this.connection.call('opening', { notes: memoryOpeningNotes, turns: memoryOpeningTurns }, binding.storageId);
         this.assertBinding(binding);
         return projection;
+    }
+    async dueAppointments(binding, at = Date.now()) {
+        this.assertBinding(binding);
+        const rows = await this.connection.call('due_appointments', { before: new Date(at).toISOString() }, binding.storageId);
+        this.assertBinding(binding);
+        const timely = [], missed = [];
+        for (const appointment of rows) {
+            if (this.appointmentSettled(appointment))
+                continue;
+            (at - Date.parse(appointment.when) > dayMs ? missed : timely).push(appointment);
+        }
+        return { timely, missed };
+    }
+    appointmentSettled(appointment) {
+        return appointmentSettled(this.runtime.store, appointment);
+    }
+    recordAppointment(appointment, state) {
+        recordAppointment(this.runtime.store, appointment, state);
     }
     async recall(sessionId, query, includeRecent, binding) {
         this.assertBinding(binding);

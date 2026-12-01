@@ -157,3 +157,91 @@ test('MA-D1 当面进行中和结束五分钟内保留生活闹钟，随后只�
   assert.equal(sent().length, 1);
   assert.equal(f.cancellations.length, 0);
 });
+
+const appointmentNote = '主人说在约定时间一起看合成蓝花。';
+async function saveAppointment(f, details) {
+  const turn = await f.begin('owner-b', owner(appointmentNote));
+  const saved = await f.tool(turn, 'pet_memory_remember', {
+    kind:'约定', content:'一起看合成蓝花', status:'约定中', evidence_quotes:[appointmentNote], ...details,
+  });
+  assert.ok(saved.memoryId, JSON.stringify(saved));
+  await f.end(turn);
+  return saved;
+}
+async function startLife(f) {
+  await f.enable();
+  const home = await f.home();
+  const greeting = () => home.inbox.nextStep.find(message => message.source.purpose === 'first' || message.source.purpose === 'return');
+  await until(greeting, '等待 Life 问候');
+  await ownerPlan(f, [], home.id, greeting());
+  return home;
+}
+async function reopenLife(f) {
+  await f.restart();
+  await f.life.control('world', true);
+  await until(() => f.life.runtime, '等待生活恢复');
+  await f.life.runtime.settled();
+  return f.home();
+}
+const reminders = f => f.sent.filter(message => text(message).startsWith('约定到点了：'));
+
+test('MA-D2 约定经原生消息确认后，重启和同一时刻的正文改写都只提醒一次', async t => {
+  const f = await fixture(t, {memory:true, policy:true, economy:false});
+  await startLife(f);
+  const when = new Date(Date.now()+60_000).toISOString();
+  const saved = await saveAppointment(f, {when});
+  assert.equal(reminders(f).length, 0);
+  t.mock.timers.tick(300_001);
+  const home = await reopenLife(f);
+  await until(() => reminders(f).length === 1, '到点的约定进入原生 home');
+  assert.match(text(reminders(f)[0]), /^约定到点了：一起看合成蓝花（约在 .+）。$/);
+  assert.equal(f.host.workspace.runtime.store.all('appointment-reminder').length, 0);
+  await f.end(await f.begin(home.id, reminders(f)[0]));
+  await f.service('sessions').flush(home.session);
+  assert.equal(f.host.workspace.runtime.store.all('appointment-reminder')[0]?.state, 'delivered');
+  await reopenLife(f);
+  assert.equal(reminders(f).length, 1);
+  const revised = await saveAppointment(f, {memory_id:saved.memoryId, expected_version:saved.revision,
+    status:'已改期', when:when.replace('Z','+00:00'), content:'和主人一同看合成蓝花'});
+  t.mock.timers.tick(300_001);
+  await reopenLife(f);
+  assert.equal(reminders(f).length, 1);
+  const rescheduled = new Date(Date.now()+60_000).toISOString();
+  await saveAppointment(f, {memory_id:revised.memoryId, expected_version:revised.revision,
+    status:'已改期', when:rescheduled, content:'改天和主人一同看合成蓝花'});
+  t.mock.timers.tick(300_001);
+  await reopenLife(f);
+  await until(() => reminders(f).length === 2, '改到新时刻的约定可再次提醒');
+  assert.match(text(reminders(f)[1]), /改天和主人一同看合成蓝花/);
+});
+
+test('MA-D3 生活暂停时错过的约定在下一次开场实际请求后记一次', async t => {
+  const f = await fixture(t, {memory:true, policy:true, life:false, economy:false});
+  const when = new Date(Date.now()+1000).toISOString();
+  await saveAppointment(f, {when});
+  t.mock.timers.tick(dayMs+1001);
+  const id = await f.create('missed-face');
+  const turn = await f.begin(id, owner('隔天的新会话。'));
+  assert.match(text(opening(turn.injections)[0]), /错过的约定：\n- 一起看合成蓝花（约在 .+）/);
+  assert.equal(f.host.workspace.runtime.store.all('appointment-reminder').length, 0);
+  await f.end(turn);
+  assert.equal(f.host.workspace.runtime.store.all('appointment-reminder')[0]?.state, 'missed');
+  await f.restart();
+  const next = await f.begin(await f.create('after-missed-face'), owner('另一处新会话。'));
+  assert.doesNotMatch(text(opening(next.injections)[0]), /错过的约定/);
+  await f.end(next);
+  assert.equal(f.host.workspace.runtime.store.all('appointment-reminder').length, 1);
+});
+
+test('MA-D4 已取消的约定不会投进生活', async t => {
+  const f = await fixture(t, {memory:true, policy:true, economy:false});
+  await startLife(f);
+  const when = new Date(Date.now()+60_000).toISOString();
+  const saved = await saveAppointment(f, {when});
+  await saveAppointment(f, {memory_id:saved.memoryId, expected_version:saved.revision, status:'已取消'});
+  t.mock.timers.tick(300_001);
+  await reopenLife(f);
+  assert.deepEqual((await f.host.native.dueAppointments()).timely, []);
+  await f.life.runtime.deliver();
+  assert.equal(reminders(f).length, 0);
+});

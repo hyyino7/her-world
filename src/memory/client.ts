@@ -18,7 +18,7 @@ export interface RecalledMemory { memory: { id: string; version: number; content
   conversation?: { sourceId: string; text: string; role?: string }[];
   evidence_quotes?: { sourceId: string; text: string; speaker: string; ref: string }[] }
 
-const eligibilityOperations = new Set(['recall','context','read','written_episodes','written_people','opening','validate','materialize']);
+const eligibilityOperations = new Set(['recall','context','read','written_episodes','written_people','opening','due_appointments','validate','materialize']);
 
  /** One selected provider/client artifact, not a replacement REST or process host. */
 export class MemoryConnection {

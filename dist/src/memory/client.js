@@ -6,7 +6,7 @@ export function memoryDirectory(config, workspacePath, useConfiguredDirectory) {
     return useConfiguredDirectory && configured && configured !== '..' && !configured.startsWith('..' + sep) && !isAbsolute(configured)
         ? config.dataDir : join(workspacePath, '.chatpet', 'data', 'memory');
 }
-const eligibilityOperations = new Set(['recall', 'context', 'read', 'written_episodes', 'written_people', 'opening', 'validate', 'materialize']);
+const eligibilityOperations = new Set(['recall', 'context', 'read', 'written_episodes', 'written_people', 'opening', 'due_appointments', 'validate', 'materialize']);
 /** One selected provider/client artifact, not a replacement REST or process host. */
 export class MemoryConnection {
     config;

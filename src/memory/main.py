@@ -22,7 +22,7 @@ def main():
     scope = json.loads(os.environ["CHATPET_MEMORY_SCOPE"])
     ctx = build_context(data_dir=args.data_dir, token=args.token, host=args.host, port=args.port)
     port = MemoryPort(ctx.service, companion_id=scope["companionId"], scope_id=scope["scopeId"], workspace_id=scope["bankId"])
-    operations = {name: getattr(port, name) for name in ("observe", "archive", "summary", "propose", "correct", "withdraw", "withdraw_op", "withdraw_op_status", "replay_withdrawal", "recover", "recall", "read", "context", "validate", "materialize", "written_episodes", "written_people", "opening")}
+    operations = {name: getattr(port, name) for name in ("observe", "archive", "summary", "propose", "correct", "withdraw", "withdraw_op", "withdraw_op_status", "replay_withdrawal", "recover", "recall", "read", "context", "validate", "materialize", "written_episodes", "written_people", "opening", "due_appointments")}
     operations.update({name: getattr(port, name) for name in (
         "record_write", "record_read", "record_list", "record_versions", "record_export_begin",
         "record_export_confirm", "record_migration_read", "record_migration_put", "record_notice_put",

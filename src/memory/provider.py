@@ -1022,6 +1022,40 @@ class MemoryPort:
                 result["dialogue"].sort(key=lambda row: row["at"])
         return result
 
+    def due_appointments(self, scope: dict, *, before: str) -> list[dict]:
+        self.authorize(scope)
+        cutoff = datetime.fromisoformat(before)
+        if cutoff.utcoffset() is None:
+            raise ValueError("appointment cutoff must include a timezone")
+        result = []
+        with self.service.db.exclusive() as conn:
+            for row in self.authored_rows(conn, PROMISE):
+                meta = row["metadata"]
+                if meta.get("pet_status") not in VOCABULARY["statuses"][:2] or not meta.get("pet_when"):
+                    continue
+                when = datetime.fromisoformat(meta["pet_when"]).astimezone(timezone.utc)
+                if when > cutoff:
+                    continue
+                dependencies = self.memory_dependencies(row)
+                if self.validate(scope, **dependencies)["decision"] != "eligible":
+                    continue
+                root, seen = row, {row["id"]}
+                root_id = row["id"]
+                while predecessor := root["metadata"].get("pet_supersedes"):
+                    if predecessor in seen:
+                        raise ConflictError("appointment predecessor cycle")
+                    seen.add(predecessor)
+                    root_id = predecessor
+                    try:
+                        root = self.service.get_memory(predecessor)
+                    except NotFoundError:
+                        break
+                    if root["metadata"].get("pet_scope") != scope:
+                        raise PermissionError("foreign appointment predecessor")
+                result.append({"id": row["id"], "rootId": root_id, "version": row["version"], "text": row["content"],
+                               "when": when.isoformat(), "dependencies": dependencies})
+        return sorted(result, key=lambda row: (datetime.fromisoformat(row["when"]), row["id"]))
+
     def written_people(self, scope: dict, *, name: str | None = None) -> list[str]:
         self.authorize(scope)
         with self.service.db.exclusive() as conn:

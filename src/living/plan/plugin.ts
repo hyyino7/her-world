@@ -370,6 +370,14 @@ export class CompanionLife {
       },
       inWorkspace: id => canWrite()
         && eligible(id) && !host.native.isGuest(id),
+      appointments: host.native.memory && {
+        due: async () => active() ? (await host.native.dueAppointments()).timely : [],
+        delivered: (sessionId, appointment) => {
+          if (!active() || host.workspace.readCompanionHome(bound.scope)?.sessionId !== sessionId)
+            throw Error('约定提醒的生活会话已变化');
+          host.native.appointmentDelivered(appointment.rootId, appointment.when);
+        },
+      },
       faceBusyUntil: () => host.native.companionPorts.get('faceBusyUntil')?.(),
       alarmContext: () => [this.living.get('body')?.promptLine(bound.id),bound.plan.summary()].filter(Boolean).join('\n'),
       hasCurrentPlan: () => !!bound.plan.read().plan,

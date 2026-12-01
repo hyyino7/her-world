@@ -7,6 +7,33 @@
   },
   "entries": [
     {
+      "id": "MA-D2",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-D2 约定经原生消息确认后，重启和同一时刻的正文改写都只提醒一次",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-D3",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-D3 生活暂停时错过的约定在下一次开场实际请求后记一次",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-D4",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-D4 已取消的约定不会投进生活",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
       "id": "MA-D1",
       "categories": [],
       "level": "L1",

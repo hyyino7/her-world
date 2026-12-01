@@ -11,6 +11,7 @@ import { VoiceTable } from '../tables/voice.js';
 import { UsageEvidence } from '../usage/evidence.js';
 import { ConsoleTable } from '../tables/console.js';
 import { CompanionAttention } from '../attention.js';
+import { sameHomeBinding } from '../home-binding.js';
 import { requestWithdrawal } from '../../memory/withdrawal-log.js';
 import vocabulary from '../../memory/kinds.json' with { type: 'json' };
 import { browseKinds, browseOccasions, browseSpeakers, memoryNotFound, unavailableBrowse } from '../../memory/browse.js';
@@ -150,6 +151,30 @@ export class CoreNative {
     }
     requestReviewCompaction(sessionId, day) {
         this.reviewCompaction.get('review')?.value.request(sessionId, day);
+    }
+    appointmentHome() {
+        const workspace = this.runtime.files, scope = workspace?.homeScope();
+        const id = scope && workspace?.readCompanionHome(scope)?.sessionId;
+        const memory = id && this.memoryFor(id);
+        if (scope && id && memory && matchesNativeScope(this.nativeScopeFor(id), { ...scope, guest: false }))
+            return { id, scope, memory };
+    }
+    async dueAppointments() {
+        const home = this.appointmentHome();
+        if (!home)
+            return { timely: [], missed: [] };
+        const { id, scope, memory } = home;
+        const binding = await memory.prepare(id, scope);
+        const due = await memory.dueAppointments(binding);
+        const current = this.appointmentHome();
+        return current?.id === id && current.memory === memory && sameHomeBinding(current.scope, scope)
+            ? due : { timely: [], missed: [] };
+    }
+    appointmentDelivered(rootId, when) {
+        const home = this.appointmentHome();
+        check(home, '约定提醒的生活会话或记忆库暂不可用');
+        const appointment = { rootId, when };
+        home.memory.recordAppointment(appointment, 'delivered');
     }
     /** Native DSH owns the turn. Core retains only input references and selected policy metadata. */
     observeInputs(sessionId, turn, messages, scope = this.current(sessionId), companionPreset = false, freshInbox = new Set()) {

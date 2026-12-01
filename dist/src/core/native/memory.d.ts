@@ -2,6 +2,7 @@ import type { CoreRuntime } from '../runtime.js';
 import { MemoryConnection, type Dependencies, type MemoryConfig } from '../../memory/client.js';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
 import type { AssistantMessage, UserMessage } from '@deepseek-ai/dsh-llm';
+import { recordAppointment, type AppointmentReference } from '../../memory/appointment-reminders.js';
 import type { MemoryRecords, RecordBank } from '../../memory/records/store.js';
 import { type DialogueQuery, type MemoryBrowseQuery } from '../../memory/browse.js';
 /** One asynchronous Memory operation, using the existing configuration revision.
@@ -11,6 +12,12 @@ export interface NativeMemoryBinding {
     path: string;
     storageId: string;
     preferencesRevision: number;
+}
+export interface Appointment extends AppointmentReference {
+    id: string;
+    version: number;
+    text: string;
+    dependencies: Dependencies;
 }
 interface OpeningLine {
     text: string;
@@ -25,7 +32,7 @@ interface OpeningProjection {
         occasion: string;
     })[];
 }
-export declare function formatOpening(projection: OpeningProjection | undefined, ownerAt: number | undefined, now: number, zone: string, name: string): {
+export declare function formatOpening(projection: OpeningProjection | undefined, ownerAt: number | undefined, now: number, zone: string, name: string, missed?: readonly Appointment[]): {
     text: string;
     dependencies: {
         sources: import("../../memory/client.js").SourceDependency[];
@@ -102,6 +109,12 @@ export declare class NativeMemory {
     needsArchive(sessionId: string, workspaceId: string, path: string): boolean;
     archive(sessionId: string, workspaceId: string, path: string, events: readonly SessionEvent[]): Promise<void>;
     opening(binding: NativeMemoryBinding): Promise<OpeningProjection>;
+    dueAppointments(binding: NativeMemoryBinding, at?: number): Promise<{
+        timely: Appointment[];
+        missed: Appointment[];
+    }>;
+    appointmentSettled(appointment: AppointmentReference): boolean;
+    recordAppointment(appointment: AppointmentReference, state: Parameters<typeof recordAppointment>[2]): void;
     recall(sessionId: string, query: string, includeRecent: boolean, binding: NativeMemoryBinding): Promise<string[]>;
     detail(memoryId: string, binding: NativeMemoryBinding): Promise<{
         text: string;
