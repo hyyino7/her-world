@@ -1,3 +1,4 @@
+import { linkSync } from 'node:fs';
 import type { PetCoreHost } from '../../core/index.js';
 import { type CompanionWritingScope } from './companion-writing.js';
 export declare const RECORD_BYTES: number;
@@ -88,6 +89,8 @@ export declare class MemoryRecords {
     write(input: RecordWrite): Promise<RecordReceipt>;
     writeBank(input: RecordWrite, publish?: boolean): Promise<RecordReceipt>;
     restorePrevious(expected: string, requestId: string, validate?: () => void): Promise<RecordReceipt>;
+    snapshotFile(day: string, link?: typeof linkSync): string | undefined;
+    snapshot(day: string, validate: () => void): Promise<string | undefined>;
     close(): Promise<void>;
     seal(): void;
     private writeFile;

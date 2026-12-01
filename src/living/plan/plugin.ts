@@ -7,7 +7,6 @@ import {formatLocalTime} from '#dsh-world/timeContext';
 import {homeSpend} from '../../core/usage/totals.js';
 import { fail, object, requiredText, type ConsoleOperation } from '../../core/tables/console.js';
 import {reviewDiaryStatus} from './review-completion.js';
-import {reviewSnapshot} from './review-snapshot.js';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type {SessionId} from '@deepseek-ai/dsh-session';
@@ -352,11 +351,9 @@ export class CompanionLife {
       },
       // The upstream runtime only forwards this store to photoTools.
       photos: () => bound.library.photoTools as ReturnType<NonNullable<LifeDeps['photos']>>,
-      selfSnapshot: day => {
+      selfSnapshot: day => host.records.forWorkspace(bound.id).snapshot(day, () => {
         if (!active()) throw Error('Review workspace changed');
-        return reviewSnapshot(host, {id:bound.id,directory:bound.library.paths.directory,
-          timeZone:this.timeZone,sessionIds:this.current()!.sessionIds,isHome:id=>this.isHome(id)}, day);
-      },
+      }),
       reviewDiaryStatus: (day,session,messageId) => {
         if(!active() || !member(session.id))throw Error('Review workspace or home changed');
         return reviewDiaryStatus(host,{id:bound.id,directory:bound.library.paths.directory,timeZone:this.timeZone,

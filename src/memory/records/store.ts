@@ -226,6 +226,26 @@ export class MemoryRecords {
     return this.write({...identity, bytes:previous.bytes, expected, requestId, source:'restore', validate});
   }
 
+  snapshotFile(day: string, link = linkSync) {
+    const contents = this.readFile({record:'self', key:'self'});
+    if (!contents) return;
+    const key = {record:'self-snapshot', key:day} as const;
+    const receipt = this.writeFile({...key, bytes:contents.bytes, requestId:`snapshot:${day}`, source:'review'}, link);
+    if (receipt.exported) return this.file(key);
+  }
+
+  async snapshot(day: string, validate: () => void) {
+    if (!await this.awaitWriteReady()) throw Error(RECORDS_MIGRATING);
+    validate();
+    if (this.sealed || this.mode === 'readonly') throw Error(RECORDS_UNAVAILABLE);
+    if (this.mode === 'file') return this.snapshotFile(day);
+    const key = {record:'self-snapshot', key:day} as const;
+    const bytes = (await this.readBank({record:'self', key:'self'}))?.bytes ?? Buffer.alloc(0);
+    const receipt = await this.write({...key, bytes, requestId:`snapshot:${day}:${sha256(bytes)}`, source:'review', validate});
+    if (!receipt.exported) throw Error('同日自述快照尚未导出');
+    return this.file(key);
+  }
+
   async close() {
     this.seal();
     await this.starting;
@@ -237,15 +257,18 @@ export class MemoryRecords {
 
   seal() { this.sealed = true; }
 
-  private writeFile(input: RecordWrite): RecordReceipt {
+  private writeFile(input: RecordWrite, link = linkSync): RecordReceipt {
     input.validate?.();
     const {record, key, bytes, expected, openDays, missingDays, requestId, source} = input;
     const identity = {record, key}, checkPath = () => this.file(identity);
-    const file = checkPath();
     if (this.mode === 'readonly') return {status:'unavailable'};
     if (bytes.length > RECORD_BYTES) throw Error('Companion record exceeds 2 MiB');
     let partial: string | undefined;
-    if (record === 'self-snapshot') partial = clearSnapshotPartial(file, key);
+    if (record === 'self-snapshot') {
+      this.file({record:'self', key:'self'});
+      partial = clearSnapshotPartial(join(this.scope.directory, recordPath(identity)), key);
+    }
+    const file = checkPath();
     const entry = this.readFile(identity), current = entry?.version ?? '0';
     if (input.expectedFileRevision !== undefined &&
         ('sha256:' + sha256(Buffer.from(entry?.text ?? ''))) !== input.expectedFileRevision) return {status:'stale', entry};
@@ -257,7 +280,7 @@ export class MemoryRecords {
     } else if (record !== 'self-snapshot' && (expected ?? '0') !== current) {
       return {status:'stale', entry};
     }
-    publishRecord(file, bytes, checkPath, partial ? linkSync : undefined, partial);
+    publishRecord(file, bytes, checkPath, partial ? link : undefined, partial);
     const saved = partial ? this.readFile(identity) : fileEntry(identity, bytes, requestId);
     if (saved) this.rememberDiary(saved);
     return {status:'written', entry:saved, exported:true};

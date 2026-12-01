@@ -565,7 +565,9 @@ export function createLifeRuntime(deps) {
             agent = await home.open();
             if (stopped)
                 return;
-            take();
+            const prepared = take();
+            if (prepared) await prepared;
+            if (stopped) return;
             const now = clock();
             const message = createUserMessage({source:{kind:'dsh-world-life',purpose:source,
                 ...('review' in job ? {reviewDay:job.review.day} : {})},content:[{type:'text',text:text(now)}]});
@@ -724,12 +726,12 @@ export function createLifeRuntime(deps) {
             // A new daily opportunity also carries older unfinished dates.
             review = retry ? item : state.pendingReviews[0];
         }
-        const take = () => {
+        const take = async () => {
             // Startup recovery still needs retryAt while resolving the old home.
             if (deps.reviewDiaryStatus) delete review.retryAt;
             reviewing = review.day;
             try {
-                snapshot = deps.selfSnapshot?.(review.day);
+                snapshot = await deps.selfSnapshot?.(review.day);
                 faults.clear('snapshot');
             } catch (error) { faults.set('snapshot', `我是谁没能留底：${errorText(error)}`); ctx.logger.error(error); }
             advanceReviewSchedule();
