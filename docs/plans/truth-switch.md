@@ -278,7 +278,7 @@
 
 ## 执行结果
 
-- 分支 `codex/truth-switch`，执行起点 `6a6f848`，方案确认的七张独立表已创建。T1–T7 已提交，T8 待续，T9 尚未开始集中验收。
+- 分支 `codex/truth-switch`，本轮起点 `e4fa13c`。T1–T8 已提交，T9 在 `C1-PRESET-20` 停住。七张 Her World 记录表按方案创建。
 - T1：`1bc5559` 在记忆库建立独立记录表和事务协议；`f40723d` 验证记录版本、原字节与记忆隔离。
 - T2：`99242e4` 为文件模式共用安全写盘和版本比较；`944e8e2` 连接记忆库提交并串行发布导出；`a30330c` 接入自述保存和 Core 卸载排空。
 - T3：`64e6947` 识别冷启动并为迁移期间的写入限时排队；`239a54f` 冷启动逐项迁移并核对原字节导出。
@@ -286,18 +286,19 @@
 - T5：`e4a954c` 让生活线等待本工作区记录索引就绪；`d941f44` 按原回顾轮的记录回执结算日记；`0f0412e` 等同日首份自述快照发布后组装回顾。
 - T6：`48b3515` 在启动和卸载时核对导出账本；`adeeaec` 导入降级改动并保留冲突草稿。
 - T7：`0d2716c` 登记日记和自述的原生写入工具；`8a892fb` 保护原生写入和编辑的三个导出路径；`43857ca` 回顾按新工具和定稿提示处理记录。
-- 停在 T8 提交前。`src/console/client.js` 的恢复按钮、只读提示和状态行由 `scripts/build/build-pet-platform.mjs:474–475` 编入 `src/desktop/platform/client.js`；该生成文件在 `arch/layers.json:78` 登记，实际差异为 18 行新增、6 行删除。
-- `package.json:13,42` 将该文件作为 `./client` 的正式包入口；隔离安装的 `scripts/checks/lib/c4-packages.mjs:34–39` 从提交归档直接打包。只提交 Console 源码会让该包继续运行旧界面。
-- 建议给 T8 允许清单补上 `src/desktop/platform/client.js`，只接收 `pnpm run build` 的生成结果。T8 源码和 `dist/src/**` 草稿保留在工作树，本次生成客户端的差异已恢复。
+- T8：`be7e27f` 在 Console 恢复自述上一版并显示记录状态。接续了原草稿在第一段允许清单内的 Core 和 Memory 接线，桌宠客户端由构建生成。除 `dist/src/**` 共 14 个文件、176 行增删。能力排序号 `3` 和 Life 冲突，改用 `12` 后复跑通过。
 - 执行取舍：冷启动标记补用 DSH `appReady`，识别旧版本无标记时的首次热换包。记录启动接在常驻 Core 适配器，Memory 开关仍只管召回和提炼。
-- 执行取舍：沿用宿主执行令牌，增查 `fs/write-intent` 和 `fs/edit-intent` 的最终写入目标；R8 用工具移除了旧守卫消失的 4 项。C6 夹具先结清初次入家问候，重启后等原 home 就绪再推进整理时钟。
-- T9 已提前处理：`C6-1`–`C6-7` 的回顾写入改用 `pet_diary_write`，读取记录服务并比对导出；`REC-2` 由记录服务写入后核对当面原话和日记摘录。
-- T9 待处理：`B07`、`M2A-16`、`M2A-17`、`2A1A-14`、`2A1A-15`（新工具和导出）；`M2A-22`、`M2A-28`（跨重启和原生拒写）；`C1-PRESET-17`、`C1-PRESET-20`（日期和补投）。
-- T9 待处理：`2A1A-16`、`2A1A-17`（暂停与卸载读取）；`M2A-19`（前台 schema）；`M2A-30`（关闭提炼的跨入口自述）；`REC-1` 保留无 Bank 原用例，有 Bank 用例待加；C11 导出核对、TS 场景、C5 驱动及正式文档待做。
-- 环境与起点：`mise install`、`uv venv --clear --managed-python`（现有 .venv 需清理）、`uv pip install --python .venv/bin/python -r vendor/mnemosyne/requirements-test.lock`、`pnpm install --frozen-lockfile --ignore-scripts`、`pnpm run build` 通过。
-- 截至 `43857ca`：`pnpm run build`、`.venv/bin/python tests/memory/memory_provider_test.py`（39 项）、`pnpm run check:arch` 通过。T2、T3、T7 的中间 R8 失败已在后续提交消除；T8 草稿构建和架构检查通过。
-- 截至 `43857ca`：`node --test tests/behavior-list/records-move.test.mjs tests/behavior-list/review-driver.test.mjs`（11 项）和 `node --test tests/life/life-review-runtime.test.mjs dist/tests/life/life-review-files.test.js`（27 项）通过；中间的回顾夹具失败在后续运行通过。
-- 待跑：`node --test tests/behavior-list/truth-switch.test.mjs`、`pnpm run build && pnpm run test:behavior-list`、`pnpm run test:native-life`、`pnpm run check:truth-switch`（v0.12.0、v0.13.0-rc.1、0.6.0 正式原包）、最终 Python 回归、`pnpm pack --pack-destination <临时目录>` 和 `pnpm run check:package <本次 .tgz>`。
-- 未验证：T8 安装包界面、T6 表逐行及 TS 全套场景、第二段全部、C4、真实副本、L3、主人验收。
+- 执行取舍：沿用执行令牌，增查 `fs/write-intent` 和 `fs/edit-intent` 最终写入目标；R8 用工具移除旧守卫消失的 4 项。C6 夹具先结清入家问候，重启等原 home 就绪再推进整理时钟。
+- T9 已提前处理：`C6-1`–`C6-7` 使用 `pet_diary_write`，读取记录服务并比对导出；`REC-2` 经记录服务写入后核对当面原话和日记摘录。
+- T9 待续：`B07`、`M2A-16`、`M2A-17`、`2A1A-14`、`2A1A-15` 待换新工具并核对落库和导出；`M2A-22`、`M2A-28` 待改跨重启写入及原生拒写断言；`C1-PRESET-17` 待改日期规则断言。
+- T9 待续：`2A1A-16`、`2A1A-17` 待读记录服务；`M2A-19` 待核对前台 schema；`M2A-30` 待加关闭提炼的跨入口自述；`REC-1` 无 Bank 通过，有 Bank 待加。C11、TS 场景、C5、C4 驱动适配和正式文档待做。
+- 停止原因：`tests/behavior-list/companion-preset.test.mjs:187–190,224–246` 要求在原 `standard` home 补投并结清回顾，下一次唤醒才换家。运行时保留有未结事务的旧 home（`src/core/companion-foundation.ts:119–132`）。
+- `node --test --test-name-pattern='C1 启动时未准入的旧闹钟和回顾' tests/behavior-list/companion-preset.test.mjs`：闹钟通过，回顾在原生 `write` 被拒。合成复现 `node --test .cache/truth-legacy-review-repro.test.mjs` 只将该分支改用 `pet_diary_write`，仍在工具可用性检查被拒。
+- 原因定位：`src/core/native/agent.ts:281–286,318–323` 的登记与执行只接受伙伴预设。旧回顾无法写入，触及 T7 的工具边界与拍板 3、9 要求保住的旧 home 补投。建议确认窄授权：只在已准入的原旧 home 回顾轮内，允许 `pet_diary_write` 写本次原日期，继续复核绑定代次；结清后随回顾授权释放。
+- 环境：`mise install` 通过；已存在的本地 `.venv` 用 `uv venv --clear --managed-python` 重建，`uv pip install --python .venv/bin/python -r vendor/mnemosyne/requirements-test.lock`、`pnpm install --frozen-lockfile --ignore-scripts`、起点 `pnpm run build` 通过。
+- T8 修正后：`pnpm run build`、`.venv/bin/python tests/memory/memory_provider_test.py`（39 项）、`pnpm run check:arch` 通过。
+- T8 修正后：`node --test tests/behavior-list/records-move.test.mjs tests/behavior-list/review-driver.test.mjs`（11 项）、`node --test tests/life/life-review-runtime.test.mjs dist/tests/life/life-review-files.test.js`（27 项）通过。
+- 合并前未运行：`node --test tests/behavior-list/truth-switch.test.mjs`、`pnpm run build && pnpm run test:behavior-list`、`pnpm run test:native-life`、`pnpm run check:truth-switch`、最终 Python 回归、`pnpm pack --pack-destination <本次临时目录>`、`pnpm run check:package <本次 .tgz>`。
+- 未验证：T8 安装包界面、T6 表逐行场景、C5 直接换包矩阵、第二段全部、C4、真实副本、L3、主人验收。
 
 ## 审查结论
