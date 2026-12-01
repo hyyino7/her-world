@@ -120,6 +120,134 @@
       "families": []
     },
     {
+      "id": "TS-12",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-12 非普通文件与替换父目录不参加导出核对",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-13",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-13 账本 target 的旧散列只补导出当前版",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-14",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-14 文件缺失且从未确认时首次导出",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-15",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-15 旧版删除文件，重导出并且提示只结清一次",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-16",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-16 确认版本被旧版改动时按字节导入一次",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-17",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-17 旧版改动与新版未导出版本冲突时保存草稿",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-18",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-18 旧版新增记录与同日快照只导入一次",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-19",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-19 同日快照被旧版覆盖时保留首份，覆盖稿留档",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-20",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-20 记录有版本而缺账本时重建账本，字节不倒退",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-21",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-21 账本孤行只报异常，保留原文件",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-22",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-22 日记、自述和快照不进入召回、翻看与撤回候选",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "TS-23",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/review-driver.test.mjs",
+      "name": "TS-23 回顾入库后缺导出和工具回执，重启只补导出并结清原消息",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
       "id": "C6-1",
       "categories": [],
       "level": "L1",

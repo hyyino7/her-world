@@ -4,6 +4,7 @@ import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {companionRecordPaths} from '../../dist/src/core/record-paths.js';
 import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
+import {diaryRequestPrefix} from '../../dist/src/memory/records/store.js';
 import {formatLocalTime} from '#dsh-world/timeContext';
 import {fixture,ownerPlan,until,value} from './fixture.mjs';
 import {prepareMemory} from './policy-evidence.mjs';
@@ -62,6 +63,27 @@ test('回顾日记写好后轮次中断，重启只结清原日期',async t=>{
   assert.equal(readFileSync(diary(f),'utf8'),'Diary with a native write receipt.');
   assert.equal(raw(f).wakes().filter(row=>row.source==='review').length,1);
   assert.deepEqual(sent(f).map(row=>row.id),[review.message.id]);
+});
+
+test('TS-23 回顾入库后缺导出和工具回执，重启只补导出并结清原消息',async t=>{
+  const f=await setup(t,{memory:true}), review=await startReview(f,t), day=review.message.source.reviewDay;
+  const active=await f.begin(review.home.id,review.message);
+  const records=f.host.records.forWorkspace('world');
+  const key={record:'diary',key:day}, bytes=Buffer.from('入库之后没有接到回执。');
+  const requestId=diaryRequestPrefix(f.host.workspace.storageId(),review.home.id,active.turn)+'"lost-receipt"]';
+  const saved=await records.writeBank({...key,bytes,requestId,openDays:[day],source:'review'},false);
+  assert.equal(saved.status,'written');
+  assert.equal(existsSync(diary(f,day)),false);
+  assert.ok(await f.service('sessions').flush(review.home.session));
+  assert.equal(raw(f).read().reviewWake?.messageId,review.message.id);
+  records.reconcile=async()=>{};
+  await f.coldRestart();
+  await until(()=>raw(f).read().reviewWake===undefined,'记录索引就绪后结清原回顾',1200);
+  const reopened=f.host.records.forWorkspace('world');
+  assert.deepEqual(readFileSync(diary(f,day)),bytes);
+  assert.equal((await reopened.read(key)).version,'1');
+  assert.deepEqual(raw(f).read().pendingReviews,[]);
+  assert.deepEqual(sent(f).map(message=>message.id),[review.message.id]);
 });
 
 test('原生回顾输入未刷盘，重启保护已落盘日记且最多补投一次',async t=>{

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import {existsSync, mkdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
+import {existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import {NativeMemory} from '../../dist/src/core/native/memory.js';
 import {migrateRecords, SELF_RECORD as self} from '../../dist/src/memory/records/migrate.js';
@@ -28,6 +29,11 @@ const write = (records,key,raw,expected,requestId,publish=true) => records.write
 },publish);
 function configureBank(f) {
   f.config.memory={python:resolve('.venv/bin/python'),dataDir:join(f.repo,'.chatpet/data/memory')};
+}
+function updateBank(f, sql, ...parameters) {
+  const db=new DatabaseSync(join(f.config.memory.dataDir,'data/memory.db'));
+  try {return db.prepare(sql).run(...parameters);}
+  finally {db.close();}
 }
 async function checkRecord(f, records, key, expected, raw) {
   const found=await records.read(key);
@@ -291,4 +297,144 @@ test('TS-11 有 Bank 且 Memory 关闭时各主人入口读同一自述并共用
   assert.ok(!f.schemas(ordinary).includes('pet_self_write'));
   await f.end(ordinary);
   await checkRecord(f,records,self,'1',contents);
+});
+
+test('TS-12 非普通文件与替换父目录不参加导出核对', async t => {
+  const f=await setup(t), records=await ready(f);
+  const first=diary(), second=diary('2026-11-14'), third=diary('2026-11-13');
+  for(const [i,key] of [first,second,third,snapshot].entries())await write(records,key,contents,'0','unsafe-'+i);
+  const backup=join(f.root,'original');
+  writeFileSync(backup,'合成目标');
+  unlinkSync(file(f,first)); symlinkSync(backup,file(f,first));
+  unlinkSync(file(f,second)); linkSync(backup,file(f,second));
+  unlinkSync(file(f,third)); mkdirSync(file(f,third));
+  const historyDir=join(f.repo,'.chatpet/self.history'), moved=join(f.root,'moved-history');
+  renameSync(historyDir,moved); mkdirSync(historyDir);
+  writeFileSync(file(f,snapshot),'合成替换目录');
+  await records.reconcile();
+  for(const key of [first,second,third,snapshot]){
+    assert.ok(records.progressMessage.includes(recordPath(key)+' 不是普通文件'));
+    assert.equal(await version(records,key),'1');
+  }
+  assert.equal(readFileSync(backup,'utf8'),'合成目标');
+  assert.equal(readFileSync(file(f,snapshot),'utf8'),'合成替换目录');
+  assert.ok(statSync(file(f,third)).isDirectory());
+  rmSync(historyDir,{recursive:true}); renameSync(moved,historyDir);
+});
+
+test('TS-13 账本 target 的旧散列只补导出当前版', async t => {
+  const f=await setup(t), records=await ready(f);
+  const prior=bytes('上一个 target');
+  await write(records,self,contents,'0','target-one');
+  await write(records,self,prior,'1','target-two',false);
+  writeFileSync(file(f),prior);
+  await write(records,self,bytes('当前 target'),'2','target-three',false);
+  // Keep the previous target receipt to emulate an older publication on disk.
+  assert.equal(updateBank(f,'UPDATE pet_record_export SET target_version=2,target_sha256=? WHERE path=?',sha256(prior),'self.md').changes,1);
+  await records.reconcile();
+  await checkRecord(f,records,self,'3',bytes('当前 target'));
+  assert.equal((await history(records)).length,3);
+});
+
+test('TS-14 文件缺失且从未确认时首次导出', async t => {
+  const f=await setup(t), records=await ready(f), key=diary();
+  await write(records,key,contents,'0','first-export',false);
+  assert.equal(existsSync(file(f,key)),false);
+  assert.equal((await ledger(records,key)).confirmed_version,null);
+  await records.reconcile();
+  await checkRecord(f,records,key,'1',contents);
+  assert.deepEqual(await records.takeNoticeMessages(),[]);
+});
+
+test('TS-15 旧版删除文件，重导出并且提示只结清一次', async t => {
+  const f=await setup(t), records=await ready(f), key=diary();
+  await write(records,key,contents,'0','legacy-delete');
+  unlinkSync(file(f,key));
+  await f.coldRestart();
+  const resumed=await ready(f);
+  await checkRecord(f,resumed,key,'1',contents);
+  assert.match((await resumed.takeNoticeMessages()).join(''),/删掉了 1 个/);
+  assert.deepEqual(await resumed.takeNoticeMessages(),[]);
+});
+
+test('TS-16 确认版本被旧版改动时按字节导入一次', async t => {
+  const f=await setup(t), records=await ready(f), changed=bytes('合成记录\r\n\r\n');
+  await write(records,self,contents,'0','legacy-current');
+  writeFileSync(file(f),changed);
+  await records.reconcile();
+  await records.reconcile();
+  await checkRecord(f,records,self,'2',changed);
+  assert.deepEqual((await history(records)).map(row=>row.version),[2,1]);
+});
+
+test('TS-17 旧版改动与新版未导出版本冲突时保存草稿', async t => {
+  const f=await setup(t), records=await ready(f), changed=bytes('旧版改动'), current=bytes('新版改动');
+  await write(records,self,contents,'0','conflict-old');
+  await write(records,self,current,'1','conflict-new',false);
+  writeFileSync(file(f),changed);
+  await records.reconcile();
+  await checkRecord(f,records,self,'2',current);
+  assert.match((await records.takeNoticeMessages()).join(''),/另存了，没有生效/);
+  assert.equal(updateBank(f,'UPDATE pet_record_draft SET content=content WHERE path=? AND content=?','self.md',changed).changes,1);
+});
+
+test('TS-18 旧版新增记录与同日快照只导入一次', async t => {
+  const f=await setup(t), records=await ready(f), key=diary();
+  writeFileSync(file(f,key),contents);
+  writeFileSync(file(f,snapshot),contents);
+  await records.reconcile();
+  await records.reconcile();
+  for(const item of [key,snapshot]) {
+    await checkRecord(f,records,item,'1',contents);
+    assert.equal((await history(records,item)).length,1);
+  }
+});
+
+test('TS-19 同日快照被旧版覆盖时保留首份，覆盖稿留档', async t => {
+  const f=await setup(t), records=await ready(f), changed=bytes('覆盖稿');
+  await write(records,snapshot,contents,'0','first-snapshot');
+  writeFileSync(file(f,snapshot),changed);
+  await records.reconcile();
+  await checkRecord(f,records,snapshot,'1',contents);
+  assert.deepEqual(await records.takeNoticeMessages(),[]);
+  assert.equal(updateBank(f,'UPDATE pet_record_draft SET content=content WHERE path=? AND content=?',recordPath(snapshot),changed).changes,1);
+});
+
+test('TS-20 记录有版本而缺账本时重建账本，字节不倒退', async t => {
+  const f=await setup(t), records=await ready(f);
+  await write(records,self,contents,'0','ledger-rebuild');
+  const inode=statSync(file(f)).ino;
+  assert.equal(updateBank(f,'DELETE FROM pet_record_export WHERE path=?','self.md').changes,1);
+  await records.reconcile();
+  assert.equal(statSync(file(f)).ino,inode);
+  await checkRecord(f,records,self,'1',contents);
+  const latest=bytes('新版本');
+  await write(records,self,latest,'1','missing-ledger-newer',false);
+  assert.equal(updateBank(f,'DELETE FROM pet_record_export WHERE path=?','self.md').changes,1);
+  await records.reconcile();
+  await checkRecord(f,records,self,'2',latest);
+  assert.deepEqual(await records.takeNoticeMessages(),[]);
+});
+
+test('TS-21 账本孤行只报异常，保留原文件', async t => {
+  const f=await setup(t), records=await ready(f);
+  await write(records,self,contents,'0','orphan-ledger');
+  assert.equal(updateBank(f,'DELETE FROM pet_record WHERE record=?','self').changes,1);
+  await records.reconcile();
+  assert.match(records.progressMessage,/导出记录和记忆库对不上/);
+  assert.deepEqual(readFileSync(file(f)),contents);
+  assert.equal(await version(records),undefined);
+  assert.equal((await ledger(records)).confirmed_version,1);
+});
+
+test('TS-22 日记、自述和快照不进入召回、翻看与撤回候选', async t => {
+  const f=await setup(t), records=await ready(f), marker='SYNTHETIC_RECORD_NOT_A_MEMORY';
+  for(const [i,key] of [self,diary(),snapshot].entries())await write(records,key,bytes(marker),'0',marker+i);
+  const bank=f.service('petMemory').connection;
+  assert.ok(!(await bank.call('recall',{query:marker,limit:30})).records.some(row=>row.memory.content.includes(marker)));
+  const turn=await f.begin('owner-b');
+  assert.doesNotMatch(await f.tool(turn,'pet_memory_browse',{day:diary().key}),new RegExp(marker));
+  for(const i of [0,1,2])await assert.rejects(bank.call('withdraw',{memory_id:marker+i,expected_version:1}),error=>[404,409].includes(error.status));
+  await f.end(turn);
+  for(const key of [self,diary(),snapshot])await checkRecord(f,records,key,'1',bytes(marker));
 });
