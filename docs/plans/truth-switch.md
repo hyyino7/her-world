@@ -363,3 +363,23 @@
 ### 复核的检查
 
 在 worktree 里重跑：`pnpm run build` 通过且 `dist` 无差异；`.venv/bin/python tests/memory/memory_provider_test.py` 39 通过；`pnpm run check:arch` 新增 0；`node --test tests/behavior-list/truth-switch.test.mjs` 23 通过；`pnpm run test:behavior-list` 索引 11 通过、行为 269 条全部通过。`test:native-life`、C5、C4 未重跑，沿用执行结果。
+
+### 复查（返工 `ae0b889..5998281`）
+
+7 条必须修逐条核对代码和新测试，**全部修好，第一段验收通过**（尚未合并；第二段修订、拍板、执行完后整个单位一起合并）。
+
+| 条 | 提交 | 核对结果 |
+| --- | --- | --- |
+| 1 | `ae0b889` | `imported` 阶段先枚举正式文件，字节和记忆库当前版不同就以 `reupgrade` 导入成新版本再导出；`copied` 中断也会流到这一步。迁移期的导出遇到未知字节直接停下，不覆盖。为让旧版覆盖过的同日快照在切换前也能收录，Python 只在初次迁移的 `imported` 阶段放开 `reupgrade` 改快照（`src/memory/provider.py:194-199`），切换后仍只建不改。TS-25 在 `copied`、`imported` 各中断一次后改文件、新建文件，续做后当前版等于改后字节、旧版保留 |
+| 2 | `c48b2d5` | `forWorkspace` 只按绑定复用实例；记录服务的 Bank 调用只核对工作区绑定，不再因设置修订号变化失效。TS-26 在有 Bank 和文件模式下保存设置后，`recordsReady` 仍为真，日记索引和请求号不变，按原版本号继续写入成功 |
+| 3 | `4800eb7` | 回执丢失时从 Bank 重读该日期刷新索引，重读失败标成读失败；所有带当前条目的返回都刷新索引。TS-27 两种情况（重读成功、重读也失败）都在原消息内结清回顾，不重投 |
+| 4 | `54ab163` | 核对时磁盘字节属于任一历史版本就只重新导出，不存草稿、不提示。TS-13 改用真实协议制造「v2 已发布未确认、v3 已入库」窗口；TS-28 覆盖磁盘是更早已确认版本的情形 |
+| 5 | `d8a46af` | 配置了记忆库但等重启迁入时显示「重启 DSH、迁入记忆库后才开始保留旧版本。」，未配置时仍是原文；Console 用例两种状态逐字断言 |
+| 6 | `ac704f8` | 拒绝文案逐字等于定稿，`M2A-28` 补逐字断言 |
+| 7 | `181b8fe` | `exportRecord` 发布前读磁盘：不是当前版、历史版本、`confirmed` 或 `target` 的字节先存草稿并提示一次（同日快照在核对时只存不提示），发布前再核对文件没被换掉。TS-29 直接改 `self.md` 后经 `pet_self_write` 写入，草稿保留改动字节、提示一次、再核对不重复 |
+
+每个提交不超过 4 个文件、89 行（不计 `dist`）。
+
+复跑（`5998281`）：`pnpm run build` 通过且 `dist` 无差异；Python 39 通过；`check:arch` 新增 0；`truth-switch.test.mjs` 31 通过；`pnpm run test:behavior-list` 索引 11 通过、行为 274 条全部通过（第一次跑时 C12-COMPACTION-NATIVE 的 Electron 子进程报 `testCodeFailure`，单独重跑两次和整套重跑一次都通过，这次返工没改压缩相关代码，按环境失败记）；`pnpm run test:native-life` 主流程、历史维护、原生回顾 3 项通过；`pnpm run check:truth-switch --official-v060 <0.6.0 正式原包>` C5 通过 52、失败 0，宿主 rc.1 未适用。C4 未重跑（第二段的范围）。
+
+「建议修」各条这次没做，留待第二段或合并前处理；其中合并前文档一条（`recordsReady` 登记方、`diaryWindow`、`records.ready`、`arch/storage.json` 的空 `self.md` 例外）合并时必须补上。
