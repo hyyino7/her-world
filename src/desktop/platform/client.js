@@ -17586,18 +17586,16 @@ registerCompanion({
         } finally {if(!signal.aborted)setBusy(false);}
       }
       let message, retry=false;
-      if (result) switch (result.state) {
-        case 'file': message='这个工作区的日记和自述就是文件本身，随时可以换包。'; break;
-        case 'migrating': message='日记和自述正在迁入记忆库，迁完之前不要换包。'; break;
-        case 'switched':
-          retry=!result.ok;
-          message=result.ok
-            ? `可以换包：日记和自述的导出都是最新的（共 ${result.total} 份）。`
-            : `还不能换包：${result.pending.length} 份日记或自述的导出没有跟上。`;
-          break;
-        default:
-          retry=true;
-          message=`还不能换包：记忆库的状态读不出来（${result.reason}）。`;
+      if (result?.state === 'file') message='这个工作区的日记和自述就是文件本身，随时可以换包。';
+      else if (result?.state === 'migrating') message='日记和自述正在迁入记忆库，迁完之前不要换包。';
+      else if (result?.state === 'switched') {
+        retry=!result.ok;
+        message=result.ok
+          ? `可以换包：日记和自述的导出都是最新的（共 ${result.total} 份）。`
+          : `还不能换包：${result.pending.length} 份日记或自述的导出没有跟上。`;
+      } else if (result) {
+        retry=true;
+        message=`还不能换包：记忆库的状态读不出来（${result.reason}）。`;
       }
       return h(React.Fragment,null,
         h('button',{type:'button',className:'cp-save',disabled:busy||disabled,onClick:check},busy?'正在核对…':'准备换包'),
