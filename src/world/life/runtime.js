@@ -5,7 +5,6 @@ import { createHash } from 'node:crypto';
 import { SessionSeq } from '@deepseek-ai/dsh-session';
 import "#dsh-world/hostContract";
 import { errorText, Faults } from "#dsh-world/faults";
-import { keepSelfCopy } from "#dsh-world/self";
 import { formatLocalTime } from "#dsh-world/timeContext";
 import { inWorld } from "#dsh-world/sourceArchive";
 import { homeTitle, roomTitle, worldNames } from "#dsh-world/worldPrompt";
@@ -726,7 +725,7 @@ export function createLifeRuntime(deps) {
             if (deps.reviewDiaryStatus) delete review.retryAt;
             reviewing = review.day;
             try {
-                snapshot = keepSelfCopy(options.selfFile, review.day);
+                snapshot = deps.selfSnapshot?.(review.day);
                 faults.clear('snapshot');
             } catch (error) { faults.set('snapshot', `我是谁没能留底：${errorText(error)}`); ctx.logger.error(error); }
             advanceReviewSchedule();

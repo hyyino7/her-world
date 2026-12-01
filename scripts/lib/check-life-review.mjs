@@ -2,9 +2,8 @@ import {companionRecordPaths} from '../../dist/src/core/record-paths.js';
 import {companionPresets} from '../../dist/src/core/companion-presets.js';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {keepSelfCopy} from '#dsh-world/self';
 import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
 import {formatLocalTime} from '#dsh-world/timeContext';
 import {readCompanionWriting} from '../../dist/src/memory/records/companion-writing.js';
@@ -15,6 +14,7 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
   const shop = 'The lighthouse has a cherry-red door.';
   const privateText = 'Unenrolled chat about a melon.';
   const self = 'I draw lighthouses in my notebook.';
+  const initialSelf = 'Before the review, I sketched the harbor.';
   const day = formatLocalTime(new Date(), life.timeZone).slice(0,10);
   const {lifeDirectory,directory}=companionRecordPaths(root);
   const scope = () => ({id: workspaceId, directory, sessionIds: workspace.sessionIds, isHome: id => life.isHome(id), timeZone: life.timeZone});
@@ -52,6 +52,7 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
   state.review.day = day;
   state.alarm = {at: new Date(Date.now()+3*86400000).toISOString(), note:'fixture', source:'plan', setAt:new Date().toISOString()};
   store.write(state);
+  writeFileSync(join(directory,'self.md'),initialSelf);
   let step = 0, reviewPage;
   setProgram(async function*(options) {
     if (step++ === 0) {
@@ -88,8 +89,18 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
   assert.equal(readFileSync(join(directory,'self.md'),'utf8').trim(), self);
   assert.ok(await readCompanionWriting(host,scope(),'diary/'+day+'.md'));
   assert.equal((await readCompanionWriting(host,scope(),'self.md'))?.trim(), self);
-  keepSelfCopy(join(directory,'self.md'),day);
-  assert.equal((await readCompanionWriting(host,scope(),'self.history/'+day+'.md'))?.trim(), self);
+  const snapshotName = 'self.history/'+day+'.md', snapshot = join(directory,snapshotName);
+  assert.equal((await readCompanionWriting(host,scope(),snapshotName))?.trim(), initialSelf);
+  let replayed=false;
+  setProgram(async function*(options) {
+    assert.ok(textOf(options).includes(snapshot), 'Retried review references the same snapshot path');
+    replayed=true;
+    yield* say('The original diary is already on file.');
+  });
+  store.update(state=>{state.pendingReviews=[{day,at:new Date().toISOString(),retryAt:new Date().toISOString(),attempts:1}];});
+  await life.runtime.deliver();
+  await until(() => replayed && ctx.agents.get(homeId)?.status==='idle', 'native retry of the same review');
+  assert.equal((await readCompanionWriting(host,scope(),snapshotName))?.trim(), initialSelf);
   // A direct owner request in the native home is distinct from an autonomous
   // review. Exercise both Core's ordinary permissions and World's diary guard.
   const priorDay=formatLocalTime(new Date(Date.now()-86400000),life.timeZone).slice(0,10);
@@ -136,7 +147,7 @@ export async function checkLifeReview({ctx, host, workspace, root, life, until, 
   assert.ok(revised.items.some(row=>row.text===shop) && revised.items.some(row=>row.text===revision), '纠正记忆保留两句独立原话');
   assert.equal((await readCompanionWriting(host,scope(),'self.md'))?.trim(),self);
   assert.equal((await readCompanionWriting(host,scope(),'diary/'+day+'.md'))?.trim(),'Today I noticed the lighthouse.');
-  assert.equal((await readCompanionWriting(host,scope(),'self.history/'+day+'.md'))?.trim(),self);
+  assert.equal((await readCompanionWriting(host,scope(),snapshotName))?.trim(),initialSelf);
   await host.native.memory.connection.call('withdraw', {memory_id:fact.memory.id, expected_version:corrected.version});
   const withdrawn = await host.native.memory.dialogueForDay(workspaceId,workspace.sessionIds,{day,timeZone:life.timeZone});
   assert.ok(withdrawn.items.some(row=>row.text===shop) && withdrawn.items.some(row=>row.text===revision), '撤回单条记忆后两句独立原话仍能读取');

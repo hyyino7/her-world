@@ -1,7 +1,7 @@
 import {closedDiaryRefusal} from '../../dist/src/world/life/diary.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,symlinkSync,unlinkSync} from 'node:fs';
+import {existsSync,linkSync,lstatSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,symlinkSync,unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createLifeRuntime} from '../../dist/src/world/life/runtime.js';
@@ -9,6 +9,7 @@ import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
 import {greetingText, wakeText} from '../../dist/src/world/life/alarm.js';
 import {readAlarmMessages} from '../../dist/src/world/life/messages.js';
 import {reviewDiaryStatus} from '../../dist/src/living/plan/review-completion.js';
+import {reviewSnapshot} from '../../dist/src/living/plan/review-snapshot.js';
 import {REVIEW_ALARM_FILE} from '../../dist/src/living/plan/review.js';
 
 const voiceReminder = /请用中文、以第一人称思考和写记忆：「我」就是你自己；提到主人时明确指主人，不用「他」「她」代称。$/;
@@ -48,6 +49,7 @@ async function fixture(t,{reviewTime='23:00',scheduledAt=`2026-11-15T${reviewTim
       clock:()=>new Date(now),timers:{set(fn,ms){const id=++serial;handles.set(id,{at:now+ms,fn});return id;},clear:id=>handles.delete(id)},
       hasCurrentPlan:()=>true,requirePlanningDecision:true,planningRepairAttempts:()=>1,inWorkspace:id=>id==='home',notifier:{outlets:[]},
       host:{workspace:async()=>({id:'world',sessionIds:['home']}),resolveAgent:async()=>agent,isArchived:()=>false,rename:async()=>{},origin:()=>''},
+      selfSnapshot:day=>reviewSnapshot(host,scope,day),
       reviewDiaryStatus:(day,session,id)=>{if(unknown)throw Error('Unreadable native record');return reviewDiaryStatus(host,scope,day,session,id);},afterReview:()=>{completed++;}});
     await runtime.start();return runtime;
   };
@@ -175,6 +177,73 @@ test('a failed write in expect does not leave a review receipt on the running se
   assert.equal(state.delivering,undefined);
   assert.equal(state.reviewWake,undefined);
   assert.equal(state.pendingReviews[0].retryAt,'2026-11-15T23:01:00.000Z');
+});
+
+test('the snapshot from a failed first expect survives the same-day retry',async t=>{
+  const f=await fixture(t);
+  const self=join(f.records,'self.md'), snapshot=join(f.records,'self.history/2026-11-15.md');
+  writeFileSync(self,'First attempt.');
+  const write=f.store.write;
+  f.store.write=state=>{
+    if (state.delivering?.source==='review') {
+      f.store.write=write;
+      throw Error('Synthetic receipt write failure');
+    }
+    write(state);
+  };
+  await f.advance(0);
+  assert.equal(f.sent.length,0);
+  assert.equal(readFileSync(snapshot,'utf8'),'First attempt.');
+  writeFileSync(self,'After the failed attempt.');
+  await f.advance(60_000);
+  assert.ok((await f.admit()).content[0].text.includes(snapshot));
+  assert.equal(readFileSync(snapshot,'utf8'),'First attempt.');
+});
+
+function snapshotFixture(t) {
+  const root=mkdtempSync(join(tmpdir(),'review-snapshot-')), directory=join(root,'.chatpet');
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const day='2026-11-15', history=join(directory,'self.history');
+  mkdirSync(history,{recursive:true});
+  const self=join(directory,'self.md'), partial=join(history,`.${day}.md.partial`), target=join(history,`${day}.md`);
+  writeFileSync(self,'Current writing.');
+  const host={workspace:{status:()=>({state:'ready',target:{id:'world',path:root}})}};
+  const scope={id:'world',directory,timeZone:'UTC',sessionIds:[],isHome:()=>false};
+  return {host,scope,self,partial,target,save:link=>reviewSnapshot(host,scope,day,link)};
+}
+
+test('snapshot removes an unlinked partial and completes an already linked partial',t=>{
+  const f=snapshotFixture(t);
+  writeFileSync(f.partial,'Incomplete.');
+  assert.equal(f.save(),f.target);
+  assert.equal(readFileSync(f.target,'utf8'),'Current writing.');
+  assert.equal(existsSync(f.partial),false);
+  linkSync(f.target,f.partial);
+  writeFileSync(f.self,'New writing.');
+  assert.equal(f.save(),f.target);
+  assert.equal(readFileSync(f.target,'utf8'),'Current writing.');
+  assert.equal(existsSync(f.partial),false);
+  assert.equal(lstatSync(f.target).nlink,1);
+});
+
+test('snapshot keeps the winner of an exclusive link race',t=>{
+  const f=snapshotFixture(t);
+  assert.equal(f.save((partial,target)=>{
+    writeFileSync(target,'Other writer.');
+    linkSync(partial,target);
+  }),f.target);
+  assert.equal(readFileSync(f.target,'utf8'),'Other writer.');
+  assert.equal(existsSync(f.partial),false);
+});
+
+test('snapshot rechecks the target with companionWritingFile after the link attempt',t=>{
+  const f=snapshotFixture(t);
+  assert.throws(()=>f.save((partial,target)=>{
+    symlinkSync(f.self,target);
+    linkSync(partial,target);
+  }),/Unexpected companion writing path/);
+  assert.equal(lstatSync(f.target).isSymbolicLink(),true);
+  assert.equal(existsSync(f.partial),false);
 });
 
 test('wrong tool refusal does not complete review; exact day survives midnight and restart until native write',async t=>{

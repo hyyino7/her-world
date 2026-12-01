@@ -6,6 +6,7 @@ import { formatLocalTime } from '#dsh-world/timeContext';
 import { homeSpend } from '../../core/usage/totals.js';
 import { fail, object, requiredText } from '../../core/tables/console.js';
 import { reviewDiaryStatus } from './review-completion.js';
+import { reviewSnapshot } from './review-snapshot.js';
 import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -376,6 +377,12 @@ export class CompanionLife {
             },
             // The upstream runtime only forwards this store to photoTools.
             photos: () => bound.library.photoTools,
+            selfSnapshot: day => {
+                if (!active())
+                    throw Error('Review workspace changed');
+                return reviewSnapshot(host, { id: bound.id, directory: bound.library.paths.directory,
+                    timeZone: this.timeZone, sessionIds: this.current().sessionIds, isHome: id => this.isHome(id) }, day);
+            },
             reviewDiaryStatus: (day, session, messageId) => {
                 if (!active() || !member(session.id))
                     throw Error('Review workspace or home changed');
