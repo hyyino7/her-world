@@ -408,3 +408,18 @@ Codex 只读审查，Claude 核实。结论：**暂不通过**，4 条必须修�
 - 快测（在 worktree 里，构建后 `dist` 没有变化）：`pnpm run build` 通过；方案列的四个文件，加上 `review-driver`、`policy-life`，共 88 项通过、0 失败；`pnpm run check:arch` 通过，基线新增和消失都是 0。完整行为清单、`test:native-life` 和包检查没有重跑，沿用执行结果；C4 由主人在终端跑。
 - 用户能看到的变化：回顾投递失败时，故障从「每日回顾没送到，N 分钟后重试」改为沿用 `finishReview` 现有的「日记 X 尚无成功写入回执（原因）；保留补写任务」；快照故障沿用原来的文案。照用。
 - 未手动验证：这一段没有界面，真实回顾流程留给发 rc 后在隔离机上验收。
+
+### 第二段复查（2026-12-01，`ddfa9be..fb2efb0`）
+
+结论：4 条必须修和 D1、D2 都已修好，没有新增必须修的问题。代码侧可以进入 C4 实包往返。
+
+- M1：`nextJob()` 带出 `retry`，`lookBack(review, retry)` 派发触发计时的那条待办，每日机会仍取队首。`advanceReviewSchedule()` 推进前，把已到期的 `state.review` 放进待办。放进去的日期没有 `retryAt`，要等下一次每日机会或前一天结清后才派发，不会丢。两条新测试覆盖了次数用完后闹钟按时，以及两个日期都保留。
+- M2：请求写入、装载和扫描清理、无压缩服务的事务都各自捕获异常，经 `memory.unavailable` 记下错误（`src/core/native/memory.ts:25` 只记 `lastError`），不往 Life 抛。新测试覆盖写入失败时日记照样结清、闹钟按时。
+- M4：装载和扫描时，如果 `afterSeq` 大于等于日志长度，就把边界改到日志末尾。新测试覆盖装载时和扫描时两种截断，后续只整理一次。
+- D2：`src/core/storage.ts` 只加了 `deleteIf`（3 行，同一个 `canonical` 编码，返回是否删了），其余一行没动；`batch.ts` 里已经没有直接写的 SQL。`tests/core/sqlite.test.ts` 加了一条，覆盖按值删除、保留较新的值、事务回滚。
+- D1：同一绑定的 home 指针指向别的会话时，删除旧会话的请求；切换工作区绑定时保留，换回原 home 也保留。旧 home 失去原生作用域后，改按工作区成员关系加会话目录或批次行核对归属，证据不足就留到下一轮。测试覆盖了这三步。
+- M3：去掉了 `holdOriginalHome`。非共享 home 的分支断言升回后换到新 home、指针一致，旧 home 不被提前整理，旧请求按 D1 删除；再次升级时 home 不变。共享 home 的分支照旧。
+- 测试：只有扩展，没有删除或放宽断言（`memory-batch.test.ts` 的场景从 8 个增加到 11 个）；新增 `C6-7`。
+- 每个提交都不超过 3 个文件、63 行。
+- 复跑（在 worktree 里，构建后 `dist` 没有变化）：七个文件 97 项通过（包括 SQLite 测试）；`check:arch` 通过；`c4-compaction.mjs` 语法检查通过；包检查（`pnpm pack` 后跑 `check:package`）通过，`realModelCalls` 为 0、`personalDataAccess` 为 false。完整行为清单 244 条和 `test:native-life` 没有重跑，沿用 `fb2efb0` 的执行结果。
+- 待验：C4 两条实包往返（主人在终端跑）、L3、在隔离机上用真实模型验收。
