@@ -13,7 +13,7 @@ import { ConsoleTable } from '../tables/console.js';
 import { CompanionAttention } from '../attention.js';
 import { requestWithdrawal } from '../../memory/withdrawal-log.js';
 import vocabulary from '../../memory/kinds.json' with { type: 'json' };
-import { browseKinds, browseOccasions, browseSpeakers, unavailableBrowse } from '../../memory/browse.js';
+import { browseKinds, browseOccasions, browseSpeakers, memoryNotFound, unavailableBrowse } from '../../memory/browse.js';
 import { relativeTime } from './recall.js';
 import { measureSwitches } from './measure.js';
 export const OWNER_LIFE_TOOL_SOURCES = Object.freeze(COMPANION_TOOL_SOURCES.filter(source => source === 'owner' || source === 'life' || source === 'review'));
@@ -81,6 +81,7 @@ export class CoreNative {
     memory;
     memoryEnabled = true;
     toolTable = new CompanionToolTable();
+    browseDiaryRecords;
     browseSessions;
     sourceTable = new SourceAdapterTable(this.toolTable);
     companionPorts = new CompanionPorts();
@@ -471,7 +472,7 @@ export class CoreNative {
                 const result = await memory.browse(args, scope, () => {
                     this.current(actualSession, scope);
                     return this.browseSessions?.(scope);
-                });
+                }, this.browseDiaryRecords && (() => this.browseDiaryRecords(this.current(actualSession, scope))));
                 this.current(actualSession, scope);
                 const occasion = browseOccasions.find(value => value === args.occasion);
                 if (occasion && (args.what === undefined || args.what === '原话') && result !== unavailableBrowse)
@@ -490,7 +491,7 @@ export class CoreNative {
             if (operation === 'written_people') {
                 const rows = await memory.connection.call(operation, args, binding.storageId);
                 assertCurrent();
-                return rows.join('\n');
+                return rows.length ? rows.join('\n') : memoryNotFound;
             }
             const inputIds = this.runtime.store.get('native-current-inputs', actualSession) ?? [];
             await memory.capture(inputIds, binding);
@@ -554,7 +555,7 @@ export class CoreNative {
         return [
             { sources: OWNER_LIFE_TOOL_SOURCES, ...defineTool({
                     name: 'pet_memory_browse',
-                    description: '按日期、说话人和场合翻看原话，或翻看我写过的情节，按时间顺序分页返回，原话每行带引用号。要记下某件事时，引用号和逐字引文就从这里取。找不到某件事时也可以用它去找；没有结果不代表没发生过。',
+                    description: '按日期、说话人和场合翻看原话，翻看我写过的情节，或翻看我的日记，按时间顺序分页返回，原话每行带引用号。要记下某件事时，引用号和逐字引文就从这里取。找不到某件事时也可以用它去找；没有结果不代表没发生过。',
                     parameters: { what: { type: 'string', enum: browseKinds, default: browseKinds[0] },
                         day: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, cursor: { type: 'string' },
                         speaker: { type: 'string', enum: browseSpeakers }, occasion: { type: 'string', enum: browseOccasions } },

@@ -108,6 +108,8 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     return workspace?.path === scope.path ? workspace.sessionIds : undefined;
   };
   host.native.browseSessions = knownBrowseSessions;
+  const browseDiaryRecords = (scope: NativeScope) => host.records.forWorkspace(scope.workspaceId);
+  host.native.browseDiaryRecords = browseDiaryRecords;
   const sameNativeScope=(id:string,expected:NativeScope)=>matchesNativeScope(nativeScopeFor(id),expected);
   const currentExtensions=(saved:ManagedTurn)=>[...saved.extensionAdmissions].every(lease=>lease.isCurrent());
   const currentTurn=(id:string,saved:ManagedTurn)=>sameNativeScope(id,saved.scope)
@@ -549,6 +551,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     stopSourceInbox();stopReviewFiles();for(const agent of [...lifePolicies.keys()])releaseLifePolicy(agent);
     if(host.native.resolveNativeScope===nativeScopeFor)host.native.resolveNativeScope=undefined;
     if(host.native.browseSessions===knownBrowseSessions)host.native.browseSessions=undefined;
+    if(host.native.browseDiaryRecords===browseDiaryRecords)host.native.browseDiaryRecords=undefined;
     agents.clear();turns.clear();inputs.clear();for(const id of continuations.keys())clearContinuation(id);
   })();
   ctx.effect(()=>stop);return stop;

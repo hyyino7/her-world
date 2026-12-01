@@ -9,9 +9,10 @@ import type {AssistantMessage, UserMessage} from '@deepseek-ai/dsh-llm';
 import { finalReply } from '../upstream/messages.js';
 import {sameHomeBinding} from '../home-binding.js';
 import { preferences } from '../preferences.js';
-import type {RecordBank} from '../../memory/records/store.js';
+import {recordDiaryDates} from '../../memory/records/journal.js';
+import type {MemoryRecords, RecordBank} from '../../memory/records/store.js';
 import {replayWithdrawalLog, takeWithdrawalMessages} from '../../memory/withdrawal-log.js';
-import { browseMemory, searchArchiveDialogue, unavailableBrowse, type DialogueQuery, type MemoryBrowseQuery,
+import { browseMemory, memoryNotFound, searchArchiveDialogue, unavailableBrowse, type DialogueQuery, type MemoryBrowseQuery,
   type WrittenEpisode } from '../../memory/browse.js';
 
 /** One asynchronous Memory operation, using the existing configuration revision.
@@ -158,7 +159,7 @@ export class NativeMemory {
     })), ...(row.evidence_quotes?.length ? { evidenceQuotes: row.evidence_quotes.map(({speaker, text}) => ({speaker, text})) } : {}) };
   }
   async browse(input: MemoryBrowseQuery, expected: NativeMemoryBinding | {workspaceId: string; path: string; storageId: string},
-    sessions: () => readonly string[] | undefined) {
+    sessions: () => readonly string[] | undefined, diaries?: () => MemoryRecords) {
     const binding = this.binding(expected), bank = binding.storageId, connection = this.connection;
     try { await this.connect({id: binding.workspaceId, path: binding.path}, binding); }
     catch { this.assertBinding(binding); return unavailableBrowse; }
@@ -169,6 +170,11 @@ export class NativeMemory {
       capture: ids => this.capture(ids, binding),
       async validate(items) { return connection.validateEach(items, bank); },
       episodes: () => connection.call<WrittenEpisode[]>('written_episodes', {}, bank),
+      diaryDates: diaries && (() => recordDiaryDates(diaries())),
+      diary: diaries && (async day => {
+        const entry = await diaries().read({record:'diary', key:day});
+        return entry?.textError ?? entry?.text ?? undefined;
+      }),
     });
     this.assertBinding(binding);
     return result;
@@ -333,7 +339,7 @@ export class NativeMemory {
     this.assertBinding(binding);
     check(epoch && this.connection.eligibilityEpoch(binding.storageId) === epoch, 'Memory recall changed before publication');
     const dependencies = {sources, memories:projected.records.flatMap(record => record.dependencies.memories)};
-    this.contextBySession.set(sessionId, {text:projected.text,binding,epoch:epoch!,dependencies});
+    this.contextBySession.set(sessionId, {text:projected.records.length ? projected.text : memoryNotFound,binding,epoch:epoch!,dependencies});
     return sources.map(source=>source.id);
   }
   async detail(memoryId: string, binding: NativeMemoryBinding): Promise<{ text: string; sources: string[] }> {

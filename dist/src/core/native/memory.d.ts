@@ -2,7 +2,7 @@ import type { CoreRuntime } from '../runtime.js';
 import { MemoryConnection, type Dependencies, type MemoryConfig } from '../../memory/client.js';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
 import type { AssistantMessage, UserMessage } from '@deepseek-ai/dsh-llm';
-import type { RecordBank } from '../../memory/records/store.js';
+import type { MemoryRecords, RecordBank } from '../../memory/records/store.js';
 import { type DialogueQuery, type MemoryBrowseQuery } from '../../memory/browse.js';
 /** One asynchronous Memory operation, using the existing configuration revision.
  * This is an ephemeral scope snapshot, not another conversation execution. */
@@ -80,7 +80,7 @@ export declare class NativeMemory {
         workspaceId: string;
         path: string;
         storageId: string;
-    }, sessions: () => readonly string[] | undefined): Promise<string>;
+    }, sessions: () => readonly string[] | undefined, diaries?: () => MemoryRecords): Promise<string>;
     dialogueForDay(workspaceId: string, sessionIds: readonly string[], input: DialogueQuery): Promise<{
         items: import("../../memory/browse.js").DialogueLine[];
         nextOffset: number | undefined;

@@ -97,3 +97,37 @@ test('MA-B8 生活开场没有每轮提醒，主人输入前的提醒不会成�
   assert.equal(cited, undefined);
   await f.end(front);
 });
+
+test('MA-C1 从 Bank 按日期翻日记，从新到旧每页一篇', async t => {
+  const f = await fixture(t, {memory:true, life:false, economy:false});
+  const records = f.host.records.forWorkspace('world');
+  assert.ok(await records.awaitWriteReady());
+  for (const [day, body] of [['2026-11-13','第一天的合成日记。'], ['2026-11-14','第二天的合成日记。']]) {
+    const result = await records.write({record:'diary', key:day, bytes:Buffer.from(body),
+      requestId:'ma-c1-' + day, openDays:[day], source:'owner'});
+    assert.equal(result.status, 'written');
+  }
+  const turn = await f.begin('owner-b', owner('请翻看合成日记。'));
+  const browse = options => f.tool(turn, 'pet_memory_browse', {what:'日记', ...options});
+  const range = {from:'2026-11-13', to:'2026-11-14'};
+  const newest = await browse(range);
+  assert.match(newest, /2026-11-14 的日记\n第二天的合成日记。/);
+  assert.doesNotMatch(newest, /第一天/);
+  const cursor = newest.match(/cursor=([\w-]+)/)?.[1];
+  assert.ok(cursor);
+  const oldest = await browse({...range, cursor});
+  assert.match(oldest, /2026-11-13 的日记\n第一天的合成日记。\n（已到末尾）/);
+  assert.match(await browse({day:'2026-11-13'}), /第一天的合成日记。/);
+  await assert.rejects(browse({day:'2026-02-31'}), /有效的日期/);
+  await f.end(turn);
+});
+
+test('MA-C2 回想、翻看和人物工具零命中都有定稿提示', async t => {
+  const f = await fixture(t, {memory:true, life:false, economy:false});
+  const turn = await f.begin('owner-b', owner('Quartz seed.'));
+  const prompt = '没找到。可以换个说法，或者按人、按日期用 pet_memory_browse 翻原话和日记；没找到不代表没发生过。';
+  assert.equal(await f.tool(turn, 'pet_memory_recall', {query:'998198917'}), prompt);
+  assert.equal(await f.tool(turn, 'pet_memory_browse', {what:'原话', day:'1999-01-01'}), prompt);
+  assert.equal(await f.tool(turn, 'pet_memory_people', {name:'毫无对应的人名'}), prompt);
+  await f.end(turn);
+});

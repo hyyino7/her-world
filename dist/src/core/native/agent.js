@@ -98,6 +98,8 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         return workspace?.path === scope.path ? workspace.sessionIds : undefined;
     };
     host.native.browseSessions = knownBrowseSessions;
+    const browseDiaryRecords = (scope) => host.records.forWorkspace(scope.workspaceId);
+    host.native.browseDiaryRecords = browseDiaryRecords;
     const sameNativeScope = (id, expected) => matchesNativeScope(nativeScopeFor(id), expected);
     const currentExtensions = (saved) => [...saved.extensionAdmissions].every(lease => lease.isCurrent());
     const currentTurn = (id, saved) => sameNativeScope(id, saved.scope)
@@ -696,6 +698,8 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
             host.native.resolveNativeScope = undefined;
         if (host.native.browseSessions === knownBrowseSessions)
             host.native.browseSessions = undefined;
+        if (host.native.browseDiaryRecords === browseDiaryRecords)
+            host.native.browseDiaryRecords = undefined;
         agents.clear();
         turns.clear();
         inputs.clear();

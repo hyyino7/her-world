@@ -12,7 +12,7 @@ import { VoiceTable } from '../tables/voice.js';
 import { UsageEvidence } from '../usage/evidence.js';
 import { ConsoleTable } from '../tables/console.js';
 import { type Attention } from '../attention.js';
-import type { RecordKind } from '../../memory/records/store.js';
+import type { MemoryRecords, RecordKind } from '../../memory/records/store.js';
 export declare const OWNER_LIFE_TOOL_SOURCES: readonly ("life" | "owner" | "review")[];
 export interface NativeScope extends CompanionBinding {
     guest: boolean;
@@ -50,6 +50,7 @@ export declare class CoreNative {
     memory?: NativeMemory;
     private memoryEnabled;
     readonly toolTable: CompanionToolTable;
+    browseDiaryRecords?: (scope: NativeScope) => MemoryRecords;
     browseSessions?: (scope: NativeScope) => readonly string[] | undefined;
     readonly sourceTable: SourceAdapterTable<NativeSourceContext>;
     readonly companionPorts: CompanionPorts;

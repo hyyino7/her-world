@@ -3,9 +3,10 @@ import { type EvidenceOccasion } from '../contracts/common.js';
 import type { CoreRuntime } from '../core/runtime.js';
 import type { Decision, Dependencies, ValidationItem } from './client.js';
 export declare const browseOccasions: readonly ["当面", "Room", "桌宠", "生活"];
-export declare const browseKinds: readonly ["原话", "情节"];
+export declare const browseKinds: readonly ["原话", "情节", "日记"];
 export declare const browseSpeakers: readonly ["主人", "我"];
-export declare const unavailableBrowse = "\u8FD9\u6BB5\u65F6\u95F4\u91CC\u6CA1\u6709\u627E\u5230\u7B26\u5408\u7684\u5185\u5BB9\u3002\u53EF\u4EE5\u653E\u5BBD\u65F6\u95F4\u6216\u53BB\u6389\u6761\u4EF6\u518D\u627E\uFF1B\u6CA1\u627E\u5230\u4E0D\u4EE3\u8868\u6CA1\u53D1\u751F\u8FC7\u3002\n\u90E8\u5206\u5185\u5BB9\u6682\u65F6\u65E0\u6CD5\u6821\u9A8C\uFF0C\u6CA1\u6709\u5217\u51FA\u3002";
+export declare const memoryNotFound = "\u6CA1\u627E\u5230\u3002\u53EF\u4EE5\u6362\u4E2A\u8BF4\u6CD5\uFF0C\u6216\u8005\u6309\u4EBA\u3001\u6309\u65E5\u671F\u7528 pet_memory_browse \u7FFB\u539F\u8BDD\u548C\u65E5\u8BB0\uFF1B\u6CA1\u627E\u5230\u4E0D\u4EE3\u8868\u6CA1\u53D1\u751F\u8FC7\u3002";
+export declare const unavailableBrowse = "\u6CA1\u627E\u5230\u3002\u53EF\u4EE5\u6362\u4E2A\u8BF4\u6CD5\uFF0C\u6216\u8005\u6309\u4EBA\u3001\u6309\u65E5\u671F\u7528 pet_memory_browse \u7FFB\u539F\u8BDD\u548C\u65E5\u8BB0\uFF1B\u6CA1\u627E\u5230\u4E0D\u4EE3\u8868\u6CA1\u53D1\u751F\u8FC7\u3002\n\u90E8\u5206\u5185\u5BB9\u6682\u65F6\u65E0\u6CD5\u6821\u9A8C\uFF0C\u6CA1\u6709\u5217\u51FA\u3002";
 export interface MemoryBrowseQuery {
     what?: string;
     day?: string;
@@ -30,6 +31,8 @@ interface BrowseReader {
     capture(ids: string[]): Promise<void>;
     validate(items: readonly ValidationItem[]): Promise<Record<string, Decision>>;
     episodes(): Promise<WrittenEpisode[]>;
+    diaryDates?(): Promise<string[]>;
+    diary?(day: string): Promise<string | undefined>;
 }
 export interface DialogueQuery {
     day?: string;

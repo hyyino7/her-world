@@ -5,8 +5,9 @@ import { canonical, check, digest, reject } from '../storage.js';
 import { finalReply } from '../upstream/messages.js';
 import { sameHomeBinding } from '../home-binding.js';
 import { preferences } from '../preferences.js';
+import { recordDiaryDates } from '../../memory/records/journal.js';
 import { replayWithdrawalLog, takeWithdrawalMessages } from '../../memory/withdrawal-log.js';
-import { browseMemory, searchArchiveDialogue, unavailableBrowse } from '../../memory/browse.js';
+import { browseMemory, memoryNotFound, searchArchiveDialogue, unavailableBrowse } from '../../memory/browse.js';
 export function formatOpening(projection, ownerAt, now, zone, name) {
     const { people, notes, dialogue } = projection ?? { people: [], notes: [], dialogue: [] };
     const time = (at) => formatLocalTime(new Date(at), zone).slice(0, 16).replace('T', ' ');
@@ -143,7 +144,7 @@ export class NativeMemory {
                 role: role === 'user_statement' ? 'user' : role === 'agent_inference' ? 'assistant' : 'source', text,
             })), ...(row.evidence_quotes?.length ? { evidenceQuotes: row.evidence_quotes.map(({ speaker, text }) => ({ speaker, text })) } : {}) };
     }
-    async browse(input, expected, sessions) {
+    async browse(input, expected, sessions, diaries) {
         const binding = this.binding(expected), bank = binding.storageId, connection = this.connection;
         try {
             await this.connect({ id: binding.workspaceId, path: binding.path }, binding);
@@ -160,6 +161,11 @@ export class NativeMemory {
             capture: ids => this.capture(ids, binding),
             async validate(items) { return connection.validateEach(items, bank); },
             episodes: () => connection.call('written_episodes', {}, bank),
+            diaryDates: diaries && (() => recordDiaryDates(diaries())),
+            diary: diaries && (async (day) => {
+                const entry = await diaries().read({ record: 'diary', key: day });
+                return entry?.textError ?? entry?.text ?? undefined;
+            }),
         });
         this.assertBinding(binding);
         return result;
@@ -336,7 +342,7 @@ export class NativeMemory {
         this.assertBinding(binding);
         check(epoch && this.connection.eligibilityEpoch(binding.storageId) === epoch, 'Memory recall changed before publication');
         const dependencies = { sources, memories: projected.records.flatMap(record => record.dependencies.memories) };
-        this.contextBySession.set(sessionId, { text: projected.text, binding, epoch: epoch, dependencies });
+        this.contextBySession.set(sessionId, { text: projected.records.length ? projected.text : memoryNotFound, binding, epoch: epoch, dependencies });
         return sources.map(source => source.id);
     }
     async detail(memoryId, binding) {

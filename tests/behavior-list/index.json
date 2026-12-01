@@ -7,6 +7,24 @@
   },
   "entries": [
     {
+      "id": "MA-C1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-C1 从 Bank 按日期翻日记，从新到旧每页一篇",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-C2",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-C2 回想、翻看和人物工具零命中都有定稿提示",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
       "id": "MA-A1",
       "categories": [],
       "level": "L3",
