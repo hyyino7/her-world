@@ -127,7 +127,7 @@ export class MemoryRecords {
         }
         this.assertCurrent();
         const entry = saved.entry ? fromBank(saved.entry) : undefined;
-        if (!publish || !entry || !['written', 'existing'].includes(saved.status))
+        if (!publish || !entry || (saved.status !== 'written' && saved.status !== 'existing'))
             return { status: saved.status, entry };
         let exported = false;
         try {
@@ -149,7 +149,7 @@ export class MemoryRecords {
         return this.write({ ...identity, bytes: previous.bytes, expected, requestId, source: 'restore', validate });
     }
     async close() {
-        this.sealed = true;
+        this.seal();
         await Promise.allSettled(this.pending);
         if (this.mode !== 'bank')
             return;
@@ -158,6 +158,7 @@ export class MemoryRecords {
             if (entry.target_version !== null)
                 await exportRecord(this, entry);
     }
+    seal() { this.sealed = true; }
     writeFile(input) {
         input.validate?.();
         const { record, key, bytes, expected, openDays, missingDays, requestId, source } = input;
@@ -171,6 +172,9 @@ export class MemoryRecords {
         if (record === 'self-snapshot')
             partial = clearSnapshotPartial(file, key);
         const entry = this.readFile(identity), current = entry?.version ?? '0';
+        if (input.expectedFileRevision !== undefined &&
+            ('sha256:' + sha256(Buffer.from(entry?.text ?? ''))) !== input.expectedFileRevision)
+            return { status: 'stale', entry };
         if (record === 'self-snapshot' && entry)
             return { status: 'existing', entry, exported: true };
         if (record === 'diary' && source !== 'migrated' && source !== 'reupgrade' && !openDays?.includes(key)) {

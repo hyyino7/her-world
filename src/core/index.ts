@@ -40,8 +40,9 @@ export function createCore(config:CoreConfig) {
     observe:(observer:typeof runtime.onChange)=>{runtime.onChange=observer;},
     workspace,native,records,
     close:async()=>{
+      records.seal();
       try{await native.close();}
-      finally{try{records.close();await native.memory?.close();}finally{runtime.close();}}
+      finally{try{await records.close();}finally{try{await native.memory?.close();}finally{runtime.close();}}}
     },
   };
   native.consoleOperations.register('core', coreConsoleOperations(host));

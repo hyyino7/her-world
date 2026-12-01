@@ -40,16 +40,21 @@ export function createCore(config) {
         observe: (observer) => { runtime.onChange = observer; },
         workspace, native, records,
         close: async () => {
+            records.seal();
             try {
                 await native.close();
             }
             finally {
                 try {
-                    records.close();
-                    await native.memory?.close();
+                    await records.close();
                 }
                 finally {
-                    runtime.close();
+                    try {
+                        await native.memory?.close();
+                    }
+                    finally {
+                        runtime.close();
+                    }
                 }
             }
         },

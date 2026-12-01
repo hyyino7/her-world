@@ -63,7 +63,7 @@ export function coreConsoleOperations(host: PetCoreHost) {
       const input = object(call.input, writing ? ['workspaceId', 'expectedRevision', 'text'] : ['workspaceId']);
       const id = requiredText(input.workspaceId, 200);
       call.checkBinding(id);
-      return writing ? host.records.saveSelf(id, requiredText(input.expectedRevision, 256), input.text as string, call.validate)
+      return writing ? host.records.saveSelf(id, requiredText(input.expectedRevision, 256), input.text as string, call.validate, call.requestId)
         : host.records.readSelf(id);
     },
     async companion(call: ConsoleCall) {

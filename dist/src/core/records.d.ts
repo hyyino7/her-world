@@ -2,6 +2,7 @@ import type { CoreWorkspace } from './workspace.js';
 import type { CoreNative } from './native/conversation.js';
 import type { ActivityReader } from './tables/companion-ports.js';
 import { companionRecordPaths } from './record-paths.js';
+import { MemoryRecords } from '../memory/records/store.js';
 /** The original diary reader and album store, owned by Core rather than a scheduler. */
 export declare class CompanionRecordLibrary {
     readonly root: string;
@@ -49,6 +50,7 @@ export declare class CoreRecords {
     private workspace;
     private native;
     private closed;
+    private active?;
     private current?;
     private lookup;
     readonly timeZone: string;
@@ -61,7 +63,8 @@ export declare class CoreRecords {
         revision: string;
         path: string;
     }>;
-    saveSelf(workspaceId: string, expectedRevision: string, value: string, validate?: () => void): Promise<{
+    forWorkspace(workspaceId: string): MemoryRecords;
+    saveSelf(workspaceId: string, expectedRevision: string, value: string, validate?: () => void, requestId?: string): Promise<{
         text: string;
         revision: string;
         path: string;
@@ -107,6 +110,7 @@ export declare class CoreRecords {
         diaries?: undefined;
         removed?: undefined;
     }>;
-    close(): void;
+    seal(): void;
+    close(): Promise<void>;
 }
 export {};

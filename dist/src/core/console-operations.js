@@ -52,7 +52,7 @@ export function coreConsoleOperations(host) {
                 const input = object(call.input, writing ? ['workspaceId', 'expectedRevision', 'text'] : ['workspaceId']);
                 const id = requiredText(input.workspaceId, 200);
                 call.checkBinding(id);
-                return writing ? host.records.saveSelf(id, requiredText(input.expectedRevision, 256), input.text, call.validate)
+                return writing ? host.records.saveSelf(id, requiredText(input.expectedRevision, 256), input.text, call.validate, call.requestId)
                     : host.records.readSelf(id);
             },
             async companion(call) {

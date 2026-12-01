@@ -25,6 +25,7 @@ export interface RecordWrite extends RecordKey {
     requestId: string;
     source: RecordSource;
     expected?: string;
+    expectedFileRevision?: string;
     openDays?: readonly string[];
     missingDays?: readonly string[];
     validate?: () => void;
@@ -75,6 +76,7 @@ export declare class MemoryRecords {
     writeBank(input: RecordWrite, publish?: boolean): Promise<RecordReceipt>;
     restorePrevious(expected: string, requestId: string, validate?: () => void): Promise<RecordReceipt>;
     close(): Promise<void>;
+    seal(): void;
     private writeFile;
 }
 export {};

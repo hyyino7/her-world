@@ -18,6 +18,7 @@ export interface RecordEntry extends RecordKey {
 }
 export interface RecordWrite extends RecordKey {
   bytes: Buffer; requestId: string; source: RecordSource; expected?: string;
+  expectedFileRevision?: string;
   openDays?: readonly string[]; missingDays?: readonly string[];
   validate?: () => void;
 }
@@ -142,7 +143,7 @@ export class MemoryRecords {
     }
     this.assertCurrent();
     const entry = saved.entry ? fromBank(saved.entry) : undefined;
-    if (!publish || !entry || !['written', 'existing'].includes(saved.status)) return {status:saved.status, entry};
+    if (!publish || !entry || (saved.status !== 'written' && saved.status !== 'existing')) return {status:saved.status, entry};
     let exported = false;
     try { await exportRecord(this, identity); exported = true; }
     catch { this.assertCurrent(); }
@@ -158,12 +159,14 @@ export class MemoryRecords {
   }
 
   async close() {
-    this.sealed = true;
+    this.seal();
     await Promise.allSettled(this.pending);
     if (this.mode !== 'bank') return;
     const {exports} = await this.bankIndex();
     for (const entry of exports) if (entry.target_version !== null) await exportRecord(this, entry);
   }
+
+  seal() { this.sealed = true; }
 
   private writeFile(input: RecordWrite): RecordReceipt {
     input.validate?.();
@@ -175,6 +178,8 @@ export class MemoryRecords {
     let partial: string | undefined;
     if (record === 'self-snapshot') partial = clearSnapshotPartial(file, key);
     const entry = this.readFile(identity), current = entry?.version ?? '0';
+    if (input.expectedFileRevision !== undefined &&
+        ('sha256:' + sha256(Buffer.from(entry?.text ?? ''))) !== input.expectedFileRevision) return {status:'stale', entry};
     if (record === 'self-snapshot' && entry) return {status:'existing', entry, exported:true};
     if (record === 'diary' && source !== 'migrated' && source !== 'reupgrade' && !openDays?.includes(key)) {
       if (!missingDays?.includes(key) || entry) return {status:'closed'};

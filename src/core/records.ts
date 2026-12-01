@@ -1,15 +1,15 @@
-import { constants, closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { createPhotoStore } from '../world/photos.js';
 import type { PhotoStore } from '../world/life/photos.js';
-import { durableWrite } from '../world/life/lifeStore.js';
 import { sameHomeBinding } from './home-binding.js';
-import type { CoreWorkspace } from './workspace.js';
+import type { CoreWorkspace, HomeBinding } from './workspace.js';
 import type { CoreNative } from './native/conversation.js';
 import type { ActivityReader, CompanionBinding } from './tables/companion-ports.js';
 import { COMPANION_ALBUM_FILES, checked, companionRecordPaths, prepareRecordDirectory } from './record-paths.js';
 import { checkJournalDay, diaryDates, readSelf } from '../memory/records/journal.js';
-import { readCompanionWriting, companionWritingFile, type CompanionWritingScope } from '../memory/records/companion-writing.js';
+import { readCompanionWriting, type CompanionWritingScope } from '../memory/records/companion-writing.js';
+import {MemoryRecords, RECORDS_UNAVAILABLE} from '../memory/records/store.js';
 import { bytesDigest, check } from './storage.js';
 
 /** The original diary reader and album store, owned by Core rather than a scheduler. */
@@ -44,6 +44,7 @@ type NativeWorkspace = {path: string; sessionIds: readonly string[]};
 
 export class CoreRecords {
   private closed = false;
+  private active?: {binding:HomeBinding; records:MemoryRecords};
   private current?: {id:string; root:string; library:CompanionRecordLibrary};
   private lookup: (id:string) => NativeWorkspace | undefined = () => undefined;
   readonly timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -66,40 +67,32 @@ export class CoreRecords {
   async readSelf(workspaceId:string) {
     return readSelf({workspace:this.workspace}, this.scope(workspaceId));
   }
-  async saveSelf(workspaceId:string, expectedRevision:string, value:string, validate?: () => void) {
-    const home = this.workspace.homeScope();
-    const assertCurrent = () => {
-      validate?.();
-      if (this.closed || home?.workspaceId !== workspaceId || !sameHomeBinding(this.workspace.homeScope(), home))
-        throw {code:'STALE_BINDING'};
-    };
-    assertCurrent();
+  forWorkspace(workspaceId: string) {
+    const binding = this.workspace.homeScope();
+    if (this.closed || binding?.workspaceId !== workspaceId) throw {code:'STALE_BINDING'};
+    if (this.active && sameHomeBinding(this.active.binding, binding)) return this.active.records;
+    this.active?.records.seal();
+    const records = new MemoryRecords({workspace:this.workspace}, this.scope(workspaceId), () => {
+      if (this.closed || !sameHomeBinding(this.workspace.homeScope(), binding)) throw {code:'STALE_BINDING'};
+    });
+    this.active = {binding, records};
+    return records;
+  }
+  async saveSelf(workspaceId:string, expectedRevision:string, value:string, validate?: () => void, requestId: string = randomUUID()) {
+    validate?.();
     check(typeof value === 'string' && Buffer.byteLength(value) <= 64 * 1024, 'Invalid self-description');
-    const current = await this.readSelf(workspaceId);
-    assertCurrent();
-    if (current.revision !== expectedRevision) throw {code:'STALE_REVISION'};
-    const scope = this.scope(workspaceId), file = companionWritingFile({workspace:this.workspace}, scope, 'self.md');
-    check(file === current.path, 'Companion writing binding changed');
-    // readStable verifies the asynchronous snapshot, not a later save. Compare
-    // again in the same synchronous boundary as the write so two old forms
-    // cannot both succeed after awaiting that snapshot.
-    let latest = '', fd: number | undefined;
-    try {fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);}
-    catch (error) {if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;}
-    if (fd !== undefined) try {
-      const stat = fstatSync(fd);
-      check(stat.isFile() && stat.nlink === 1, 'Companion self-description is invalid');
-      // The prior stable reader accepts at most 2 MiB; a larger replacement is
-      // already a stale snapshot and must not be loaded during the final CAS.
-      if (stat.size > 2 * 1024 * 1024) throw {code:'STALE_REVISION'};
-      latest = new TextDecoder('utf-8', {fatal:true}).decode(readFileSync(fd)).replace(/^\ufeff/, '');
-      const after = fstatSync(fd);
-      if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw {code:'STALE_REVISION'};
-    } finally {closeSync(fd);}
-    if (bytesDigest(Buffer.from(latest)) !== expectedRevision) throw {code:'STALE_REVISION'};
-    assertCurrent();
-    durableWrite(file, value);
-    return {text:value, revision:bytesDigest(Buffer.from(value)), path:file};
+    const records = this.forWorkspace(workspaceId);
+    const identity = {record:'self', key:'self'} as const;
+    const fileMode = records.mode === 'file';
+    const receipt = await records.write({...identity, bytes:Buffer.from(value), requestId, source:'console',
+      expected: fileMode ? records.readFile(identity)?.version ?? '0' : expectedRevision,
+      expectedFileRevision: fileMode ? expectedRevision : undefined, validate});
+    records.assertCurrent();
+    if (receipt.status === 'stale') throw {code:'STALE_REVISION'};
+    if (receipt.status === 'unavailable') throw {code:'MEMORY_UNAVAILABLE', message:RECORDS_UNAVAILABLE};
+    if (receipt.status !== 'written' || !receipt.entry) throw Error('这次写入结果未知，先读一下当前版本再决定。');
+    return {text:value, revision:fileMode ? bytesDigest(Buffer.from(value)) : receipt.entry.version,
+      path:join(records.scope.directory, 'self.md')};
   }
   async library(workspaceId:string, operation:RecordOperation, input?:unknown) {
     const library = this.getLibrary(workspaceId), current = this.lookup(workspaceId);
@@ -140,5 +133,14 @@ export class CoreRecords {
     if (!image) throw {code:'NOT_FOUND'};
     return {mediaType:image.ref.mediaType, data:Buffer.from(image.data).toString('base64')};
   }
-  close() {this.closed=true; this.current?.library.close(); this.current=undefined;}
+  seal() { this.active?.records.seal(); }
+  async close() {
+    try {
+      if (this.active && sameHomeBinding(this.active.binding, this.workspace.homeScope())) await this.active.records.close();
+    } finally {
+      this.closed = true;
+      this.current?.library.close();
+      this.current = undefined;
+    }
+  }
 }
