@@ -1,5 +1,5 @@
 import { type CoreStore } from '../core/storage.js';
-import type { MemoryConnection } from './client.js';
+import type { MemoryConnection, MemoryScope } from './client.js';
 export type WithdrawalScope = {
     ids: string[];
     tombstones: {
@@ -28,5 +28,9 @@ export interface WithdrawalEntry {
     settledAt?: string;
 }
 export declare function requestWithdrawal(store: CoreStore, connection: MemoryConnection, bankId: string, opId: string, memoryId: unknown, expectedVersion: unknown, validate: () => void): Promise<string>;
-export declare function settleWithdrawalIntents(store: CoreStore, connection: MemoryConnection, bankId: string, validate: () => void): Promise<WithdrawalEntry[]>;
+export declare function settleWithdrawalIntents(store: CoreStore, connection: MemoryConnection, bankId: string, validate: () => void): Promise<{
+    entries: WithdrawalEntry[];
+    unresolved: number;
+}>;
+export declare function replayWithdrawalLog(store: CoreStore, connection: MemoryConnection, scope: Readonly<MemoryScope>, validate: () => void): Promise<string[]>;
 export {};

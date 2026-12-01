@@ -1139,6 +1139,72 @@ class MemoryPort:
                 conn.execute("UPDATE pet_withdrawal_op SET result_json=? WHERE op_id=?", (json.dumps(result), op_id))
             return result
 
+    def replay_withdrawal(self, scope: dict, *, op_id: str, memory_id: str, expected_version: int,
+                          authorized: dict, original_bank: dict) -> dict:
+        self.authorize(scope)
+        if original_bank != scope or not isinstance(authorized, dict) or set(authorized) != {"ids", "tombstones"}:
+            raise PermissionError("withdrawal evidence is outside this Bank")
+        ids = authorized["ids"]
+        tombstones = authorized["tombstones"]
+        if not isinstance(ids, list) or not all(isinstance(item, str) and item for item in ids) or memory_id not in ids:
+            raise ValueError("invalid withdrawal evidence identities")
+        if not isinstance(tombstones, list) or not tombstones or any(
+            not isinstance(key, dict) or set(key) != {"root", "hash"} or
+            not isinstance(key["root"], str) or not key["root"] or
+            not isinstance(key["hash"], str) or (key["hash"] and not re.fullmatch(r"[0-9a-f]{64}", key["hash"]))
+            for key in tombstones
+        ):
+            raise ValueError("invalid withdrawal evidence tombstones")
+        keys = {(key["root"], key["hash"]) for key in tombstones}
+        roots = {root for root, _ in keys}
+        with self.service.db.transaction() as conn:
+            proof = self.withdrawal_op_row(conn, op_id)
+            if proof:
+                receipt = json.loads(proof["result_json"])
+                if (json.loads(proof["scope_json"]) != scope or proof["memory_id"] != memory_id or
+                    proof["expected_version"] != expected_version or receipt.get("scope") != authorized or
+                    receipt["state"] not in ("accepted", "completed")):
+                    raise PermissionError("withdrawal evidence does not match Bank receipt")
+            found = False
+            changed = False
+            banks = {key: {"personal"} for key in keys}
+            for ident in ids:
+                try:
+                    memory = self.service.get_memory(ident)
+                except NotFoundError:
+                    observation = conn.execute("SELECT metadata_json FROM observations WHERE id=?", (ident,)).fetchone()
+                    if observation and json.loads(observation["metadata_json"]).get("pet_scope") == scope:
+                        found = True
+                    continue
+                if memory.get("metadata", {}).get("pet_scope") != scope:
+                    raise PermissionError("foreign memory in withdrawal evidence")
+                found = True
+                actual = self.withdrawal_keys(memory)
+                for key in actual & keys:
+                    if key[1]:
+                        banks[key].add(memory.get("bank_id") or "personal")
+                previous = self.service._idempotent_get(conn, f"withdraw:{ident}:0", "withdrawal")
+                if memory["status"] != "invalidated" or not previous or previous.get("state") != "settled":
+                    if any(key not in keys and (key[0], "") not in keys for key in actual):
+                        raise ConflictError("restored memory has evidence outside the authorized withdrawal")
+                    if self.service.forget_memory(ident)["withdrawal_state"] != "settled":
+                        raise ConflictError("withdrawal cascade or tombstones remain incomplete")
+                    changed = True
+            for root in roots:
+                source = self.source(root)
+                if source and source["metadata"].get("pet_scope") == scope:
+                    found = True
+            for (root, digest), partitions in banks.items():
+                for bank_id in partitions:
+                    if not conn.execute("""SELECT 1 FROM source_revision_tombstones
+                        WHERE bank_id=? AND root_source_id=? AND content_hash=?""", (bank_id, root, digest)).fetchone():
+                        self.derivations.record_tombstone(root_source_id=root, content_hash=digest,
+                            bank_id=bank_id, reason="authorized_forget", actor="forget_memory")
+                        changed = True
+            # The presence of all exact tombstones makes repeated startup on the
+            # same restored Bank a no-op, including targets created after its backup.
+            return {"replayed": changed and found and not proof, "missing": changed and not found}
+
     def withdraw(self, scope: dict, *, memory_id: str, expected_version: int) -> dict:
         self.authorize(scope)
         with self.service.db.transaction():

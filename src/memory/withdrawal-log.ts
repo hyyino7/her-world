@@ -1,5 +1,5 @@
 import {canonical, check, now, type CoreStore} from '../core/storage.js';
-import type {MemoryConnection} from './client.js';
+import type {MemoryConnection, MemoryScope} from './client.js';
 
 const withdrawalLog = 'memory-withdrawal-log';
 export type WithdrawalScope = {ids:string[]; tombstones:{root:string; hash:string}[]};
@@ -59,6 +59,7 @@ export async function requestWithdrawal(store: CoreStore, connection: MemoryConn
 export async function settleWithdrawalIntents(store: CoreStore, connection: MemoryConnection,
   bankId: string, validate: () => void) {
   const entries = () => store.all<WithdrawalEntry>(withdrawalLog).filter(entry => entry.bankId === bankId);
+  let unresolved = 0;
   for (const entry of entries()) {
     if (entry.state !== 'intent' && entry.state !== 'accepted') continue;
     validate();
@@ -66,11 +67,39 @@ export async function settleWithdrawalIntents(store: CoreStore, connection: Memo
     validate();
     if (!result) throw Error('Invalid Bank withdrawal status');
     if ('found' in result && result.found === false) {
-      if (entry.state === 'intent') store.transaction(() => store.put(withdrawalLog, entry.opId,
-        {...entry, state:'unresolved', settledAt:now()}));
+      if (entry.state === 'intent') {
+        store.transaction(() => store.put(withdrawalLog, entry.opId, {...entry, state:'unresolved', settledAt:now()}));
+        unresolved++;
+      }
     } else {
       recordReceipt(store, entry, result as WithdrawalReceipt);
     }
   }
-  return entries();
+  return {entries:entries(), unresolved};
+}
+
+
+export async function replayWithdrawalLog(store: CoreStore, connection: MemoryConnection,
+  scope: Readonly<MemoryScope>, validate: () => void) {
+  const {bankId, companionId, scopeId} = scope;
+  const {entries, unresolved} = await settleWithdrawalIntents(store, connection, bankId, validate);
+  let replayed = 0, missing = 0;
+  for (const entry of entries) {
+    if (entry.state !== 'accepted' && entry.state !== 'completed') continue;
+    validate();
+    const result = await connection.call<{replayed:boolean; missing:boolean}>('replay_withdrawal', {
+      op_id:entry.opId, memory_id:entry.memoryId, expected_version:entry.expectedVersion, authorized:entry.scope,
+      original_bank:{companionId, scopeId, workspaceId:bankId},
+    }, bankId);
+    validate();
+    if (!result || typeof result.replayed !== 'boolean' || typeof result.missing !== 'boolean')
+      throw Error('撤回补做回执读不出来');
+    if (result.replayed) replayed++;
+    if (result.missing) missing++;
+  }
+  return replayed || missing || unresolved ? [
+    `恢复备份后补做了 ${replayed} 条撤回。`,
+    ...(missing ? [`另有 ${missing} 条在备份里找不到，无需处理。`] : []),
+    ...(unresolved ? [`另有 ${unresolved} 条撤回在恢复前没确认是否生效，没有自动补做，需要的话请重新撤回。`] : []),
+  ] : [];
 }
