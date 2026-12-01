@@ -1,6 +1,7 @@
 import { closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
+import { recordPath } from './store.js';
 export const fileStat = (file) => lstatSync(file, { throwIfNoEntry: false });
 export const sameInode = (left, right) => left?.dev === right.dev && left.ino === right.ino;
 export function syncRecordDirectory(path, expected) {
@@ -72,5 +73,32 @@ export function clearSnapshotPartial(target, day) {
         }
     }
     return partial;
+}
+const publishing = new Map();
+export async function exportRecord(records, key) {
+    const file = join(records.scope.directory, recordPath(key));
+    const pending = (publishing.get(file) ?? Promise.resolve()).catch(() => { }).then(async () => {
+        let entry = await records.readBank(key);
+        while (entry) {
+            const confirmation = { record: key.record, key: key.key, version: Number(entry.version), sha256: entry.sha256 };
+            if (await records.call('record_export_begin', confirmation)) {
+                const actual = records.file(key);
+                publishRecord(actual, entry.bytes, () => records.file(key));
+                await records.call('record_export_confirm', confirmation);
+            }
+            const latest = await records.readBank(key);
+            if (latest?.version === entry.version)
+                break;
+            entry = latest;
+        }
+    });
+    publishing.set(file, pending);
+    try {
+        await pending;
+    }
+    finally {
+        if (publishing.get(file) === pending)
+            publishing.delete(file);
+    }
 }
 //# sourceMappingURL=export.js.map

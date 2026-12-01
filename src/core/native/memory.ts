@@ -5,6 +5,7 @@ import { canonical, check, digest, reject } from '../storage.js';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
 import { finalReply } from '../upstream/messages.js';
 import { preferences } from '../preferences.js';
+import type {RecordBank} from '../../memory/records/store.js';
 import { browseMemory, searchArchiveDialogue, unavailableBrowse, type DialogueQuery, type MemoryBrowseQuery,
   type WrittenEpisode } from '../../memory/browse.js';
 
@@ -65,6 +66,20 @@ export class NativeMemory {
     await this.connect(bound.target,binding);
     this.assertBinding(binding);
     return { bankId, settings, binding };
+  }
+  async openRecordBank(expected: {workspaceId: string; path: string; storageId: string}, assertHome: () => void): Promise<RecordBank> {
+    const binding = this.binding(expected), connection = this.connection;
+    assertHome();
+    await this.connect({id:binding.workspaceId, path:binding.path}, binding);
+    const checkBank = () => { assertHome(); this.assertBinding(binding); };
+    checkBank();
+    return async <T>(operation: string, args: Record<string, unknown> = {}, validate?: () => void): Promise<T> => {
+      checkBank();
+      validate?.();
+      const result = await connection.call<T>(operation, args, binding.storageId);
+      checkBank();
+      return result;
+    };
   }
   /** Owner archive reads use the same Bank and eligibility rules as chat.
    * Browsing has no chat session and does not record conversation dependencies. */

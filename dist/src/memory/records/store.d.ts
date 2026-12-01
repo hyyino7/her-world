@@ -35,6 +35,25 @@ export interface RecordReceipt {
     exported?: boolean;
 }
 export type RecordHost = Pick<PetCoreHost, 'workspace'>;
+export type RecordBank = <T>(operation: string, input?: Record<string, unknown>, validate?: () => void) => Promise<T>;
+export interface BankRecord extends RecordKey {
+    version: number;
+    sha256: string;
+    size: number;
+    nonempty: boolean;
+    request_id: string;
+}
+export interface ExportReceipt extends RecordKey {
+    path: string;
+    confirmed_version: number | null;
+    confirmed_sha256: string | null;
+    target_version: number | null;
+    target_sha256: string | null;
+}
+interface BankIndex {
+    records: BankRecord[];
+    exports: ExportReceipt[];
+}
 export declare function recordPath({ record, key }: RecordKey): string;
 export declare function readRecordFile(checkPath: () => string, limit?: number): NonSharedBuffer | undefined;
 export declare class MemoryRecords {
@@ -42,10 +61,20 @@ export declare class MemoryRecords {
     readonly scope: CompanionWritingScope;
     readonly assertCurrent: () => void;
     mode: RecordMode;
+    bank?: RecordBank;
+    private sealed;
+    private readonly pending;
     constructor(host: RecordHost, scope: CompanionWritingScope, assertCurrent: () => void);
     file(key: RecordKey): string;
     readFile(key: RecordKey): RecordEntry | undefined;
-    read(key: RecordKey): Promise<RecordEntry | undefined>;
+    read(key: RecordKey, version?: string): Promise<RecordEntry | undefined>;
+    readBank({ record, key }: RecordKey, version?: string): Promise<RecordEntry | undefined>;
+    call<T>(operation: string, input?: Record<string, unknown>, validate?: () => void): Promise<T>;
+    bankIndex(): Promise<BankIndex>;
     write(input: RecordWrite): Promise<RecordReceipt>;
+    writeBank(input: RecordWrite, publish?: boolean): Promise<RecordReceipt>;
+    restorePrevious(expected: string, requestId: string, validate?: () => void): Promise<RecordReceipt>;
+    close(): Promise<void>;
     private writeFile;
 }
+export {};

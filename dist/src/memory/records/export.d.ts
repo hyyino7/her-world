@@ -1,4 +1,5 @@
 import { linkSync, type Stats } from 'node:fs';
+import { type MemoryRecords, type RecordKey } from './store.js';
 export declare const fileStat: (file: string) => Stats | undefined;
 export declare const sameInode: (left: Stats | undefined, right: Stats) => boolean;
 export declare function syncRecordDirectory(path: string, expected: Stats): void;
@@ -6,3 +7,4 @@ export declare function syncRecordDirectory(path: string, expected: Stats): void
  * and publishing a first snapshot. Keep the parent pinned through publication. */
 export declare function publishRecord(file: string, contents: Buffer, checkPath: () => unknown, link?: typeof linkSync, partial?: string): void;
 export declare function clearSnapshotPartial(target: string, day: string): string;
+export declare function exportRecord(records: MemoryRecords, key: RecordKey): Promise<void>;

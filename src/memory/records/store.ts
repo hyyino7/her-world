@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {closeSync, constants, fstatSync, linkSync, openSync, readFileSync} from 'node:fs';
 import type {PetCoreHost} from '../../core/index.js';
 import {companionWritingFile, type CompanionWritingScope} from './companion-writing.js';
-import {clearSnapshotPartial, fileStat, publishRecord, sameInode} from './export.js';
+import {clearSnapshotPartial, exportRecord, fileStat, publishRecord, sameInode} from './export.js';
 
 export const RECORD_BYTES = 2 * 1024 * 1024;
 export const RECORD_TEXT_ERROR = '这一份不是有效的文字，只能按原样导出。';
@@ -26,6 +26,20 @@ export interface RecordReceipt {
   entry?: RecordEntry; exported?: boolean;
 }
 export type RecordHost = Pick<PetCoreHost, 'workspace'>;
+export type RecordBank = <T>(operation: string, input?: Record<string, unknown>, validate?: () => void) => Promise<T>;
+export interface BankRecord extends RecordKey {
+  version: number; sha256: string; size: number; nonempty: boolean; request_id: string;
+}
+interface BankEntry extends BankRecord {bytes: string; text: string | null; text_error?: string}
+export interface ExportReceipt extends RecordKey {
+  path: string; confirmed_version: number | null; confirmed_sha256: string | null;
+  target_version: number | null; target_sha256: string | null;
+}
+interface BankIndex {records: BankRecord[]; exports: ExportReceipt[]}
+const fromBank = ({record, key, version, bytes, text, text_error, sha256, nonempty, request_id}: BankEntry): RecordEntry => ({
+  record, key, version:String(version), bytes:Buffer.from(bytes, 'base64'), text, textError:text_error,
+  sha256, nonempty, requestId:request_id,
+});
 
 export function recordPath({record, key}: RecordKey) {
   if (record === 'self' && key === 'self') return 'self.md';
@@ -64,6 +78,9 @@ function fileEntry(key: RecordKey, bytes: Buffer, requestId = ''): RecordEntry {
 
 export class MemoryRecords {
   mode: RecordMode = 'file';
+  bank?: RecordBank;
+  private sealed = false;
+  private readonly pending = new Set<Promise<unknown>>();
 
   constructor(readonly host: RecordHost, readonly scope: CompanionWritingScope, readonly assertCurrent: () => void) {}
 
@@ -77,12 +94,75 @@ export class MemoryRecords {
     return bytes && fileEntry(key, bytes);
   }
 
-  async read(key: RecordKey): Promise<RecordEntry | undefined> {
-    return this.readFile(key);
+  async read(key: RecordKey, version?: string): Promise<RecordEntry | undefined> {
+    if (this.mode === 'bank') return this.readBank(key, version);
+    const entry = this.readFile(key);
+    return entry && this.mode === 'readonly' ? {...entry, version:''} : entry;
+  }
+
+  async readBank({record, key}: RecordKey, version?: string) {
+    const row = await this.call<BankEntry | null>('record_read', {record, key, version});
+    return row ? fromBank(row) : undefined;
+  }
+
+  call<T>(operation: string, input: Record<string, unknown> = {}, validate?: () => void): Promise<T> {
+    this.assertCurrent();
+    if (!this.bank) throw Error(RECORDS_UNAVAILABLE);
+    return this.bank<T>(operation, input, validate);
+  }
+
+  async bankIndex() {
+    return this.call<BankIndex>('record_list');
   }
 
   async write(input: RecordWrite): Promise<RecordReceipt> {
-    return this.writeFile(input);
+    this.assertCurrent();
+    if (this.sealed) return {status:'unavailable'};
+    const write = this.mode === 'bank' ? this.writeBank(input) : Promise.resolve(this.writeFile(input));
+    this.pending.add(write);
+    try { return await write; } finally { this.pending.delete(write); }
+  }
+
+  async writeBank(input: RecordWrite, publish = true): Promise<RecordReceipt> {
+    const {record, key, bytes, expected, openDays, missingDays, requestId, source, validate} = input;
+    const identity = {record, key};
+    recordPath(identity);
+    if (bytes.length > RECORD_BYTES) throw Error('Companion record exceeds 2 MiB');
+    validate?.();
+    let saved: {status:RecordReceipt['status']; entry:BankEntry | null};
+    try {
+      saved = await this.call('record_write', {...identity, bytes:bytes.toString('base64'), expected_version:expected,
+        source, request_id:requestId, open_days:openDays, missing_days:missingDays}, validate);
+    } catch (error) {
+      this.assertCurrent();
+      validate?.();
+      const status = (error as {status?: number})?.status;
+      if (status && status >= 400 && status < 500) throw error;
+      return {status:'unknown'};
+    }
+    this.assertCurrent();
+    const entry = saved.entry ? fromBank(saved.entry) : undefined;
+    if (!publish || !entry || !['written', 'existing'].includes(saved.status)) return {status:saved.status, entry};
+    let exported = false;
+    try { await exportRecord(this, identity); exported = true; }
+    catch { this.assertCurrent(); }
+    return {status:saved.status, entry, exported};
+  }
+
+  async restorePrevious(expected: string, requestId: string, validate?: () => void) {
+    const identity = {record:'self', key:'self'} as const;
+    if (this.mode !== 'bank') return {status:'unavailable'} as RecordReceipt;
+    const previous = Number(expected) > 1 ? await this.readBank(identity, String(Number(expected) - 1)) : undefined;
+    if (!previous) return {status:'stale'} as RecordReceipt;
+    return this.write({...identity, bytes:previous.bytes, expected, requestId, source:'restore', validate});
+  }
+
+  async close() {
+    this.sealed = true;
+    await Promise.allSettled(this.pending);
+    if (this.mode !== 'bank') return;
+    const {exports} = await this.bankIndex();
+    for (const entry of exports) if (entry.target_version !== null) await exportRecord(this, entry);
   }
 
   private writeFile(input: RecordWrite): RecordReceipt {

@@ -67,6 +67,20 @@ export class NativeMemory {
         this.assertBinding(binding);
         return { bankId, settings, binding };
     }
+    async openRecordBank(expected, assertHome) {
+        const binding = this.binding(expected), connection = this.connection;
+        assertHome();
+        await this.connect({ id: binding.workspaceId, path: binding.path }, binding);
+        const checkBank = () => { assertHome(); this.assertBinding(binding); };
+        checkBank();
+        return async (operation, args = {}, validate) => {
+            checkBank();
+            validate?.();
+            const result = await connection.call(operation, args, binding.storageId);
+            checkBank();
+            return result;
+        };
+    }
     /** Owner archive reads use the same Bank and eligibility rules as chat.
      * Browsing has no chat session and does not record conversation dependencies. */
     async findForOwner(workspaceId, query) {
