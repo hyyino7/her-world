@@ -271,6 +271,7 @@ Room 直接使用 DSH 的工具与 `webServer`，窗口默认使用 DSH 自带�
 | 未采用 Economy 的菜园 `garden.json` | 第二层·生活世界 | Body | 首次采用时由 Economy 在建库事务里接收当前菜园。已采用的存档从钱包读写 |
 | 钱包背包 `data/economy/*` | 第二层·钱包区 | Economy | 不变；只用 `mode=rw` 打开已存在的库，库存在就必须有同绑定的库内标记，空壳库拒绝。`console_wallet_requests` 保存 Console 原请求号和规范指纹，待办保留重试所需输入，结清后清除输入。余额、配置和库存仍由原交易、库存回执和 Body 检查点证明。查证读原号，显式重试续做，存在待办时拒绝新的 Console 钱包写入 |
 | `data/life/control.json`、`life.json`（计划部分）、`data/life/life/wakes.jsonl`、`activity/*`、`compactions.jsonl` | 第二层·计划区 | Life | 计划区独占 `life.json` 的 home ID 镜像和待迎接 `greeting`（上游运行时要读，经 `living/plan/home-store.ts:12-57,63-76` 包装的 store 访问，以 Core 记录为准）。Core 置了 `arrivalPending` 时，计划区先把迎接写盘，再请 Core 清除这个标记；交接以镜像落盘为准，计划区不在时标记留着，下次装载时补交接（`living/plan/plugin.ts:193-213`）。记录库的日期、日记和搜索按当前存储绑定读取第二层登记的只读活动接口（`core/records.ts:103-132`、`memory/records/journal.ts:15-23`、`living/plan/activity-reader.ts:17-43`）。任一区对 Core 可见时可读历史活动，三区都缺席时日期和正文由日记提供。活动目录已登记但为空时查询返回空结果；登记目录缺失时拒绝读旧绑定。`control.json` 的可选字段 `pauses`（暂停区间 `{from, to|null}` 的有序列表，缺省等于没有区间记录、沿用旧开关）只由 Life 改开关时维护，按 Economy 已提交的菜园时钟清理已经扣过的区间；Body、Economy 推进菜园时只读它，Life 服务不在时用 `living/plan/control-file.ts:25-51` 的 `readLifeControl` 读 |
+| 撤回凭据 | 第一层·Memory | Bank 回执与 Core 恢复日志 | 撤回时的授权范围保存在 `pet_withdrawal_op`，同一操作号在 Core 的 `memory-withdrawal-log` 保留。Memory 写入，离线恢复器获准从当前安全备份回填。 |
 | 日记、自述、同日自述快照 | 第一层·Memory | 记录服务 | 记录表、工作区导出和文件模式见 [10.5](#individual-memory) 和 [10.8](#individual-ownership)。Core 初始化补齐记录目录与空自述。 |
 | 相册 `data/core/photos/album.sqlite` | 第一层·记录库 | Core 和 Life 通过记录库写入 | Core 的带前缀相册工具与 Life 的原生相册使用同一个受限句柄，提供 `keep`、`list`、`forget`（`core/records.ts:19-30`）。会话门控见 5.8.3。 |
 | 原生会话副本 `data/core/native-sessions/*` | 第一层 | NativeTranscripts | 不变 |
@@ -1007,8 +1008,8 @@ Life 自有写工具在队列里、第一个副作用前复核过期。Body 返�
 | 日记、自述和同日快照的条目、版本、请求和导出账本 | Bank 独立记录表 | Memory | 记录、版本、请求回执和导出目标在同一事务中更新。Console、回顾、迁移器复用记录服务。 | 换绑、启动对账或 Bank 不可用 |
 | 正式路径 `.chatpet/{diary/*.md, self.md, self.history/*.md}` | 工作区 | Memory | Bank 模式按路径串行导出当前版本。无 Bank 或首次冷启动迁移前，文件模式由记录服务直接写。 | 同上 |
 | 旧 Life 路径 `.chatpet/data/life/{self.md, diary/**}` | 工作区 | 只留档，不动 | 无 | — |
-| 换包安全点标记（带 Bank 版本号） | Memory 的元数据 | Memory | 主人在 Console 执行「准备换包」，导出器补完导出后写入；`dafeiyu-setup` 换包前核对标记和 Bank 版本，对不上就拒绝换包 | — |
-| 撤回日志（Bank 之外的副本） | Core 新 kind，加进离线恢复器的保留名单 | Memory | 撤回时同步写入；恢复旧备份后，把备份之后的撤回重新应用一次 | — |
+| 换包导出核对 | Bank 账本和当前工作区导出 | Memory | Console 暂缓新写、等在途导出并对账。setup 对每个涉及的 Bank 私有副本与正式文件用同一判定，改包前重新核对。 | 核对期间暂停接写 |
+| 撤回回执与恢复日志 | `pet_withdrawal_op`、Core `memory-withdrawal-log` | Memory | 先记意图，Bank 同事务提交操作号与撤回，Core 按回执结清。补做只使用已接受或已完成的范围。 | Bank 作用域改变 |
 | 原话的场合 | Core 的 `source`，投影到 Bank 观察 | Core | 原生准入确定输入场合，回合收尾将该场合交给回复记录。 | 换绑 |
 | 派生观察、情节、人物、事实、约定 | Bank | Memory | 她在回顾和对话里经记忆工具写入，程序核验后落库；她自己做的更新另建新版本 | 换绑 |
 | 来源可见性（「只给主人」等） | Bank 条目的 metadata | Memory | 写入流水线，以及主人的操作 | — |
@@ -1063,7 +1064,8 @@ Life 自有写工具在队列里、第一个副作用前复核过期。Body 返�
 - 切换前可直接回旧包，原文件仍在正式位置。
 - 切换后，正常停用或退出时记录服务停止接写，等待在途提交并核对导出，再关闭 Bank。旧包读原格式的导出文件。强退后直接装旧包可能看到上一版，升回后补导出已提交版本。旧 home 与原生会话的兼容性由 [C4](development.md#c4-插件降级往返) 核对。
 - 再升级时比较实际字节、当前记录、最后确认导出和待发布目标。旧版合法改动按散列导入一次，删除的文件重新导出并提示，冲突稿另存。同日快照始终保留首份。自述或目录缺失使工作区无法准入时，先用 Console 的「检查并初始化资料目录」恢复入口，再由记录服务核对补齐。实现见 [导出核对](../src/memory/records/export.ts)。
-- 换包安全点、撤回日志及恢复旧备份回放属于第二段。现有离线恢复器继续要求同机、同绑定、同包指纹。
+- 「准备换包」核对记录版本、确认散列、待发布字段、正式文件和新版启动时会导入的旧文件。setup 按离开、接入和搬迁涉及的 Bank 逐一核对。具体入口和提示见[换包前核对](portability.md#换包前核对)。
+- 恢复旧备份使用新版恢复器，由创建备份的同一旧包提供目标指纹。新版再次启动时补做已有凭据的撤回，包含前身、仍有效的记录、缺失的精确墓碑和空散列整根墓碑。补做完成前，来自 Bank 的资格结果和旧投影暂停使用。记录服务、普通聊天和原生历史照常。
 
 **合成副本**：按真实布局生成，不含任何主人的内容，覆盖这些情况：当前文件、日期快照、同一天的重复快照、空文件、BOM、CRLF、末尾空行、Console 改过的自述、规则片段、原生摘要、没配置 Bank 的工作区。真实副本只在两个检查点用（阶段 0 只读盘点、真源切换的迁移回退），见 [产品阶段规划「真实数据怎么用」](product.md#真实数据怎么用)。
 

@@ -160,15 +160,26 @@ pnpm run check:downgrade --baseline v0.11.0 --candidate HEAD
 
 ### C5 记录真源切换
 
-在 macOS 上用 DSH `0.2.2-rc.5`、临时 profile 和回环假模型跑直接换旧包演练。默认矩阵取 `v0.12.0`、`v0.13.0-rc.1`、`v0.13.0-rc.2` 与 `0.6.0` 的正式原包。宿主 `0.2.2-rc.1` 记为未适用。候选可传已冻结的 `.tgz` 或本地 git 引用。
+在 macOS 上用 DSH `0.2.2-rc.5`、临时 profile 和回环假模型演练直接换旧包与恢复旧备份。默认矩阵取 `v0.12.0`、`v0.13.0-rc.1`、`v0.13.0-rc.2` 与 `0.6.0` 的正式原包。宿主 `0.2.2-rc.1` 记为未适用。候选可传已冻结的 `.tgz` 或本地 git 引用。
 
 ```sh
 pnpm run check:truth-switch --candidate HEAD --official-v060 "/绝对路径/her-world-0.6.0.tgz"
 ```
 
-每个旧包用独立的合成工作区，核对切换前放弃、Bank 提交后导出前强退、切换后带新数据降级、降级改动后再升级。另建无 Bank 的工作区核对文件读写。报告打印包指纹和临时 `result.json` 路径。单独重跑一个旧包时传 `--baseline <标签>`。恢复旧备份的演练属于第二段。
+每个旧包用独立的合成工作区，核对切换前放弃、Bank 提交后导出前强退、切换后带新数据降级、降级改动后再升级。另建无 Bank 的工作区核对文件读写。报告打印包指纹和临时 `result.json` 路径。单独重跑一个旧包时传 `--baseline <标签>`。恢复路线退出 worker 后用候选脚本写完成回执，关闭其他 DSH 进程，并用候选恢复器恢复到同一旧归档。报告按路线和基准分别记录。
 
 **发布前必做**。改记录真源或导出协议后，在发布候选上跑 C5。使用正式原包，并将报告路径写入验收记录。C5 第一次失败挡发版，第二次复盘。同一类演练连续两轮失败时停止发布。发布工作流的 `verify` 使用合成快测，C5 在本机执行。
+
+### 记录迁移的隔离副本检查点
+
+使用主人提供的副本。按隔离宿主布局准备 `workspace/.chatpet`、`workspace/storage`、`workspace/sessions`（有会话时）和 `dsh/profiles/desktop`，再配好副本内的原生工作区和 Core 绑定。隔离安装目录内放已完成的 `installation.json`、当前候选的 `candidate.tgz` 和实际发布的上一版 `previous.tgz`。副本的当前安装使用同一候选归档，记录尚处于切换前阶段。
+
+```sh
+pnpm run check:records-checkpoint --copy "/绝对路径/隔离副本" \
+  --installation "/绝对路径/隔离副本/dsh/profiles/desktop/chatpet-installation"
+```
+
+程序启动隔离宿主完成迁移，切回旧包逐份读取，再升回候选核对版本和导出字节。标准输出只含通过状态、计数和固定原因码。合成哨兵检查用 `node --test tests/migrate/records-checkpoint.test.mjs`。
 
 ## 可选原生检查
 
