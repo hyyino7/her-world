@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {closeSync, constants, fstatSync, linkSync, openSync, readFileSync, readdirSync} from 'node:fs';
-import {join} from 'node:path';
+import {dirname, join} from 'node:path';
+import type {Stats} from 'node:fs';
 import type {PetCoreHost} from '../../core/index.js';
 import {companionWritingFile, type CompanionWritingScope} from './companion-writing.js';
 import {clearSnapshotPartial, exportRecord, fileStat, publishRecord, reconcileRecordExports, sameInode} from './export.js';
@@ -89,13 +90,20 @@ export class MemoryRecords {
   mode: RecordMode = 'file';
   bank?: RecordBank;
   progressMessage?: string;
+  recreatedSelf = false;
   ready = false;
   private diaryIndex = new Map<string, DiaryIndexEntry | null>();
   private starting?: Promise<void>;
   private sealed = false;
   private readonly pending = new Set<Promise<unknown>>();
+  private readonly parents = new Map<string, Stats>();
 
-  constructor(readonly host: RecordHost, readonly scope: CompanionWritingScope, readonly assertCurrent: () => void) {}
+  constructor(readonly host: RecordHost, readonly scope: CompanionWritingScope, readonly assertCurrent: () => void) {
+    for (const directory of [scope.directory, join(scope.directory, 'diary'), join(scope.directory, 'self.history')]) {
+      const stat = fileStat(directory);
+      if (stat) this.parents.set(directory, stat);
+    }
+  }
 
   start(activate: (records: MemoryRecords) => Promise<void>) {
     this.starting ??= activate(this);
@@ -153,7 +161,14 @@ export class MemoryRecords {
 
   file(key: RecordKey) {
     this.assertCurrent();
-    return companionWritingFile(this.host, this.scope, recordPath(key));
+    const file = companionWritingFile(this.host, this.scope, recordPath(key));
+    const directory = dirname(file);
+    for (const parent of new Set([this.scope.directory, directory])) {
+      const expected = this.parents.get(parent), actual = fileStat(parent);
+      if (expected && !sameInode(actual, expected)) throw Error('Companion record directory changed');
+      if (!expected && actual) this.parents.set(parent, actual);
+    }
+    return file;
   }
 
   readFile(key: RecordKey): RecordEntry | undefined {

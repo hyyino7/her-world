@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, linkSync, openSync, readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { companionWritingFile } from './companion-writing.js';
 import { clearSnapshotPartial, exportRecord, fileStat, publishRecord, reconcileRecordExports, sameInode } from './export.js';
 export const RECORD_BYTES = 2 * 1024 * 1024;
@@ -64,15 +64,22 @@ export class MemoryRecords {
     mode = 'file';
     bank;
     progressMessage;
+    recreatedSelf = false;
     ready = false;
     diaryIndex = new Map();
     starting;
     sealed = false;
     pending = new Set();
+    parents = new Map();
     constructor(host, scope, assertCurrent) {
         this.host = host;
         this.scope = scope;
         this.assertCurrent = assertCurrent;
+        for (const directory of [scope.directory, join(scope.directory, 'diary'), join(scope.directory, 'self.history')]) {
+            const stat = fileStat(directory);
+            if (stat)
+                this.parents.set(directory, stat);
+        }
     }
     start(activate) {
         this.starting ??= activate(this);
@@ -136,7 +143,16 @@ export class MemoryRecords {
     }
     file(key) {
         this.assertCurrent();
-        return companionWritingFile(this.host, this.scope, recordPath(key));
+        const file = companionWritingFile(this.host, this.scope, recordPath(key));
+        const directory = dirname(file);
+        for (const parent of new Set([this.scope.directory, directory])) {
+            const expected = this.parents.get(parent), actual = fileStat(parent);
+            if (expected && !sameInode(actual, expected))
+                throw Error('Companion record directory changed');
+            if (!expected && actual)
+                this.parents.set(parent, actual);
+        }
+        return file;
     }
     readFile(key) {
         const bytes = readRecordFile(() => this.file(key));

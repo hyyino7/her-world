@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPhotoStore } from '../world/photos.js';
 import type { PhotoStore } from '../world/life/photos.js';
@@ -45,6 +46,7 @@ type NativeWorkspace = {path: string; sessionIds: readonly string[]};
 
 export class CoreRecords {
   private closed = false;
+  private missingSelf?: {id:string;path:string};
   private active?: {binding:HomeBinding; revision:number; records:MemoryRecords};
   activate?: (records: MemoryRecords, binding: HomeBinding) => Promise<void>;
   private current?: {id:string; root:string; library:CompanionRecordLibrary};
@@ -78,9 +80,19 @@ export class CoreRecords {
     const records = new MemoryRecords({workspace:this.workspace}, this.scope(workspaceId), () => {
       if (this.closed || !sameHomeBinding(this.workspace.homeScope(), binding)) throw {code:'STALE_BINDING'};
     });
+    if (binding.workspaceId === this.missingSelf?.id && binding.path === this.missingSelf.path) {
+      records.recreatedSelf = true;
+      this.missingSelf = undefined;
+    }
     this.active = {binding, revision, records};
     if (this.activate) void records.start(service => this.activate!(service, binding));
     return records;
+  }
+  captureMissingSelf(target: {id:string;path:string}) {
+    if (this.workspace.status().state !== 'unavailable' ||
+        lstatSync(join(target.path, '.chatpet', 'self.md'), {throwIfNoEntry:false})) return () => {};
+    const captured = this.missingSelf = target;
+    return () => { if (this.missingSelf === captured) this.missingSelf = undefined; };
   }
   isCurrent(records: MemoryRecords) {
     try { records.assertCurrent(); return this.active?.records === records; }

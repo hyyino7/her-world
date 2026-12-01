@@ -50,6 +50,7 @@ export declare class CoreRecords {
     private workspace;
     private native;
     private closed;
+    private missingSelf?;
     private active?;
     activate?: (records: MemoryRecords, binding: HomeBinding) => Promise<void>;
     private current?;
@@ -65,6 +66,10 @@ export declare class CoreRecords {
         path: string;
     }>;
     forWorkspace(workspaceId: string): MemoryRecords;
+    captureMissingSelf(target: {
+        id: string;
+        path: string;
+    }): () => void;
     isCurrent(records: MemoryRecords): boolean;
     saveSelf(workspaceId: string, expectedRevision: string, value: string, validate?: () => void, requestId?: string): Promise<{
         text: string;

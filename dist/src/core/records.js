@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPhotoStore } from '../world/photos.js';
 import { sameHomeBinding } from './home-binding.js';
@@ -46,6 +47,7 @@ export class CoreRecords {
     workspace;
     native;
     closed = false;
+    missingSelf;
     active;
     activate;
     current;
@@ -86,10 +88,22 @@ export class CoreRecords {
             if (this.closed || !sameHomeBinding(this.workspace.homeScope(), binding))
                 throw { code: 'STALE_BINDING' };
         });
+        if (binding.workspaceId === this.missingSelf?.id && binding.path === this.missingSelf.path) {
+            records.recreatedSelf = true;
+            this.missingSelf = undefined;
+        }
         this.active = { binding, revision, records };
         if (this.activate)
             void records.start(service => this.activate(service, binding));
         return records;
+    }
+    captureMissingSelf(target) {
+        if (this.workspace.status().state !== 'unavailable' ||
+            lstatSync(join(target.path, '.chatpet', 'self.md'), { throwIfNoEntry: false }))
+            return () => { };
+        const captured = this.missingSelf = target;
+        return () => { if (this.missingSelf === captured)
+            this.missingSelf = undefined; };
     }
     isCurrent(records) {
         try {

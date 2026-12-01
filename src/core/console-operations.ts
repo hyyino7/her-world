@@ -96,7 +96,12 @@ export function coreConsoleOperations(host: PetCoreHost) {
         if (call.getWorkspaces()?.get(target.id) !== target)
           reject('STALE_BINDING', 'Workspace registration changed during initialization');
       }};
-      return unwrap(await workspace.initialize(request, {expectedPreferencesRevision: input.expectedPreferencesRevision as number}, initializeOptions));
+      const release = host.records.captureMissingSelf(target);
+      try {
+        const result = unwrap(await workspace.initialize(request, {expectedPreferencesRevision: input.expectedPreferencesRevision as number}, initializeOptions));
+        if (result.state === 'ready') await host.records.forWorkspace(target.id).awaitWriteReady();
+        return result;
+      } finally { release(); }
     },
     async profile(call: ConsoleCall) {
       const input = object(call.input, ['expectedScope', 'expectedRevision', 'text']);

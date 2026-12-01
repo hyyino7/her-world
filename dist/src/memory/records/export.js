@@ -113,6 +113,19 @@ async function confirmBytes(records, current, ledger) {
         ledger.target_version === current.version)
         await records.call('record_export_confirm', confirmation);
 }
+async function holdDraft(records, key, path, current, bytes) {
+    const event_id = `conflict:${path}:${current.version}:${sha256(bytes)}`;
+    await records.call('record_draft_put', { event_id, record: key.record, key: key.key, bytes: bytes.toString('base64') });
+    if (key.record !== 'self-snapshot')
+        await records.call('record_notice_put', { event_id, notice: { kind: 'conflict', path } });
+}
+async function importLegacy(records, key, path, bytes, expected) {
+    const result = await records.writeBank({ record: key.record, key: key.key, bytes, expected: String(expected),
+        source: 'reupgrade', requestId: `reupgrade:${path}:${expected}:${sha256(bytes)}` }, false);
+    if (result.status !== 'written')
+        throw Error(`${path} 的旧版内容无法导入。`);
+    await exportRecord(records, key);
+}
 export async function reconcileRecordExports(records) {
     const index = await records.bankIndex();
     const stored = new Map(index.records.map(row => [recordPath(row), row]));
@@ -137,15 +150,41 @@ export async function reconcileRecordExports(records) {
             issues.push(`${path} 的导出记录和记忆库对不上，没有处理。`);
             continue;
         }
-        if (!current)
+        // The directory initializer creates an empty compatibility file. It is
+        // absent from the Bank until there is a real self-description to retain.
+        if (key.record === 'self' && bytes?.length === 0 &&
+            (!ledger?.confirmed_version || records.recreatedSelf))
+            bytes = undefined;
+        if (!current) {
+            if (bytes)
+                await importLegacy(records, key, path, bytes, 0);
             continue;
+        }
         const actual = bytes && sha256(bytes);
         if (actual === current.sha256)
             await confirmBytes(records, current, ledger);
-        else if (!bytes && !ledger?.confirmed_version ||
-            bytes && (actual === ledger?.confirmed_sha256 || actual === ledger?.target_sha256))
+        else if (!bytes) {
+            if (ledger?.confirmed_version)
+                await records.call('record_notice_put', {
+                    event_id: `deleted:${path}:${ledger.confirmed_version}:${current.version}`, notice: { kind: 'deleted', path },
+                });
             await exportRecord(records, key);
+        }
+        else if (actual === ledger?.confirmed_sha256 || actual === ledger?.target_sha256) {
+            await exportRecord(records, key);
+        }
+        else if (key.record !== 'self-snapshot' && current.version === ledger?.confirmed_version) {
+            await importLegacy(records, key, path, bytes, current.version);
+        }
+        else {
+            const known = !ledger && (await records.call('record_versions', { record: key.record, key: key.key }))
+                .some(version => version.sha256 === actual);
+            if (!known)
+                await holdDraft(records, key, path, current, bytes);
+            await exportRecord(records, key);
+        }
     }
+    records.recreatedSelf = false;
     return issues;
 }
 //# sourceMappingURL=export.js.map

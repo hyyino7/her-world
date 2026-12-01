@@ -68,11 +68,13 @@ export declare class MemoryRecords {
     mode: RecordMode;
     bank?: RecordBank;
     progressMessage?: string;
+    recreatedSelf: boolean;
     ready: boolean;
     private diaryIndex;
     private starting?;
     private sealed;
     private readonly pending;
+    private readonly parents;
     constructor(host: RecordHost, scope: CompanionWritingScope, assertCurrent: () => void);
     start(activate: (records: MemoryRecords) => Promise<void>): Promise<void>;
     pause(error: unknown): void;
