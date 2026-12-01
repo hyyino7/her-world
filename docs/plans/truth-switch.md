@@ -1,7 +1,7 @@
 # 真源切换（独立个体阶段 3 第三单位）
 
 - 级别：大改（改持久数据的真源和写入方；在记忆库数据库里新增 Her World 自己的表；新增迁移器；第二段碰离线恢复器和换包脚本两处高风险文件）
-- 状态：已确认（拍板点 1–11，主人 2026-12-01）；第一段待执行，第二段在第一段验收后修订再拍板
+- 状态：已确认（拍板点 1–11、12–18，主人 2026-12-01）；第一段已验收（复查通过 `2fbc829`），第二段待执行
 
 依据：[产品阶段 3「真源切换」](../product.md#阶段-3记忆合一)、[架构 10.5 记忆系统](../architecture.md#individual-memory)、[10.8 拥有者](../architecture.md#individual-ownership)、[10.9 C4、C5](../architecture.md#individual-checks)、[10.10 迁移与回退](../architecture.md#individual-migration)、[第 7 节存储准入与回退](../architecture.md#7-存储准入与回退)、既有个体决定 4、5、13、14、18、19（[decisions.md:423-438](../decisions.md#individual-decisions)）。
 
@@ -44,7 +44,7 @@
 | 段 | 内容 | 状态 |
 | --- | --- | --- |
 | 第一段 | T1–T9：记录表和协议、记录服务和导出、迁移、读取方、回顾结算、导出核对和导入、写入方、Console、行为清单和 C5「直接换旧包」、文档 | 本方案定稿，拍板后执行 |
-| 第二段 | 换包安全点、撤回日志和恢复后重放、C5「恢复旧备份」、C4、真实副本检查点 | 方向，第一段验收后修订再拍板 |
+| 第二段 | S1–S8：换包核对、撤回凭据和恢复后补做、C5「恢复旧备份」、C4、真实副本检查点 | 已按两轮 Codex 挑刺修订，拍板 12–18 已确认，待执行 |
 
 两段同在 `codex/truth-switch`，整个单位做完才发 `0.13.0-rc.3`（拍板点 1）。
 
@@ -189,11 +189,133 @@
 - 每次写入开始时捕获原绑定（工作区、`HomeBinding` 的代次）和当时的 Memory 连接，首次提交前校验（`src/core/workspace.ts:144-158`，`src/core/native/memory.ts:33-67`）。已经发到 A 的 Python 子进程的请求只会写进 A（子进程启动时固定了目录和作用域，`src/memory/main.py:22-37`）；回包晚到、绑定已换时，结果不更新当前工作区的导出、索引、回顾或 Console，A 的导出由 A 下次装载时的 T6 核对补齐。A→B→A 时，旧请求按捕获的代次判为过期，不当作新一轮 A 的成功（场景 16）。
 - 工具和 Console 的回执都分三种：已提交（带版本）、未提交（可重试）、效果未知（外部变化第 8 条的文案；Console 提示重新读取）。
 
-### 第二段：方向（第一段验收后修订再拍板）
+### 第二段：换包核对、撤回补做、恢复旧备份路线、C4、真实副本（修订版，拍板 12–18 已确认）
 
-- **换包安全点**：Console「准备换包」排空导出，把「工作区、Bank 身份、记录集提交代次、导出账本散列」写成标记，之后有新写入就失效；`scripts/install-dsh.mjs` 在写 `applying` 回执前的核对边界（`:222-227`）读标记，对不上以新原因码拒绝；区分已有安装换版、首次安装和配置修复。
-- **撤回日志**：先定一致性和顺序（日志先于还是后于 Bank 撤回、重放身份、重复重放、旧备份里找不到目标、重放完成前挡住失效来源），`scripts/lib/offline-backup.mjs:309` 的 `protectedCoreKinds` 加新 kind，恢复后 Memory 启动时重放。
-- **C5「恢复旧备份」、C4**（实际发布的上一版和 0.6.0 两条，带正式原包）、**真实副本检查点**。
+经两轮 Codex 挑刺修订。摸底和挑刺基于 `466fb3c` 至 `a8272d6`。
+
+**摸底结论**
+
+- `dafeiyu-setup` 只认当前装的版本（`scripts/install-dsh.mjs:65,109-114,126-130`）；目标版本装包前只有 `--version` 字符串或 `latest`，`--version` 实际装的是 `her-world@<version>`，没有归档路径参数（`:23,47,408,454-459`）；同一版本号可以对应不同归档（`package.json:3` 仍写 `0.13.0-rc.1`，`scripts/checks/lib/c4-packages.mjs:66-86`），所以**版本号证明不了兼容**。`--resume-repo` 取到的目录会被显式 `--memory-data-dir` 覆盖（`:321-326,342-391`）。`repo-storage.mjs:14-29,39-51` 的 `copyDatabase()` 能把主库、`-wal`、`-journal` 复制到私有目录再读。DSH 版本页不经过 setup（拍板点 4）。
+- 第一段记录表没有全局提交代次；导出账本有确认和待发布两组版本、散列（`src/memory/provider.py:41-66,276-294`）；T6 会把只在磁盘上的有效日记和快照导入（`src/memory/records/export.ts:116-155`）。`prepareSwap` 若把闸门放在 `writeBank()` 前会拦住 T6 自己的导入（`export.ts:109-113,141-155`），文件模式的保存和快照也不经过它（`store.ts:229-263,274-305`）；实例的启动、换绑、关闭由 `CoreRecords` 管（`src/core/records.ts:74-88,180-188`）。
+- 撤回：`forget_memory(memory_id, hard=False)` 不接受外部操作号，Bank 的幂等键固定为 `withdraw:<memory_id>:<0|1>`，`scope='withdrawal'` 会被 vendor 的 `withdrawal_status()` 全扫、`recover()` 也假设里面是 vendor 的结构（`vendor/mnemosyne/service/src/cognitive_memory/core/service.py:146-168,631-681`，`storage/migrations.py:124-129`），**不能往里塞自己的操作号**。成功返回的 `source_tombstone` 只是第一个墓碑（散列取记忆正文），其余来源写的是空散列整根墓碑；墓碑行没有操作号（`service.py:643-669,692-744`，`evidence/derivation.py:280-332`）。Her World 的资格判断和 `observe` 只按根 ID 查墓碑（`src/memory/provider.py:480-495,512-539,576-589`）。人物卡等经 `propose_authored()` 更新会生成**新 ID**，用 `pet_supersedes` 指向前一条（`:836-851,899-936`）。vendor 有公开的 `forget_memory()` 和 `DerivationStore.record_tombstone()`，适配层可以在核对凭据后调用，不用改 vendor。
+- 资格判断的入口除了召回、精读、浏览、人物卡、Console 档案、Life 原话搜索，还有压缩材料落地直接调 `validateEach()`（`src/core/companion-compaction.ts:134-159`）和整理批次的单条 `validate()`（`src/memory/batch.ts:368-397`）；都经过 `MemoryConnection` 的资格 RPC（`src/memory/client.ts:65-95`）。`connect()` 若因补做失败抛错，`openRecordBank()` 会跟着失败，日记、自述和迁移都会被挡（`src/core/native/memory.ts:30-32,54-86`）。
+- 离线恢复以整库替换为主，只有 `protectedCoreKinds` 五个 kind 从现行安全备份回填（`scripts/lib/offline-backup.mjs:309,351-366,391-419`）；四个旧版标签的恢复器名单都只有这五个，**用旧包自带的恢复器会丢掉新增的撤回记录**。候选的恢复器处理装回同一归档的旧安装不会被拒：它比较的是备份的代码指纹和目标 profile 里已装包的文件指纹，不比较恢复器自身的版本（`scripts/companion-backup.mjs:79-100`，`offline-backup.mjs:102-109,209-218,234-256,268-294`）。
+- C5 用 `npm install` 装归档、在 Electron worker 里初始化，没有完成回执；候选脚本的 `repair-core-config --apply` 能针对已装旧包核对配置、绑定和安装版本，回执缺失时生成完成回执（`scripts/install-dsh.mjs:275-318`，`scripts/lib/core-config.mjs:40-68`）。现有 `evidence()` 会调用 `recall`（`scripts/checks/check-truth-switch.mjs:88-97`）。在 Electron Node 模式下装载候选 bundle 的新进程会判冷启动、跑到真实迁移接点（`src/memory/records/migrate.ts:8-20,111-127`，`scripts/checks/lib/c4-run.mjs:47-66`）。
+- C4 两个 `review-compaction-*` 场景共用的播种函数仍发原生 `write`（`scripts/checks/lib/c4-compaction.mjs:373-387,415-416`）。
+
+**外部变化**（定稿文案）
+
+1. **Console「资料与会话」新增「准备换包」按钮**，放在「检查并初始化资料目录」上面（`src/console/client.js:1101-1118`）。结果：
+   - 都最新：「可以换包：日记和自述的导出都是最新的（共 {n} 份）。」
+   - 有待导出：「还不能换包：{m} 份日记或自述的导出没有跟上。」逐条列路径和原因（复用 T6 的状态行原因），附「再试一次」。
+   - 迁移中：「日记和自述正在迁入记忆库，迁完之前不要换包。」
+   - 判断不了：「还不能换包：记忆库的状态读不出来（{原因}）。」附「再试一次」。
+   - 从未迁移：「这个工作区的日记和自述就是文件本身，随时可以换包。」
+2. **`dafeiyu-setup` 换包前核对导出**，不通过沿用现有输出 `{"status":"failed","reason":…}`，原因码 `records-export-pending`、`records-migration-incomplete`、`records-state-unknown`（新增）。`docs/portability.md` 写明含义和解法：先打开一次 DSH、等启动完成后正常退出，再运行；旧包自己打不开记忆库时，在 DSH 版本页更新到新版（新版启动时自己对账），再回来运行。
+3. **离线恢复要用新版的恢复器**：`npm exec --package her-world@{当前版本} -- dafeiyu-backup restore …`，不用换回旧包后旧包自带的那个（`docs/portability.md` 写明）。
+4. **恢复旧备份后，升回新版时自动补做备份之后已生效的撤回**，补完之前召回不用相关条目；提示一次「恢复备份后补做了 {n} 条撤回。」，另有找不到的加「另有 {j} 条在备份里找不到，无需处理。」，没确认生效的加「另有 {k} 条撤回在恢复前没确认是否生效，没有自动补做，需要的话请重新撤回。」（新增）。旧包运行期间不补（拍板点 16），主人纠正不补（拍板点 15）。
+
+**提交 S1 —— 「全部导出最新」的判定（共用）**
+
+- 新增 `src/memory/records/export-check.ts`（新增），纯判定函数。输入：一个 Bank 的记录清单（键、当前版本、散列）、账本、迁移表和表结构是否完整，以及正式路径的安全读取结果。逐 Bank 输出 `{state, ok, total, pending:[{path, reason}]}`：
+  - `file`：有证据表明从未迁移（没有记录表，或记录表、账本、迁移表都为空）。
+  - `migrating`：迁移表在 `copied`、`imported`、`exported`。
+  - `switched`：迁移表为 `switched`；`ok` 要求每份记录的确认版本等于当前版本、确认散列等于当前散列、两个待发布字段都为空、正式文件是普通单链接文件且散列一致，并且没有只在磁盘上、T6 会导入的有效日记或快照。
+  - `unknown`：迁移表缺失但已有记录或账本、表结构残缺、应有的 Bank 找不到或打不开、读到互相矛盾的数据。不放行。
+- 调用方各走现有接点：Memory 在线从当前 Bank 的 `record_list` 取；setup 离线用 `copyDatabase()` 复制 Bank 后用 `node:sqlite` 读，通过相对路径加载同包已编译的 `dist/src/memory/records/export-check.js`（不改 `package.json` 的 `files`、`exports`）。账本按 Bank 的 `storageId` 查；Bank 目录按运行时同一规则选（`src/core/workspace.ts:339-347`，`scripts/lib/repo-storage.mjs:65-77,107-122`）。
+- `MemoryRecords.prepareSwap()`：一把服务级串行锁，和启动、换绑、关闭互斥（接在 `CoreRecords` 的实例生命周期上）。步骤：暂停所有外部写入入口接单（在线写入、Console 保存、快照、文件模式写入）→ 等已接单的写入和导出排空 → 在同一把锁里跑内部对账（允许 T6 自己导入）→ 判定 → 恢复接单。连点两次复用同一次结果。
+
+**提交 S2 —— Console「准备换包」**
+
+- 按钮和结果在 `src/console/client.js:1101-1118`；新端点 `recordsPrepareSwap` 加进 `src/console/settings.ts:35-48` 的 `owners.core`，由 `src/core/console-operations.ts:28-49` 接、转给 `src/core/records.ts` 的记录服务。构建后提交生成的 `src/desktop/platform/client.js`。
+
+**提交 S3 —— `dafeiyu-setup` 核对（高风险：`scripts/install-dsh.mjs`）**
+
+- **先定核对哪些 Bank**：本次实际要离开的旧绑定的 Bank；`--resume-repo` 的来源 Bank 和最终生效的 `--memory-data-dir`（两者都核，前者被后者覆盖时也核）；存储搬迁的来源 Bank。空白首次安装（没有已装包、也没有任何已有 Bank）没有要核对的。
+- **再按每个 Bank 的状态处置**（拍板点 13）：`file` 通过；`switched` 且 `ok` 通过；其他（`migrating`、`switched` 有待导出、`unknown`）一律拒绝，不给版本号豁免、不给跳过参数。
+- **位置**：`setup --apply` 完成源绑定解析和停写确认之后、准备设备运行时、建备份、搬迁存储之前（`scripts/install-dsh.mjs:334-391` 之后、`:408-425` 之前）核对一次；实际换包前（`:215-230`）重新跑**完整判定**（记录、账本和文件），不只复核绑定。`repair-core-config` 不换包，不核对。
+- 门禁只管执行了新版 setup 的换包；DSH 版本页按拍板点 4 的两档保证处理，也是旧包打不开记忆库时的出路（外部变化第 2 条）。
+
+**提交 S4 —— 撤回凭据（Python 适配层和 Memory）**
+
+- Bank 侧：适配层在记忆库数据库里新建 Her World 自己的表 `pet_withdrawal_op`（不用 vendor 的 `idempotency_keys`），键是外部操作号，存完整作用域、目标 ID、预期版本、结果、原因码和**本次实际授权的范围**：目标 ID、`pet_supersedes` 前身链上的全部 ID、观察 ID、每个墓碑键 `(root_source_id, content_hash)`（区分非空散列和空散列整根墓碑）。回执和撤回在同一个外层 Bank 事务里提交。新增操作 `withdraw_op(op_id, memory_id, expected_version)` 和 `withdraw_op_status(op_id)`，返回 `completed`、`accepted`（Bank 已接受、级联或墓碑未完成；再查可变 `completed`）、`rejected` 加原因码（`version_conflict`、`out_of_scope`、`target_missing`）。同一操作号重试先查回执、绑定作用域、目标和预期版本，不一致就拒绝；去掉现有「同目标有任一在途撤回就跳过版本检查」对新操作号的适用（`src/memory/provider.py:1039-1054`）。
+- Core 侧：新 Core kind `memory-withdrawal-log`，写入实现放 Memory 模块（新增 `src/memory/withdrawal-log.ts`），Memory 是唯一业务写入者；离线恢复器按 `protectedCoreKinds` 回填是写明的授权（`arch/storage.json` 和架构第 4 节）。值：
+
+  ```json
+  {"version":1, "opId":"…", "bankId":"…", "memoryId":"…", "expectedVersion":3,
+   "state":"intent|rejected|accepted|completed|unresolved", "reason":"…",
+   "scope":{"ids":["…"], "tombstones":[{"root":"…","hash":"…"}]},
+   "requestedAt":"…", "settledAt":"…"}
+  ```
+
+- 流程（拍板点 14）：`pet_memory_forget` 通过会话和绑定校验后，生成操作号写 `intent` → 调 `withdraw_op` → 按结果写 `rejected`、`accepted` 或 `completed`（同时把授权范围抄进 Core 日志）；网络或进程异常留 `intent`，下次启动用 `withdraw_op_status` 查。**只有记忆库能打开、并且确认它的回执表里没有这个操作号时，才把 `intent` 改成 `unresolved`**；查询失败不改。
+
+**提交 S5 —— 恢复后补做和资格门禁**
+
+- 补做（拍板点 15）：Memory 启动、Bank 就绪后跑一遍（每次启动都跑，不依赖「刚恢复」标记）。只补 Core 日志里 `accepted` 和 `completed` 的：
+  - 授权范围里任一 ID 在 Bank 里有效 → 用公开的 `forget_memory()` 撤回（适配层核对凭据和原 Bank 作用域后调用，不开放给普通工具）。
+  - 授权范围里的墓碑键缺失 → 用 `DerivationStore.record_tombstone()` 补，包括来源当前不存在的（防止之后重新观察使其复活），空散列整根墓碑照原样补。
+  - 已失效的 ID，核实级联和应有墓碑都在才跳过。
+  - 范围里的 ID 和墓碑对应的来源全都不在 → 计入「找不到」。
+  - `unresolved` → 计入「没确认」，不补。
+- 门禁放在 Bank 资格输出上：在 `MemoryConnection` 的资格 RPC 层（`src/memory/client.ts:65-95`）加「撤回补做就绪」闸门，覆盖召回、精读、浏览、人物卡、Console 档案、Life 原话搜索、压缩材料落地的 `validateEach()`、整理批次的 `validate()`；补做用的 RPC 自己不受闸门限制。闸门按连接实例复位；已缓存的召回在最终注入前复核（`src/core/native/agent.ts:259-272,433-476`，`src/core/native/recall.ts:32-45`）。`connect()` 不因补做失败抛错，日记、自述、迁移照常；Life 的混合搜索在原话部分被挡时仍返回日记结果（`src/core/records.ts:160-170`）。普通聊天和原生历史不受影响；已在上下文里的 Bank 召回和带 Bank 证明的压缩检查点按现有机制撤下。
+- 补做失败：闸门保持关闭，状态行报「撤回补做失败：{原因}」（新增），下次启动再试。能力状态行分开「记忆库进程就绪」和「撤回补做就绪」。
+- `scripts/lib/offline-backup.mjs:309` 的 `protectedCoreKinds` 加 `memory-withdrawal-log`。日志只追加、不删、不改键，满足恢复器「旧备份有、现行缺就拒绝」的规则（`preserveCoreJournals()`，`:351-366`）。
+
+**提交 S6 —— C5「恢复旧备份」路线**
+
+- 回执：用 C5 现有的归档安装和指纹读回，worker 退出后对隔离 profile 运行**候选脚本的** `repair-core-config --apply` 生成完成回执，保留 C5 的自定义 Memory 入口（先用合成 profile 实跑确认）。同版重装用例锁定归档，不从注册表解析。每次恢复传新的 `--before` 目录。
+- 每个场景的时点：
+
+  | 场景 | 备份 B 在哪一步做 | 故障或操作 | 恢复和之后 |
+  | --- | --- | --- | --- |
+  | 切换前放弃 | 旧包下，迁移前 | 换候选包，在迁移开始前退出 | 换回同一归档，候选恢复器恢复 B，旧包读文件 |
+  | 入库后、导出前崩溃 | 旧包下 | 候选冷启动迁移、写入后在导出前杀进程 | 换回旧包，恢复 B，旧包读文件；再升级核对补导出 |
+  | 切换后有新数据再降级 | 旧包下 | 候选写新数据；走生产入口撤回两条备份里已有的记忆（其中一条是改过 ID 的人物卡的前身）、一条备份之后新建的记忆，制造一条 `intent` 未结的撤回 | 换回旧包，恢复 B；再升级后、**在 `evidence()` 和任何召回之前**核对门禁关着，再核对：两条重新失效（含前身）、新建那条计入找不到、未结那条计入没确认 |
+  | 降级后改过再升级 | 旧包下 | 候选写新数据 → 换回旧包恢复 B → 旧包改日记和自述 | 再升级核对 T6 导入一次、不重复 |
+
+- 另带一份**由旧版恢复器创建**的备份 B′，核对候选恢复器能恢复它。
+- setup 演练：强退留下待导出 → `dafeiyu-setup --apply` 被 `records-export-pending` 拒绝 → 打开一次再正常退出 → 通过；迁移中被 `records-migration-incomplete` 拒绝；Bank 损坏被 `records-state-unknown` 拒绝。
+- 测撤回走写意图的生产入口，不直接打 Python。
+
+**提交 S7 —— C4**
+
+- `scripts/checks/lib/c4-compaction.mjs:373-387` 的播种函数按正在运行的包选写法（照 `c4-scenario-life.mjs:178-185`）。
+
+**提交 S8 —— 真实副本检查点程序**
+
+- 新增 `scripts/migrate/records-checkpoint.mjs`（新增，`package.json` 加 `check:records-checkpoint`）：`--copy <主人提供的副本目录> --installation <隔离安装>`。复用 C5 的宿主挂载模块（`scripts/checks/lib/c4-profile.mjs:25-69`、`c4-run.mjs:47-66`），用 DSH 宿主以 Electron Node 模式启动**新 worker，在隔离 profile 里装载候选 bundle**；先校验回执、工作区、Core、Bank、会话、运行目录和写入目标都在副本边界内，固定 Python 和服务入口，不继承日常安装的模型配置。
+- 步骤（每步一个新进程、固定归档）：核对迁移前阶段不是 `switched` → 候选冷启动迁移 → 核对进入 `switched`、S1 判定 `ok`、导出逐字节等于原文件 → 换回实际发布的上一版，逐份读取成功 → 再换候选，不重复导入。
+- 输出只有 `{ok, counts:{diary, snapshot, self, emptySelf, migrated, exported, tooLarge, skipped, mismatched, unreadable}, codes}`。成功、失败、超时、子进程异常退出都只交付这一种形状；子进程的 stdout、stderr 和异常不转发，只映射成固定原因码；不写报告文件。先用带合成哨兵字符串的副本跑一遍，核对输出、stderr 和可留存日志里都没有哨兵（拍板点 17）。
+
+**发版证据**：C4、C5 两条路线、真实副本检查点、包检查都绑定到最终发版源提交，记录归档来源；`--candidate HEAD` 用的是当时已提交的源（拍板点 18）。
+
+**允许修改（第二段）**
+
+- S1：`src/memory/records/export-check.ts`（新增）、`src/memory/records/store.ts`、`src/memory/records/export.ts`、`src/memory/records/migrate.ts`、`src/core/records.ts`
+- S2：`src/console/client.js`、`src/desktop/platform/client.js`（只提交构建结果）、`src/console/settings.ts`、`src/core/console-operations.ts`、`src/core/records.ts`
+- S3：`scripts/install-dsh.mjs`（高风险）、`scripts/lib/repo-storage.mjs`（导出 `copyDatabase()`）、`tests/behavior-list/setup-config.test.mjs`、`tests/core/core-install-config.test.mjs`、`tests/regressions/audit-r3-portable-memory.test.mjs`、`scripts/checks/check-runtime-package.mjs`
+- S4：`src/memory/provider.py`、`src/memory/main.py`、`src/memory/client.ts`、`src/memory/withdrawal-log.ts`（新增）、`src/core/native/conversation.ts`、`arch/storage.json`、`tests/memory/**`
+- S5：`src/memory/client.ts`、`src/memory/plugin.ts`、`src/core/native/memory.ts`、`src/core/native/agent.ts`、`src/core/native/recall.ts`、`src/core/companion-sources.ts`、`src/core/companion-compaction.ts`、`src/memory/batch.ts`、`src/core/records.ts`、`src/core/index.ts`、`src/contracts/common.ts`、`src/core/tables/capabilities.ts`、`scripts/lib/offline-backup.mjs`（高风险，只改 `protectedCoreKinds` 一行）、`tests/infrastructure/offline-backup.test.mjs`
+- S6：`scripts/checks/check-truth-switch.mjs`、`scripts/checks/lib/**`
+- S7：`scripts/checks/lib/c4-compaction.mjs`
+- S8：`scripts/migrate/records-checkpoint.mjs`（新增）、`tests/migrate/**`、`package.json`（只加 `scripts.check:records-checkpoint`）
+- 各提交：`dist/src/**`、`arch/layers.json`、`tests/behavior-list/**`（新增 `TS-*`：撤回三种结果和 `unresolved` 的判定、前身链补做、空散列墓碑、门禁覆盖每个入口且不挡日记和普通聊天、补做失败入口关闭、准备换包五种结果、setup 核对对象和处置每一行）；文档：`docs/architecture.md`（10.8 换包安全点和撤回日志两行，10.10 回退段，第 4 节）、`docs/decisions.md`、`docs/portability.md`、`docs/development.md`、`docs/product.md`
+- 不引入运行时依赖（setup 不做版本比较，不需要把 `semver` 移进 `dependencies`）。
+
+**提交阈值**：每个提交不超过 15 个文件、600 行（`dist/src/**` 不计，生成的 `src/desktop/platform/client.js` 计入）。先按「判定 / 闸门」「Console」「setup 核对 / setup 测试」「撤回回执 / 撤回日志」「补做 / 资格门禁 / 恢复器名单」「C5 回执接线 / 场景断言」「C4」「检查点 / 哨兵测试」「行为清单」「文档」拆；接口定下后按实际 `git diff --numstat` 核对，超了再拆，拆不开就停下回报。
+
+**第二段不做**：换包标记；全局提交代次；setup 的版本号豁免；纠正的补做；旧包运行期间的撤回保护；在 Her World 里自建版本页；冲突草稿的查看界面。
+
+**拍板点（续）**
+
+12. 换包前怎么判断「导出是最新的」？ — 推荐：**不写标记，直接核对：每份记录的确认版本和散列都跟上当前、没有待发布、文件一致、没有只在磁盘上的有效文件；迁移中和读不出状态都不放行。** Console 和 setup 用同一个判定，setup 从数据库的私有副本读（含未合并的 WAL）。标记只能说明当时最新，之后的写入还要另设失效规则。决定：按推荐（主人 2026-12-01）。
+13. `dafeiyu-setup` 什么时候拦？ — 推荐：**先列出这次要离开的旧 Bank 和接入、搬迁的来源 Bank，逐个核对；只有「从未迁移」和「已切换且全部最新」放行，其他一律拒绝，不给版本号豁免、不给跳过参数。** 版本号证明不了兼容：同一个版本号可以对应不同归档，setup 还能指定自定义的记忆服务入口。旧包自己打不开记忆库时的出路是在 DSH 版本页更新到新版，新版启动时自己对账。决定：按推荐（主人 2026-12-01）。
+14. 撤回怎么记、什么算「已生效」？ — 推荐：**Her World 在记忆库里另建撤回回执表，用外部操作号记录结果和这次实际授权的范围（目标、前身链、墓碑键）；Core 里同步记一份。只有「完成」和「已接受」算有凭据；只有确认记忆库里没有这个操作号时，才把未结的意图记为「没确认」。** vendor 的幂等键按记忆 ID 固定、还会被它自己的扫描读到，不能塞外部操作号；HTTP 状态也区分不了各种失败。决定：按推荐（主人 2026-12-01）。
+15. 恢复旧备份后补做撤回，范围多大？ — 推荐：**按撤回当时记下的授权范围补：范围里任一条目还有效就撤回，缺的墓碑照原样补（含空散列整根墓碑和当前不存在的来源）；没确认的不补、提示主人重新撤回；主人纠正不补，写成已知限制。** 人物卡改过会换 ID，只按一个 ID 补会漏掉旧备份里的前身；纠正是改内容，在旧条目上重演容易改错。决定：按推荐（主人 2026-12-01）。
+16. 恢复旧备份后、升回新版之前，旧包运行期间怎么办？ — 推荐：**接受这段时间旧包可能用到备份之后才撤回的内容，升回新版时补做；恢复必须用新版的恢复器，文档写明。** 旧包没有补做能力；让恢复器离线补做要在离线时跑记忆库服务，工作量和风险都大；用旧恢复器会连撤回记录一起丢掉。决定：按推荐（主人 2026-12-01）。
+17. 真实副本检查点谁来跑、输出怎么管？ — 推荐：**你提供副本和隔离安装，我运行检查程序；程序只输出计数和原因码，不写报告文件，子进程输出一律不转发，先用合成哨兵验证不泄露。** 决定：按推荐（主人 2026-12-01）。
+18. 执行和发版？ — 推荐：**第一段返工复查通过后，Codex 在同一分支按 S1–S8 执行，Claude 验收；分支内行为清单、包检查、全套 C4、C5 两条路线、真实副本检查点、本机发布检查都对最终发版源提交跑过，再合并进 main、发 `0.13.0-rc.3`；发版后你在隔离机走三条真实流程。** 决定：按推荐（主人 2026-12-01）。
 
 ### 允许修改（第一段）
 
@@ -264,6 +386,8 @@
 9. 现有十几条靠原生 `write` 驱动的行为清单怎么改？ — 推荐：**按 T9 的表逐条处理：保住的行为不变，写入换成新工具，并补测记录提交、原回顾结算和实际导出；安全断言改成「原生写导出路径被拒」；`REC-1`、`REC-2` 另加有记忆库的场景；C4 按正在运行的包选写法。** 决定：按推荐（主人 2026-12-01）。
 10. 执行方式？ — 推荐：**Codex 在 `codex/truth-switch`（从 main 切出）上按 T1–T9 执行；第一段不碰真实数据。** 决定：按推荐（主人 2026-12-01）。
 11. 既有决定 14 里「每天一版只约束她自己」，现在怎么落地？ — 推荐：**她和主人每次保存都生成新版本，「每天一版」由同日快照承担：每天回顾第一次尝试前留一份，之后同一天不再留。** 这样版本历史完整、「恢复上一版」总能撤回她刚做的改动，实现也最简单。另一种是她同一天多次保存合并成一个版本：要另设一套只供比较的修订号，否则并发检查会漏掉中间的修改，「恢复上一版」也撤不回她当天早些时候的改动。决定：按推荐（主人 2026-12-01）。
+
+12–18. 第二段的拍板点见「第二段」一节末尾，均按推荐（主人 2026-12-01）。
 
 ## 验收
 
