@@ -148,6 +148,9 @@ test('an owner chat recalls the original interaction after another chat acknowle
   assert.deepEqual(f.room.pendingFacts(),[],'Delivery is already consumed before B asks');
   f.native.observeInputs('owner-B',1,[ownerMessage('question-B')]);
   const binding=await f.memory.prepare('owner-B',f.scope),call=f.memory.connection.call;
+  await assert.rejects(f.memory.recall('owner-B','What just happened?',true,binding),/撤回补做尚未就绪/);
+  const readyEpoch={};
+  t.mock.method(f.memory.connection,'eligibilityEpoch',(bank?:string)=>bank===f.scope.storageId?readyEpoch:undefined);
   const recalledRecords:NonNullable<ReturnType<typeof inspectProvider>['recalled']>['records']=[];
   f.memory.connection.call=async<T>(operation:string,args:Record<string,unknown>,bank?:string):Promise<T>=>{
     if(operation==='context') {
