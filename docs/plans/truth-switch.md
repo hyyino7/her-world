@@ -1,7 +1,7 @@
 # 真源切换（独立个体阶段 3 第三单位）
 
 - 级别：大改（改持久数据的真源和写入方；在记忆库数据库里新增 Her World 自己的表；新增迁移器；第二段碰离线恢复器和换包脚本两处高风险文件）
-- 状态：已确认（拍板点 1–11、12–18，主人 2026-12-01）；第一段已验收（复查通过 `2fbc829`），第二段待执行
+- 状态：已确认（拍板点 1–11、12–20，主人 2026-12-01）；第一段已验收（复查通过 `2fbc829`）；第二段已执行，审查有 4 条必须修，返工中
 
 依据：[产品阶段 3「真源切换」](../product.md#阶段-3记忆合一)、[架构 10.5 记忆系统](../architecture.md#individual-memory)、[10.8 拥有者](../architecture.md#individual-ownership)、[10.9 C4、C5](../architecture.md#individual-checks)、[10.10 迁移与回退](../architecture.md#individual-migration)、[第 7 节存储准入与回退](../architecture.md#7-存储准入与回退)、既有个体决定 4、5、13、14、18、19（[decisions.md:423-438](../decisions.md#individual-decisions)）。
 
@@ -300,6 +300,7 @@
 - S6：`scripts/checks/check-truth-switch.mjs`、`scripts/checks/lib/**`
 - S7：`scripts/checks/lib/c4-compaction.mjs`
 - 回归修复（主人 2026-12-01 同意）：`scripts/migrate/inventory.mjs`（高风险，只让只读盘点认出尚未创建的迁移归档目录和还没建新记录表的旧 Bank）、`tests/core/measure-switches.test.ts`、`tests/regressions/audit-r5-install-receipt.test.mjs`（夹具补记录服务接线和能通过 S3 核对的合成旧 Bank）
+- 回归夹具追认（主人 2026-12-01，第二段审查拍板 1）：`tests/core/capabilities.test.mjs`、`tests/arch/known-violations.test.mjs`、`tests/life/life-desktop-integration.test.ts`、`tests/life/life-memory-integration.test.ts`、`tests/life/life-source-adapter.test.mjs`
 - S8：`scripts/migrate/records-checkpoint.mjs`（新增）、`tests/migrate/**`、`package.json`（只加 `scripts.check:records-checkpoint`）
 - 各提交：`dist/src/**`、`arch/layers.json`、`tests/behavior-list/**`（新增 `TS-*`：撤回三种结果和 `unresolved` 的判定、前身链补做、空散列墓碑、门禁覆盖每个入口且不挡日记和普通聊天、补做失败入口关闭、准备换包五种结果、setup 核对对象和处置每一行）；文档：`docs/architecture.md`（10.8 换包安全点和撤回日志两行，10.10 回退段，第 4 节）、`docs/decisions.md`、`docs/portability.md`、`docs/development.md`、`docs/product.md`
 - 不引入运行时依赖（setup 不做版本比较，不需要把 `semver` 移进 `dependencies`）。
@@ -390,6 +391,7 @@
 
 12–18. 第二段的拍板点见「第二段」一节末尾，均按推荐（主人 2026-12-01）。
 19. C5「恢复旧备份」路线还跑不跑？ — 主人不打算回退旧版本。推荐：**停掉，记为未验证；完成标准改为「C5 跑完直接换旧包路线」；rc.3 发布说明如实写明升级已验证、回退旧版本和恢复旧备份没有端到端验证。** 升级路径（旧版数据在新版冷启动迁入、迁移中途崩溃的恢复和补导出）已由直接换旧包路线覆盖并通过；恢复旧备份路线主要保护回退，撤回补做另有 Python 和行为清单测试。C5 测试脚本的三处修复（`71825a1`、`115323b`、`f9e78a3`，只改 `scripts/checks/lib/c5-offline.mjs`）保留，以后需要回退时可以再跑。决定：按推荐（主人 2026-12-01）。
+20. 真实副本检查点怎么做？ — 真实副本检查点改为主人在 rc.3 发布后于隔离机实测（备份 → 升级冷启动迁移 → 核对我是谁、翻日记、搜索、新写入、恢复上一版），程序检查点（S8 records-checkpoint）保留但本单位不跑。决定：主人 2026-12-01。
 
 ## 验收
 
@@ -400,7 +402,7 @@
 - C5 旧包矩阵（「直接换旧包」）：Her World `v0.12.0`、`v0.13.0-rc.1`、0.6.0 正式原包；`0.13.0-rc.2` 发布后加上。宿主只在 DSH `0.2.2-rc.5` 上跑，`0.2.2-rc.1` 记为未适用。
 - 手动：无（第一段不发版）。
 
-整个单位：C5「直接换旧包」路线（「恢复旧备份」路线按拍板点 19 不跑）、C4 两条往返、真实副本迁移和回退各一次；发 `0.13.0-rc.3` 后主人在隔离机走三条真实流程。
+整个单位：C5「直接换旧包」路线（「恢复旧备份」路线按拍板点 19 不跑）、C4 两条往返；程序检查点 `check:records-checkpoint` 按拍板点 20 本单位不跑。发 `0.13.0-rc.3` 后主人在隔离机实测真实副本（备份 → 升级冷启动迁移 → 核对「我是谁」、翻日记、搜索、新写入、恢复上一版），并走三条真实流程。
 
 ## 执行结果
 
@@ -538,3 +540,58 @@
 复跑（`5998281`）：`pnpm run build` 通过且 `dist` 无差异；Python 39 通过；`check:arch` 新增 0；`truth-switch.test.mjs` 31 通过；`pnpm run test:behavior-list` 索引 11 通过、行为 274 条全部通过（第一次跑时 C12-COMPACTION-NATIVE 的 Electron 子进程报 `testCodeFailure`，单独重跑两次和整套重跑一次都通过，这次返工没改压缩相关代码，按环境失败记）；`pnpm run test:native-life` 主流程、历史维护、原生回顾 3 项通过；`pnpm run check:truth-switch --official-v060 <0.6.0 正式原包>` C5 通过 52、失败 0，宿主 rc.1 未适用。C4 未重跑（第二段的范围）。
 
 「建议修」各条这次没做，留待第二段或合并前处理；其中合并前文档一条（`recordsReady` 登记方、`diaryWindow`、`records.ready`、`arch/storage.json` 的空 `self.md` 例外）合并时必须补上。
+
+### 第二段审查（`74aaf17..65a1318` 的代码提交）
+
+两层审查：Codex 只读审查报 11 条必须修、3 条建议修；Claude 逐条读代码核实，另加 1 条自查发现。结论：**有 4 条必须修，返工后复查；另有 1 个拍板点。** 高风险文件核对通过：`scripts/install-dsh.mjs` 只加核对（原因码映射见建议修），`scripts/lib/offline-backup.mjs` 只改 `protectedCoreKinds` 一行，`scripts/migrate/inventory.mjs` 只在私有副本上读、仍报真实缺失和部分缺表。
+
+#### 必须修
+
+1. **C5 默认命令仍跑恢复旧备份路线，和拍板点 19 冲突，会挡住 rc.3 的发布前检查。** `scripts/checks/check-truth-switch.mjs:292-298` 每个基准都无条件调用 `runRestoreCases`，任一失败都让整条命令退出 1（`:303-305`）。`docs/development.md:171` 规定「C5 第一次失败挡发版」，而恢复路线修过脚本后一次都没跑通过，日常 DSH 在运行时还会报 `ENV_DSH_RUNNING`。改法要求：恢复路线改成显式参数（例如 `--route restore`），默认只跑直接换旧包，报告里写明恢复路线「未执行」；`docs/development.md:163,169` 和 `docs/decisions.md` 拍板 1 那一行（「两条 C5 路线」）按拍板点 19 改写，并补拍板 19 一行。
+2. **`tests/migrate/records-checkpoint.test.mjs` 被 `verify` 收进全量门禁，但它要本机装了 DSH。** `scripts/checks/verify.mjs:14` 收集 `tests/**/*.test.mjs`；该测试写死 `/Applications/DeepSeek Harness.app` 并启动 Electron（`:15,56`），还要从本地 `v0.13.0-rc.2` 标签打包（`:25`）。CI 和发布工作流都跑 `pnpm run verify`，CI 的步骤名就是「without DSH」（`.github/workflows/ci.yml:14-16`，`release.yml:53`），所以 rc.3 的发布工作流会在这里失败。本机全量通过证明不了这两个入口。改法要求：照 `tests/behavior-list/companion-compaction.test.mjs:36-38` 的 `installedRequired` 写法在缺 DSH 时跳过（或移出 `verify` 收集的路径），`docs/development.md` 里的哨兵检查命令保持可单独运行。
+3. **`memory-withdrawal-log` 新增了 5 处 R5 违规。** `pnpm run check:arch -- --report` 在 `src/memory/withdrawal-log.ts:26,39,46,61,71` 报「违规」：`arch/storage.json` 把这条记录登记为 `disposition:"新增"`，而 R5 只把 `原位例外` 当作业务模块写 Core 容器的合法登记（`scripts/arch/lib/storage.mjs:77-78`）。现有违规只减不增；同样写法的 `companion-compaction-material`、`review-compaction-request` 都登记为原位例外。改法要求：改成 `原位例外`，架构第 4 节「撤回凭据」那一行标明原位例外；报告里这 5 处消失。
+4. **「恢复备份后补做了 {n} 条撤回」等一次性提示只放在内存里，会无声丢失。** `src/memory/client.ts:59-60,92-96,139-141`：提示只存在 `MemoryConnection.withdrawalMessages`，只有打开 Console 读快照时才取走（`src/core/records.ts:108-113`），停止连接就清空。两种丢失：(a) 主人恢复备份、升回新版后聊天、没打开 Console 就退出 DSH，下次启动补做已结清，计数为 0，提示永远不出现；(b) 同一次启动里先把 `intent` 改成 `unresolved`（`src/memory/withdrawal-log.ts:69-72`），后面另一条补做抛错，消息数组根本没赋值，下次启动那条已是 `unresolved`，不再计数。其中「另有 {k} 条撤回在恢复前没确认是否生效……请重新撤回」是主人知道要重新撤回的唯一入口，丢了就意味着主人想忘掉的内容可能还在。记录系统的同类提示是持久化、读后结清的（`pet_record_notice`）。改法要求：待提示的结果持久保存（例如 Core 日志条目上的待提示标记，或单独的 Core 记录，由 Memory 写），Console 取走后再结清；补一条行为条目：补做后不打开 Console 就冷重启，提示仍出现一次；补做中途失败后，已转成 `unresolved` 的那条在下次成功启动后仍提示。
+
+#### 拍板
+
+1. **回归修复超出允许清单的 5 个测试文件，要不要追认？** `tests/core/capabilities.test.mjs`（`22dbe82`、`75ede40`、`905ee03`）、`tests/arch/known-violations.test.mjs`（`6f59dcf`）、`tests/life/life-desktop-integration.test.ts`（`ba68713`）、`tests/life/life-memory-integration.test.ts`（`e3e30d8`）、`tests/life/life-source-adapter.test.mjs`（`ff682e8`）不在「允许修改（第二段）」和后补的回归授权里，执行结果如实列了。逐个核对：原有断言都还在，改动是补新能力行和新就绪等待（`capabilities` 多核对两行状态和运行状态文字，`life-memory-integration` 先断言门禁关着时召回被拒再放行，`ff682e8` 因为 `write` 自述已被共同守卫先拒，改用允许的 `read` 继续测卸载途中撤销授权）。推荐：**追认**，并在允许清单里补上这 5 个文件。决定：按推荐（主人 2026-12-01），已补进允许清单。
+
+#### 核实后不列为必须修
+
+- **Codex 1「连续换绑越过换包锁」**：确实只等上一个实例的核对（`src/core/records.ts:91-95,199-203`），A→B→C 时 C 不等 A。但 A 的每次 Bank 调用和导出都先过绑定代次检查（`store.ts` 的 `assertCurrent`），共用的 Memory 连接换 Bank 后旧调用报 `STALE_BINDING`，不会写进新绑定。列为建议修。
+- **Codex 2「在线和 setup 的证据要求不同」**：分歧只出现在同一 Bank 里有别的 `storageId` 的记录，或迁移清单损坏而阶段为 `switched`；结果是 Console 说可以、setup 拒绝，不会放过待导出。列为建议修。
+- **Codex 3「`--resume-repo` 先直接打开源 Bank」**：`scripts/lib/portable-repo.mjs` 的 `quick_check` 直接打开是导入时就有的行为，本分支没改；新增的正则改原因码列入建议修。
+- **Codex 4「同号重试覆盖已确认凭据」**：需要恢复旧备份后同一个工具调用号再次执行；操作号由会话和调用号派生（`src/core/native/conversation.ts:439-440`），恢复后原生日志也回到备份，正常用不会出现。列为建议修。
+- **Codex 6「最终注入复核查错召回」**：工具召回替换缓存后不再复核首步投影，这个缺口在 S5 之前就有（之前完全不复核），运行中撤回由现有机制撤下；S5 的目标窗口是重启后补做未完成，那时缓存为空。不算本分支引入。
+- **Codex 9「检查点超时留下 Python 进程」**：成立但只影响隔离副本，列为建议修。
+- **Codex 10「盘点只看归档顶层目录」**：改动前也只看目录是否存在，本分支没有削弱，按清单核对归档内容是增强。
+- **Codex 11「范围」**：列为拍板点 1。
+
+#### 建议修（不挡验收）
+
+- 换包核对的串行改成 `CoreRecords` 上的一条链，启动、换绑、关闭、核对都排在上面（`src/core/records.ts:81-95,199-203`）。
+- 在线核对和 setup 共用同一份输入组装：表结构、迁移清单校验、其他 `storageId` 的行怎么算（`src/memory/records/store.ts:287-312`，`scripts/install-dsh.mjs:181-231`）。在线核对的第二轮按路径去重，避免已导出文件读两遍。
+- `--apply` 下 `memory-bank-invalid`、`memory-binding-conflict` 改报 `records-state-unknown`（`scripts/install-dsh.mjs:497,507`），`loadPortableRepo` 的错误按正则 `/\b(?:memory|bank)\b|file is not a database/i` 改码（`:460-466`）。同一个错路径预演和 `--apply` 给出不同原因码，正则也可能误改无关错误。建议保留原有原因码，只让核对本身报三个新码；或者把源 Bank 的探测改成停写后读私有副本。
+- `requestWithdrawal` 遇到 Core 已有 `completed`、`rejected` 时直接返回已存结果，回执只能向前结清（`src/memory/withdrawal-log.ts:38-53`）。
+- 检查点超时或异常退出后结束整个进程组（`scripts/checks/lib/c4-run.mjs:55-58` 已 `detached`，`scripts/migrate/records-checkpoint.mjs:268`）；180 秒对真实副本可能偏短，建议可配置。
+- 哨兵测试在失败路径（`already-switched`、`outside-copy`）后也扫一遍日志，并断言至少扫到一个日志文件（`tests/migrate/records-checkpoint.test.mjs:77-79`）。
+- 每次模型请求在有召回缓存时都多一次 `validate` RPC（`src/core/native/agent.ts:271-273`，`src/core/native/memory.ts:47-56`），留意延迟。
+- Console「准备换包」请求本身失败时显示成「记忆库的状态读不出来（无法读取当前工作区资料……）」（`src/console/client.js:683-685`），可以接受，必要时另给连接失败的文案。
+
+#### 重点核实结果
+
+| 项 | 结论 |
+| --- | --- |
+| S1 四态 | `file` 要求无记录表或记录、账本、迁移都空；迁移行缺而有记录或账本为 `unknown`；`switched` 的 `ok` 逐条核对确认版本、确认散列、两个待发布字段、普通单链接文件、散列一致和只在磁盘上的有效文件（`src/memory/records/export-check.ts:93-145`）。setup 用 `copyDatabase()` 读含 WAL 的私有副本（`scripts/install-dsh.mjs:181-189`） |
+| S1 `prepareSwap` | 先置 `swapping` 挡住新写入（在线写、Console 保存、快照、文件模式快照都检查），等 `pending` 排空，T6 走 `writeBank` 不受挡，`finally` 恢复接单，连点复用同一个 Promise（`store.ts:205-209,262-315`）。串行范围见建议修 |
+| S2 文案 | 五种结果、「再试一次」、按钮位置逐字吻合；「正在核对…」按钮忙碌文字方案没写，照用 |
+| S3 setup | 核对对象：离开的旧 Bank、`--resume-repo` 来源、最终 `--memory-data-dir`、搬迁来源，空白首次安装跳过；位置在绑定解析后、设备运行时/备份/搬迁之前，`applyProfileChange` 改包前再跑完整判定；无版本豁免、无跳过参数；输出仍是 `{"status":"failed","reason":…}`；`repair-core-config` 不核对。原因码改动见建议修 |
+| S4 撤回 | 自有 `pet_withdrawal_op`，不写 vendor 幂等键（补做只读 `withdraw:<id>:0` 判断是否已结清）；授权范围含前身链、观察 ID、精确墓碑和空散列整根墓碑，与 vendor `forget_memory` 实际写的墓碑一致；回执与撤回同一外层事务；新操作号总做版本检查；`unresolved` 只在 Bank 返回显式 `found:false` 时写；Core 先写 `intent` 再调 Bank 再结清 |
+| S5 门禁 | 闸门在 `MemoryConnection.call` 对 `recall/context/read/written_episodes/written_people/validate/materialize` 生效，`validateEach`（压缩、来源）和批次 `validate` 都经过它，被挡时返回 `unknown`，压缩和批次按原有不可用路径处理不丢材料；补做、记录、观察 RPC 不受挡；`connect()` 不等补做；Life 混合搜索被挡时仍返回日记（TS-38 实测）；状态行文案吻合 |
+| S8 检查点 | 输出只有 `{ok,counts,codes}`，原因码是固定集合；worker 输出到 `/dev/null`，打包子进程 `stdio:'pipe'` 只映射成码；不写报告文件。哨兵测试把哨兵放进副本目录名和三份记录正文，断言 stdout 无哨兵、stderr 为空、副本内 `*.log` 无哨兵 |
+| 回归修复 | `7d073f1` 错 Bank 先报 `STALE_BINDING` 再报未就绪，正确；夹具改动逐个看过，没有删断言或放宽；`inventory.mjs` 两处改动只读，部分缺表、目录缺失仍报 |
+| C5 脚本修复 | `71825a1`、`115323b`、`f9e78a3` 只改 `c5-offline.mjs`，三处接线和消费者一致 |
+
+#### 复核的检查
+
+在 worktree 里重跑：`pnpm run build` 通过且 `dist` 无差异；Python 41 通过；`check:arch` 新增 0（R5 实时报告见必须修第 3 条）；`truth-switch`、`truth-switch-withdrawal`、`native-memory-flow`、`setup-config`、`core-install-config`、`audit-r3`、`audit-r5`、`offline-backup`、`capabilities`、`known-violations`、`life-source-adapter` 共 149 通过、0 失败；`pnpm run test:behavior-list` 索引 11 通过、行为 283 条全部通过。`pnpm run verify`、C4、C5、检查点测试未重跑，沿用执行结果。未手动验证：真实 DSH 里的 Console「准备换包」、实机 `dafeiyu-setup --apply`；C5 恢复旧备份路线按拍板点 19 未验证。拍板点 18 要求的发版证据（C4、C5、包检查）要在返工后的最终源提交上重跑，执行结果里的 C4 早于 `7d073f1`。
