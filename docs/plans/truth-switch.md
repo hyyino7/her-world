@@ -445,7 +445,6 @@
 - `pnpm run build && pnpm run test:behavior-list` 通过，索引 11 项，L1/L2 行为 283 项，失败 0。首轮因并行构建清空 `dist/` 作废，最终串行重跑。
 - `pnpm run test:native-life` 3 项通过。 `.venv/bin/python tests/memory/memory_provider_test.py` 41 项通过。 `pnpm run check:arch` 通过，新增违规 0。
 - 快测：`node --test tests/behavior-list/truth-switch.test.mjs` 33 项，`node --test tests/behavior-list/room-cross-surface.test.mjs` 7 项。`node --test tests/behavior-list/setup-config.test.mjs tests/core/core-install-config.test.mjs tests/regressions/audit-r3-portable-memory.test.mjs` 48 项。`node --test tests/behavior-list/truth-switch-withdrawal.test.mjs tests/memory/native-memory-flow.test.mjs` 7 项，均全绿。
-- 额外快测 `node --test tests/infrastructure/offline-backup.test.mjs` 13 通过、1 失败（原预算提醒），`node --test tests/core/capabilities.test.mjs` 两条旧能力清单断言失败。三条在 `74aaf17` 的临时归档复现。
 - 下列 `$V060` 为 `/Users/hy-yin/Developer/Projects/Dafeiyu-World/.cache/official-v060/her-world-0.6.0.tgz`。
 - `pnpm run check:truth-switch --official-v060 "$V060"`。直接换旧包按 v0.12.0、v0.13.0-rc.1、v0.13.0-rc.2、v0.6.0 正式原包各 13 通过，合计 52/0。恢复旧备份同四个基准各 1 项旧包启动通过、1 项生成回执环境失败，均为 `ENV_DSH_RUNNING`。实际恢复未开始，日常 DSH 仍在运行。证据 `/private/var/folders/3y/j8zdfcfs23n4dy7fxyhhc_ph0000gn/T/her-world-c5-9oBhGS/result.json`。
 - `pnpm run check:downgrade --baseline v0.13.0-rc.2 --baseline v0.6.0 --official-v060 "$V060" --candidate HEAD`。v0.13.0-rc.2 通过 104 项，v0.6.0 通过 111 项含正式原包指纹核对，失败 0。C4/C5 的 DSH rc.1 未适用。C4 证据 `.cache/downgrade-roundtrip/run-R9yH9n/result.json`。
@@ -453,6 +452,9 @@
 - `pnpm pack --pack-destination .cache/truth-switch-pack.M8P6rE`、`pnpm run check:package .cache/truth-switch-pack.M8P6rE/her-world-0.13.0-rc.1.tgz` 通过，包内 1017 项。包内 setup 实际加载相对路径 `dist/src/memory/records/export-check.js`。
 - 源码取舍：状态 RPC 用显式缺席回执确认查无操作号，旧工具继续返回 `pending/settled`。旧备份恢复到尚未迁移的 Bank 时，旧包改动进入 T3 首版，核对只导入一次。C5 的放行验证用核对后才触发的解释器准备失败阻止注册表换包。
 - 审查结论原样保留。各提交按阈值核过。待验证：C5 恢复旧备份及其 setup 实机演练、实际发布上一版与主人提供的真实副本检查点、L3、主人验收。
+- 以 `e7e6d34` 的干净构建为基线，两个目标文件原为 14/14、8/8。原三条回归均由本分支引入：预算夹具 `e162849`（`61e1abc` 按 T5 等 Life 接管 home），独立 Core 清单 `be7e27f`（`22dbe82` 按 T8 核对记录行），完整能力清单 `239a54f`（`75ede40` 按 T3、T8、S5 核对）。设置页启动竞态首次在 `bdaeaf5` 复现（`905ee03` 核对绑定前和就绪后）。
+- `pnpm run verify` 的 Node 阶段 1835 项通过、14 项失败，14 项在 `e7e6d34` 均通过。追加修复 `6f59dcf`（R5 归属）、`ba68713`（桌宠 3 条）、`e3e30d8`（互动召回）、`ff682e8`（回顾文件门禁）、`7d073f1`（错误 Bank 原因码）、`6a6ea3c`（C12 重连）。
+- 修复后定向快测 77/77、隔离 C12 1/1、索引 11/11、行为 283/283、架构新增违规 0。单独补跑 Python 41/41、`check:release`、打包及 `check:package`，均通过。全量仍有 6 条待范围确认：T2 盘点 4 条（`a30330c`）、T3 原生钩子夹具（`239a54f`）、S3 安装回执夹具（`fbc6b70`）。
 
 ## 审查结论
 
