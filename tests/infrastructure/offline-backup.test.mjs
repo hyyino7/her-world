@@ -228,7 +228,10 @@ test('恢复回卷账本并保留 spend，下一次 home 检查下调金额且�
   const plan = () => backupPlan({repo:f.repo,workspaceId:'world',profileDir,dshHome,config:f.config});
   const backup = join(f.root,'backup');
   await step(300000);
+  assert.deepEqual(stored(),{day,yuan:0.6});
   await f.restart(()=>createOfflineBackup(plan(),backup,noWriter));
+  // Life 在记录索引就绪后才接管 home，前台能打开 home 时后台可能还在启动。
+  await until(()=>f.life.homeSessionId()===id,'重启后 Life 接管原 home');
   await step(300000);
   await until(()=>budgetMessages().length===1,'home 收到额度提醒');
   assert.deepEqual(stored(),{day,yuan:1.2,reminded:true});
@@ -237,6 +240,7 @@ test('恢复回卷账本并保留 spend，下一次 home 检查下调金额且�
     assert.equal(homeSpend({path:f.repo},id,day).yuan,0.6);
     assert.deepEqual(stored(),{day,yuan:1.2,reminded:true});
   });
+  await until(()=>f.life.homeSessionId()===id,'恢复后 Life 接管原 home');
   await step(250000);
   assert.deepEqual(stored(),{day,yuan:1.1,reminded:true});
   assert.equal(budgetMessages().length,1);
