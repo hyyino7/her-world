@@ -142,7 +142,7 @@ for(const outcome of ['sent','uncertain'])test(`恢复旧空间快照时保留�
 
 test('current Core delivery/deduplication/usage records and Life spend survive while ordinary data rolls back',t=>{
   const f=fixture(t),core=join(f.config.dataDir,'core.sqlite'),life=join(f.managed,'data','life','life.json');
-  const kinds=['channel-received','channel-reach','life-outlet-delivery','channel-usage','channel-usage-event'];
+  const kinds=['channel-received','channel-reach','life-outlet-delivery','channel-usage','channel-usage-event','memory-withdrawal-log'];
   let db=new DatabaseSync(core);const put=db.prepare('INSERT OR REPLACE INTO records(kind,id,value) VALUES (?,?,?)');
   for(const kind of kinds)put.run(kind,'old',JSON.stringify({state:'pending',requests:1}));
   put.run('desktop-session','stable-bank',JSON.stringify('owner-old'));db.close();
