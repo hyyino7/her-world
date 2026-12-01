@@ -172,7 +172,14 @@ test('回顾后的整理请求重启只结清一次，并认可已完成的原�
     const home=await f.home();
     assert.equal(home.id,id);
     assert.deepEqual(request(),alreadyCommitted?undefined:original);
+    const prepare = alreadyCommitted ? undefined : sub.mock.method(f.service('petMemory'),'prepare');
     sub.mock.timers.tick(1000);
+    if (prepare) {
+      // 扫描会启动真实的 Python 子进程，先等本次 Memory 准备完成。
+      const preparation = prepare.mock.calls[0]?.result;
+      assert.ok(preparation,'空闲 home 的整理扫描应启动 Memory 准备');
+      await preparation;
+    }
     await until(()=>!request(),'Memory 结清原 home 的回顾整理请求');
     await f.restart();
     sub.mock.timers.tick(2000);
