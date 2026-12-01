@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createUserMessage} from '@deepseek-ai/dsh-llm';
+import {appendUsage, usageDay} from '../../dist/src/core/usage/ledger.js';
+import {fixture, until} from './fixture.mjs';
+import {prepareMemory} from './policy-evidence.mjs';
+
+const owner = text => createUserMessage({source:{kind:'user'},content:[{type:'text',text}]});
+const opening = messages => messages.filter(message => message.source.form === 'opening');
+const hint = messages => messages.filter(message => message.source.kind === 'chatpet-hint');
+const text = message => message?.content[0].text ?? '';
+const dayMs = 86_400_000;
+
+test('MA-B1 开场附最近自写记忆和原话，第二轮只追加提醒', async t => {
+  const f = await fixture(t, {memory:true, life:false, economy:false});
+  const seed = await f.begin('owner-b', owner('合成旧原话，我明天去见同事。'));
+  await prepareMemory(f, 'owner-b');
+  const saved = await f.tool(seed, 'pet_memory_remember', {kind:'事实', subject:'主人', mode:'本人说',
+    content:'主人明天去见同事。', evidence_quotes:['我明天去见同事。']});
+  assert.ok(saved.memoryId, JSON.stringify(saved));
+  await f.end(seed, 'completed', '合成旧回复');
+  const id = await f.create('opening-face');
+  const first = await f.begin(id, owner('合成新问题'));
+  const [block] = opening(first.injections);
+  assert.match(text(block), /我最近记下的：[\s\S]+主人明天去见同事。/);
+  assert.match(text(block), /主人（当面）：合成旧原话，我明天去见同事。/);
+  assert.match(text(block), /Fixture（当面）：合成旧回复/);
+  assert.doesNotMatch(text(block), /合成新问题/);
+  assert.equal(hint(first.injections).length, 1);
+  await f.end(first);
+  const second = await f.begin(id, owner('合成下一问'));
+  assert.equal(opening(second.injections).length, 0);
+  assert.equal(hint(second.injections).length, 1);
+  assert.ok(f.agent(id).session.snapshotEvents().some(event => event.data?.id === block.id));
+  await f.end(second);
+});
+
+test('MA-B3 MA-B4 MA-B7 复用重启前的开场，久别取本次输入之前的主人原话', async t => {
+  const f = await fixture(t, {life:false, economy:false});
+  const id = 'owner-b', then = Date.now();
+  const first = await f.begin(id, owner('合成上次原话'));
+  assert.equal(opening(first.injections).length, 1);
+  await f.end(first);
+  await f.service('sessions').flush(f.agent(id).session);
+  appendUsage(f.repo, {started_at:then, ended_at:then, day:usageDay(then), session_id:id,
+    entry:'dsh',preset:'companion',purpose:null,provider:'fixture',model:'fixture',requested_effort:null,outcome:'stop',
+    input_miss:null,output:null,cache_read:null,cache_write:null,reasoning:null});
+  await f.restart();
+  const session = f.agent(id).session;
+  assert.ok(session.snapshotEvents().some(event => event.data?.source?.form === 'opening'));
+  t.mock.timers.tick(dayMs);
+  const second = await f.begin(id, owner('合成暂未久别的输入'));
+  assert.equal(opening(second.injections).length, 0);
+  await f.end(second);
+  t.mock.timers.tick(dayMs * 2);
+  const third = await f.begin(id, owner('合成本次输入'));
+  assert.match(text(opening(third.injections)[0]), /上次和主人说话是2 天前。/);
+  await f.end(third);
+});
+
+test('MA-B6 别处原话只报条数和说话人，按场合翻过后清零', async t => {
+  const f = await fixture(t, {memory:true, life:false, economy:false});
+  const left = 'owner-b', right = await f.create('activity-face');
+  const section = active => active.contexts.find(row => row.name === 'chatpet.other-activity')?.text ?? '';
+  const first = await f.begin(left);
+  assert.equal(section(first), '');
+  await f.end(first);
+  t.mock.timers.tick(1000);
+  await f.end(await f.begin(right, owner('合成的别处原话')), 'completed', '合成的别处回复');
+  const second = await f.begin(left);
+  assert.match(section(second), /当面 有 2 条我在这边没看到，最后是Fixture（刚刚）/);
+  assert.doesNotMatch(section(second), /合成的别处/);
+  assert.match(await f.tool(second, 'pet_memory_browse', {what:'原话', occasion:'当面'}), /合成的别处原话/);
+  await f.step(second);
+  assert.equal(section(second), '');
+  t.mock.timers.tick(1000);
+  await f.end(await f.begin(right, owner('翻过之后的合成原话')), 'completed', '翻过之后的合成回复');
+  await f.step(second);
+  assert.match(section(second), /当面 有 2 条我在这边没看到/);
+  await f.end(second);
+});
+
+test('MA-B8 生活开场没有每轮提醒，主人输入前的提醒不会成为原话', async t => {
+  const f = await fixture(t, {policy:true, economy:false});
+  await f.enable();
+  const home = await f.home();
+  const greeting = () => home.inbox.nextStep.find(message => message.source.purpose === 'first');
+  await until(greeting, '等待生活问候进入 home');
+  const autonomous = await f.begin(home.id, greeting());
+  assert.equal(hint(autonomous.injections).length, 0);
+  await f.end(autonomous);
+  const front = await f.begin('owner-b', owner('合成的主人输入'));
+  const [reminder] = hint(front.injections);
+  assert.equal(text(reminder), '开场里没有的，就用回想和翻看工具去更早的记忆里找。');
+  assert.ok(f.agent('owner-b').session.snapshotEvents().find(event => event.data?.id === reminder.id));
+  const cited = f.host.workspace.runtime.store.all('source').find(row => row.text === text(reminder));
+  assert.equal(cited, undefined);
+  await f.end(front);
+});

@@ -7,6 +7,87 @@
   },
   "entries": [
     {
+      "id": "MA-A1",
+      "categories": [],
+      "level": "L3",
+      "file": "dist/tests/memory/memory-batch.test.js",
+      "name": "MA-A1 回顾整理使用原生压缩并结清一次",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "MA-A2",
+      "categories": [],
+      "level": "L3",
+      "file": "dist/tests/memory/memory-batch.test.js",
+      "name": "MA-A2 回顾整理使用原生压缩并结清一次",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "MA-A3",
+      "categories": [],
+      "level": "L3",
+      "file": "dist/tests/memory/memory-batch.test.js",
+      "name": "MA-A3 回顾整理使用原生压缩并结清一次",
+      "l1Stage": "阶段 3",
+      "families": []
+    },
+    {
+      "id": "MA-B1",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B1 开场附最近自写记忆和原话，第二轮只追加提醒",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-B2",
+      "categories": [],
+      "level": "L3",
+      "file": "dist/tests/world/world-recall.test.js",
+      "name": "开场只在新段、压缩后或上次模型请求超过一天时追加，重启后沿用原块",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-B3",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B3 MA-B4 MA-B7 复用重启前的开场，久别取本次输入之前的主人原话",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-B5",
+      "categories": [],
+      "level": "L3",
+      "file": "dist/tests/world/world-recall.test.js",
+      "name": "备用开场依赖随消息落盘，重启后也只撤下失效的块",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-B6",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B6 别处原话只报条数和说话人，按场合翻过后清零",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
+      "id": "MA-B8",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/memory-attention.test.mjs",
+      "name": "MA-B8 生活开场没有每轮提醒，主人输入前的提醒不会成为原话",
+      "l1Stage": "阶段 4",
+      "families": []
+    },
+    {
       "id": "TS-1",
       "categories": [],
       "level": "L1",
@@ -2760,7 +2841,7 @@
       "categories": [],
       "level": "L1",
       "file": "tests/behavior-list/old-session-memory.test.mjs",
-      "name": "超出 recent 窗口后，带关键词的首轮仍应召回早期猫名",
+      "name": "超出开场窗口后，用翻看工具找回早期猫名",
       "l1Stage": "阶段 1",
       "families": []
     },

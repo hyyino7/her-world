@@ -256,6 +256,7 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
     active.injections=decision.messages;
     for(const input of [...(decision.messages??[]),...messages])await emit('session/event',agent.session,agent.session.append('user/message',input));
     const current=active.prompt?.contexts??[...contexts].map(row=>({name:row.name,text:row.text({agent})})).filter(row=>row.text);
+    active.contexts=current;
     if(current.length)await emit('session/event',agent.session,agent.session.append('user/message',{id:`context-${turn}-${active.step}`,role:'user',source:{kind:'runtime-context',form:'snapshot',sections:current},content:[{type:'text',text:current.map(row=>row.text).join('\n')}]}));
   }
   async function end(active,kind='completed',text='Synthetic model response'){
@@ -310,7 +311,7 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
         else output=await definition.execute(args,exec);
       }
     }catch(cause){error=cause;output=cause.message;}
-    await emit('session/event',agent.session,agent.session.append('tool/result',{turn,message:{role:'tool',toolCallId:callId,isError:!!error,content:[{type:'text',text:String(output)}]}}));
+    await emit('session/event',agent.session,agent.session.append('tool/result',{turn,message:{role:'tool',toolCallId:callId,isError:!!error,content:[{type:'text',text:String(output)}]}},{surfaceOp:'append'}));
     await emit('tools/result',exec);
     if(error)throw error;return typeof output==='string'&&output.startsWith('{')?JSON.parse(output):output;
   }
