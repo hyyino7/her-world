@@ -6,9 +6,12 @@ import { join, resolve, dirname, isAbsolute, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
+import { checkRecordExports, readExportFile, recordFileKeys, recordPath } from '../dist/src/memory/records/export-check.js';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import assert from 'node:assert/strict';
-import { assertStopped, prepareRepoStorage, relocateRepoStorage, inspectRepoBinding, boundMemoryDirectory, fileHashes } from './lib/repo-storage.mjs';
+import { assertStopped, prepareRepoStorage, relocateRepoStorage, inspectRepoBinding, boundMemoryDirectory, copyDatabase, fileHashes } from './lib/repo-storage.mjs';
 import { loadPortableRepo } from './lib/portable-repo.mjs';
 import { prepareDeviceRuntime as planDeviceRuntime, applyDeviceRuntime } from './lib/device-runtime.mjs';
 import {
@@ -165,6 +168,117 @@ function inspectBinding(config) {
   return checkedSetup('core-binding-conflict', () => inspectRepoBinding(config));
 }
 
+const recordTables = {
+  pet_record: 'workspace_id record key version content sha256 nonempty request_id source written_at',
+  pet_record_version: 'workspace_id record key version content sha256 nonempty request_id source written_at',
+  pet_record_request: 'workspace_id request_id input_digest result',
+  pet_record_export: 'workspace_id path record key confirmed_version confirmed_sha256 target_version target_sha256',
+  pet_record_migration: 'workspace_id phase manifest',
+  pet_record_notice: 'workspace_id event_id notice acknowledged',
+  pet_record_draft: 'workspace_id event_id path content',
+};
+
+function inspectSwapBank({directory, root, storageId}) {
+  assert.equal(realpathSync(directory), directory, 'Bank directory is not canonical');
+  const data = join(directory, 'data');
+  assert.ok(lstatSync(data).isDirectory() && realpathSync(data) === data, 'Bank data directory is not canonical');
+  assertStopped(directory, 'memory');
+  const scratch = mkdtempSync(join(tmpdir(), 'her-world-records-export-'));
+  try {
+    const file = join(scratch, 'memory.db');
+    copyDatabase(join(data, 'memory.db'), file);
+    const db = new DatabaseSync(file);
+    try {
+      assert.equal(db.prepare('PRAGMA quick_check').get().quick_check, 'ok');
+      const tables = Object.keys(recordTables).filter(name =>
+        db.prepare('SELECT 1 FROM sqlite_schema WHERE name=?').get(name));
+      const complete = Object.entries(recordTables).every(([name, fields]) => {
+        const columns = new Set(db.prepare(`PRAGMA table_info(${name})`).all().map(row => row.name));
+        return fields.split(' ').every(field => columns.has(field)) &&
+          db.prepare("SELECT 1 FROM sqlite_schema WHERE name=? AND type='table'").get(name);
+      });
+      const schema = !tables.length ? 'absent' : complete ? 'complete' : 'incomplete';
+      const files = new Map();
+      if (schema !== 'complete') return checkRecordExports({schema, phase:null, records:[], exports:[], files});
+      const migration = storageId === undefined ? undefined :
+        db.prepare('SELECT phase,manifest FROM pet_record_migration WHERE workspace_id=?').get(storageId);
+      if (migration) assert.ok(Array.isArray(JSON.parse(migration.manifest)?.files), 'Invalid record migration manifest');
+      const phase = migration?.phase ?? null;
+      if (phase === null) {
+        for (const table of ['pet_record', 'pet_record_export', 'pet_record_migration']) {
+          assert.ok(!db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get(), 'Bank records exist without a matching migration');
+        }
+      }
+      const records = db.prepare('SELECT record,key,version,sha256 FROM pet_record WHERE workspace_id=?').all(storageId ?? '');
+      const exports = db.prepare(`SELECT path,record,key,confirmed_version,confirmed_sha256,target_version,target_sha256
+        FROM pet_record_export WHERE workspace_id=?`).all(storageId ?? '');
+      if (phase === 'switched') {
+        assert.ok(root && realpathSync(root) === root, 'Bank workspace is unknown');
+        const managed = join(root, '.chatpet');
+        const safeDirectory = () => assert.ok(lstatSync(managed).isDirectory() && realpathSync(managed) === managed);
+        safeDirectory();
+        for (const key of [...recordFileKeys(managed), ...records]) {
+          const path = recordPath(key), formal = join(managed, path);
+          files.set(path, readExportFile(() => {
+            safeDirectory();
+            const parent = dirname(formal), stat = lstatSync(parent, {throwIfNoEntry:false});
+            assert.ok(!stat || stat.isDirectory() && realpathSync(parent) === parent);
+            return formal;
+          }));
+        }
+      }
+      return checkRecordExports({schema, phase, records, exports, files});
+    } finally { db.close(); }
+  } finally { rmSync(scratch, {recursive:true, force:true}); }
+}
+
+function portableStorageId(portable, fallback) {
+  const scratch = mkdtempSync(join(tmpdir(), 'her-world-records-binding-'));
+  try {
+    const file = join(scratch, 'core.sqlite');
+    copyDatabase(join(portable.dataDir, 'core.sqlite'), file);
+    const db = new DatabaseSync(file);
+    try {
+      const row = db.prepare("SELECT value FROM meta WHERE key='workspace.storage-id'").get();
+      return row ? JSON.parse(row.value) : fallback;
+    } finally { db.close(); }
+  } finally { rmSync(scratch, {recursive:true, force:true}); }
+}
+
+function checkSwapBanks(state, installedConfig, portable, sourceConfig, expectedSource) {
+  const banks = new Map();
+  const add = (directory, root, storageId) => {
+    const bank = {directory:resolve(directory), root, storageId};
+    banks.set(JSON.stringify(bank), bank);
+  };
+  if (state.installed && installedConfig?.memory) {
+    const old = inspectBinding(installedConfig);
+    const directory = old.state === 'ready'
+      ? checkedSetup('records-state-unknown', () => boundMemoryDirectory(installedConfig, old))
+      : installedConfig.memory.dataDir;
+    add(directory, old.root ?? old.target?.path, old.storageId);
+  }
+  const source = inspectBinding(sourceConfig);
+  requireSetup(isDeepStrictEqual(source, expectedSource), 'records-state-unknown');
+  const storageId = portable
+    ? checkedSetup('records-state-unknown', () => portableStorageId(portable, source.storageId))
+    : source.storageId;
+  const root = portable?.root ?? source.root ?? source.target?.path;
+  if (portable?.memoryDataDir) add(portable.memoryDataDir, root, storageId);
+  if (sourceConfig.memory) {
+    const directory = sourceConfig.memory.dataDir;
+    const fresh = !state.installed && !source.target && !portable &&
+      !lstatSync(join(directory, 'data', 'memory.db'), {throwIfNoEntry:false});
+    if (!fresh) add(directory, root, storageId);
+  }
+  for (const bank of banks.values()) {
+    const result = checkedSetup('records-state-unknown', () => inspectSwapBank(bank));
+    if (result.state === 'migrating') throw new SetupError('records-migration-incomplete');
+    if (result.state === 'switched' && !result.ok) throw new SetupError('records-export-pending');
+    requireSetup(result.ok, 'records-state-unknown');
+  }
+}
+
 const paths = value => ({coreDataDir: value.dataDir,
   memoryDataDir: value.memory?.dataDir ?? null, memoryPython: value.memory?.python ?? null});
 const privateJson = value => ({bytes: Buffer.from(JSON.stringify(value, null, 2)), mode: 0o600});
@@ -212,7 +326,7 @@ function packageState() {
   return {manifestFiles, root, hashes: files.map(name => [name, fileHashes(join(root, name))])};
 }
 
-async function applyProfileChange(state, previous, patch, attempt, bindingUnchanged, apply, completedReceipt) {
+async function applyProfileChange(state, previous, patch, attempt, bindingUnchanged, apply, completedReceipt, verifySwap) {
   const {stage, file, save, installation} = attempt;
   const previousPatch = state.patch ? join(stage, 'previous-cordis.patch.yml') : null;
   const previousReceipt = previous.file ? join(stage, 'previous-installation.json') : null;
@@ -223,6 +337,7 @@ async function applyProfileChange(state, previous, patch, attempt, bindingUnchan
   requireSetup(isDeepStrictEqual(readFileState(configPath), state.patch)
     && isDeepStrictEqual(readFileState(join(home, 'cordis.patch.yml')), state.homePatch)
     && isDeepStrictEqual(readFileState(installedReceipt), previous.file), 'profile-changed');
+  verifySwap?.();
   const marker = privateJson({status: 'applying', profileDir, attemptReceipt: file, previousPatch, previousReceipt});
   checkedSetup('receipt-write-failed', () => atomicWrite(installedReceipt, marker));
   try {
@@ -370,8 +485,9 @@ async function setup(state) {
     if (config.memory) {
       if (values['memory-data-dir'] !== undefined || resumeRepo) {
         const directory = resolve(config.memory.dataDir);
-        const bank = checkedSetup('memory-bank-invalid', () => lstatSync(join(directory, 'data', 'memory.db'), {throwIfNoEntry: false}));
-        requireSetup(bank?.isFile() && bank.nlink === 1 && bank.size > 0, 'memory-bank-invalid');
+        const reason = values.apply ? 'records-state-unknown' : 'memory-bank-invalid';
+        const bank = checkedSetup(reason, () => lstatSync(join(directory, 'data', 'memory.db'), {throwIfNoEntry: false}));
+        requireSetup(bank?.isFile() && bank.nlink === 1 && bank.size > 0, reason);
         const local = relative(root, directory);
         memoryTarget = local && local !== '..' && !local.startsWith('..' + sep) && !isAbsolute(local)
           ? directory : join(root, '.chatpet', 'data', 'memory');
@@ -379,12 +495,15 @@ async function setup(state) {
       } else {
         // Match the Bank the current runtime actually selects, not a deleted
         // sibling-workspace path retained in an older installation receipt.
-        config.memory.dataDir = checkedSetup('memory-binding-conflict', () => boundMemoryDirectory(config, binding));
+        config.memory.dataDir = checkedSetup(values.apply ? 'records-state-unknown' : 'memory-binding-conflict',
+          () => boundMemoryDirectory(config, binding));
         memoryTarget = config.memory.dataDir;
       }
     }
   }
   const sourceConfig = structuredClone(config);
+  const verifySwap = () => checkSwapBanks(state, installedConfig, portable, sourceConfig, binding);
+  if (values.apply) verifySwap();
   const relocation = storageRepo ? checkedSetup('storage-relocation-invalid', () => prepareRepoStorage(resolve(storageRepo), sourceConfig, {memoryTarget})) : null;
   if (relocation) {
     config.dataDir = join(relocation.data, 'core');
@@ -465,7 +584,7 @@ async function setup(state) {
       storageInRepo: Boolean(relocation && actualConfig.dataDir === join(relocation.data, 'core'))});
     initializing = binding.state === 'ready' && relocation?.root === binding.root;
     await finishWorkspace(binding, initializing, actualConfig, installation, attempt.save);
-  });
+  }, undefined, verifySwap);
   console.log(JSON.stringify({status: 'installed', profileDir, backupDir, actualPaths: installation.actualPaths}));
 }
 
