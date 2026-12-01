@@ -25,14 +25,14 @@ test('Life 闹钟、早晨兜底和问候采用伙伴提醒的结尾', () => {
   }
 });
 
-async function fixture(t) {
+async function fixture(t,{reviewTime='23:00',scheduledAt=`2026-11-15T${reviewTime}:00Z`}={}) {
   const root=mkdtempSync(join(tmpdir(),'life-review-runtime-')),records=join(root,'.chatpet'),directory=join(records,'data/life');
   mkdirSync(join(records,'diary'),{recursive:true});mkdirSync(directory,{recursive:true});
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const store=createLifeStore(directory,'UTC');
-  store.update(state=>Object.assign(state,{homeSessionId:'home',planRevision:1,currentPlan:{id:'retained'},review:{day:'2026-11-15',at:'2026-11-15T23:00:00Z'}}));
-  let reviewTime='23:00',unknown=false;
-  let now=Date.parse('2026-11-15T23:00:00Z'),serial=0,turn=0,runtime,completed=0;
+  store.update(state=>Object.assign(state,{homeSessionId:'home',planRevision:1,currentPlan:{id:'retained'},review:{day:'2026-11-15',at:scheduledAt}}));
+  let unknown=false;
+  let now=Date.parse(scheduledAt),serial=0,turn=0,runtime,completed=0;
   const handles=new Map(),handlers=new Map(),events=[],sent=[],guards=[];
   const session={id:'home',header:{agentPreset:'standard',cwd:root},get seq(){return events.length;},eventAt:seq=>events[seq],snapshotEvents:()=>events};
   const agent={id:'home',session,status:'idle',inbox:{nextStep:[],nextTurn:[]},ctx:{tools:{register:()=>()=>{},guard(fn){guards.push(fn);return()=>{const index=guards.indexOf(fn);if(index>=0)guards.splice(index,1);};}}},
@@ -69,9 +69,113 @@ async function fixture(t) {
   };
   await start();t.after(()=>runtime.stop());
   return{store,sent,records,agent,emit,advance,admit,end,write,start,owner:async()=>{agent.status='running';await emit('turn/start',{turn:++turn});await emit('user/message',{id:'owner-'+turn,role:'user',source:{kind:'user'},content:[{type:'text',text:'Backfill the missed diary.'}]});},status:day=>reviewDiaryStatus(host,scope,day,session,sent.at(-1)?.id??''),get runtime(){return runtime;},get completed(){return completed;},
+    set flush(fn){ctx.sessions.flush=fn;},
     set reviewTime(value){reviewTime=value;runtime.reschedule();},set unknown(value){unknown=value;},
     set now(value){now=value;},get now(){return now;}};
 }
+
+test('review not admitted leaves the alarm on time and retries the original date across midnight',async t=>{
+  const f=await fixture(t,{reviewTime:'23:59'});
+  const steer=f.agent.steer;
+  const attempts=[];
+  f.agent.steer=function(message){
+    if(message.source.purpose==='review'){
+      attempts.push(message.source.reviewDay);
+      throw Error('Synthetic failure before enqueue');
+    }
+    steer.call(this,message);
+  };
+  f.store.update(s=>{s.alarm={at:'2026-11-15T23:59:30Z',setAt:'2026-11-15T23:58:00Z',note:'Existing plan',source:'plan'};});
+  await f.advance(0);
+  assert.equal(f.store.read().reviewWake,undefined,'Undelivered review must release the Life queue');
+  assert.equal(f.store.read().pendingReviews[0].retryAt,'2026-11-16T00:00:00.000Z');
+  await f.advance(30_000);
+  assert.equal(f.sent.length,1,'The alarm is sent at its own time');
+  await f.admit();await f.end();
+  await f.advance(29_999);assert.deepEqual(attempts,['2026-11-15']);
+  await f.advance(1);assert.deepEqual(attempts,['2026-11-15','2026-11-15']);
+  const state=f.store.read();
+  assert.equal(state.review.day,'2026-11-16','The next daily slot remains scheduled');
+  assert.equal(state.pendingReviews[0].retryAt,undefined);
+  assert.ok(state.pendingReviews[0].failure);
+  await f.advance(60_000);assert.equal(attempts.length,2,'Transport retries are bounded');
+});
+
+test('queued review survives a flush failure and settles on admission of the original message',async t=>{
+  const f=await fixture(t);
+  f.flush=async()=>{throw Error('Synthetic flush failure before admission');};
+  await f.advance(0);
+  const message=f.sent[0];
+  assert.equal(f.store.read().delivering?.messageId,message.id,'Queued input still owns its delivery receipt');
+  await f.advance(60_000);assert.equal(f.sent.length,1);
+  assert.equal((await f.admit()).id,message.id);
+  await f.write('2026-11-15');await f.end();
+  assert.equal(f.completed,1);
+  assert.deepEqual(f.store.read().pendingReviews,[]);
+});
+
+test('admitted review survives a flush failure and settles at the end of its original turn',async t=>{
+  const f=await fixture(t);
+  f.flush=async()=>{await f.admit();throw Error('Synthetic flush failure after admission');};
+  await f.advance(0);
+  assert.equal(f.store.read().delivering,undefined);
+  assert.equal(f.store.read().reviewWake?.messageId,f.sent[0].id);
+  await f.write('2026-11-15');await f.end();
+  assert.equal(f.completed,1);
+  assert.equal(f.sent.length,1);
+});
+
+test('running turn that took a review but never admitted it settles the receipt at turn end',async t=>{
+  const f=await fixture(t);
+  f.flush=async()=>{
+    f.agent.inbox.nextStep.shift();
+    f.agent.status='running';
+    await f.emit('turn/start',{turn:1});
+    f.flush=async()=>true;
+    throw Error('Synthetic flush failure while starting a turn');
+  };
+  await f.advance(0);
+  assert.equal(f.store.read().delivering?.messageId,f.sent[0].id,'A running turn may still admit the input');
+  await f.end('aborted');
+  assert.equal(f.store.read().reviewWake,undefined);
+  assert.equal(f.store.read().delivering,undefined);
+  await f.advance(60_000);
+  assert.equal(f.sent[1]?.source.reviewDay,'2026-11-15','Only the unadmitted turn is retried');
+});
+
+test('queued greeting is not sent again after a flush failure',async t=>{
+  const f=await fixture(t);
+  f.store.update(s=>{s.greeting={at:new Date(f.now).toISOString(),kind:'arrival'};});
+  f.flush=async()=>{throw Error('Synthetic flush failure while greeting is queued');};
+  await f.advance(0);
+  f.reviewTime='';
+  await f.advance(60_000);
+  assert.equal(f.sent.length,1,'The original greeting is still queued');
+  assert.equal(f.store.read().delivering?.messageId,f.sent[0].id);
+  await f.admit();await f.end();
+  assert.equal(f.store.read().delivering,undefined);
+});
+
+test('a failed write in expect does not leave a review receipt on the running session',async t=>{
+  const f=await fixture(t);
+  const write=f.store.write;
+  let failed=false;
+  f.store.write=state=>{
+    if(!failed && state.delivering?.source==='review'){
+      failed=true;
+      throw Error('Synthetic receipt write failure');
+    }
+    write(state);
+  };
+  f.agent.status='running';
+  await f.advance(0);
+  assert.ok(failed);
+  assert.equal(f.sent.length,0);
+  const state=f.store.read();
+  assert.equal(state.delivering,undefined);
+  assert.equal(state.reviewWake,undefined);
+  assert.equal(state.pendingReviews[0].retryAt,'2026-11-15T23:01:00.000Z');
+});
 
 test('wrong tool refusal does not complete review; exact day survives midnight and restart until native write',async t=>{
   const f=await fixture(t);await f.advance(0);const first=await f.admit();

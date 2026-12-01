@@ -213,7 +213,11 @@ test('C1 启动时未准入的旧闹钟和回顾在旧 home 补投结清，下�
     const wakes = () => store.wakes().filter(row => row.source === source && row.scheduledAt === at);
     await f.life.control('world',true);
     assert.equal(store.read().delivering,undefined);
-    assert.deepEqual(source === 'plan' ? store.read().alarm : store.read().review,source === 'plan' ? alarm : review);
+    if (source === 'plan') assert.deepEqual(store.read().alarm,alarm);
+    else assert.deepEqual([
+      store.read().pendingReviews?.some(item => item.day === review.day && item.retryAt !== undefined),
+      store.read().review?.day === review.day,
+    ],[true,false]);
     sub.mock.timers.tick(60_000);
     await until(() => store.read().delivering,'原任务应由 Life 定时器补投');
     const receipt = store.read().delivering;

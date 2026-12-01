@@ -324,10 +324,11 @@ export class CompanionLife {
           const state = store.read(), pending = state.delivering;
           if (pending && !host.workspace.readCompanionHome(bound.scope,false)) {
             const {job} = pending;
-            // neverRan 把同一个任务对象放回日程；定时器在 start 返回后才打开 home。
+            // 定时器在 start 返回后才打开 home。旧 home 负责结清尚待补投的任务。
             if (('alarm' in job && job.alarm.source === 'plan') || 'review' in job)
               recoveringAtStartup = id => id === pending.sessionId && (state.delivering === pending
-                || ('alarm' in job ? state.alarm === job.alarm : state.review === job.review));
+                || ('alarm' in job ? state.alarm === job.alarm
+                  : state.pendingReviews?.some(review => review.day === job.review.day && review.retryAt !== undefined) === true));
           }
           return state;
         },

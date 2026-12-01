@@ -220,6 +220,8 @@ export function createLifeRuntime(deps) {
             return;
         refreshState();
         if (state.reviewWake?.messageId === pending.messageId) delete state.reviewWake;
+        const { job } = pending;
+        if ('review' in job || 'greeting' in job) earlyStop.ownTurnFailed();
         if (requirePlanningDecision && pending.planRevision !== undefined && pending.planRevision !== planRevision()) {
             // A new owner decision supersedes even an unstarted greeting or
             // review. It keeps its own alarm and must not be reawakened here.
@@ -227,14 +229,18 @@ export function createLifeRuntime(deps) {
             timer.arm();
             return;
         }
-        const { job } = pending;
         if ('alarm' in job) {
             refreshState();
             if ((!state.alarm || state.alarm.source === 'fallback') && restorePlanClock(job.alarm, pending.planRevision))
                 state.alarm = job.alarm;
         }
-        else if ('review' in job)
-            state.review = job.review;
+        else if ('review' in job) {
+            if (putBackReview(job.review, why)) {
+                record(() => store.write(state));
+                timer.arm();
+                return;
+            }
+        }
         else if ('facts' in job)
             state.factBatch = job.facts;
         else
@@ -550,24 +556,24 @@ export function createLifeRuntime(deps) {
         if (!stopped) timer.arm();
     }
     /**
-     * A message of the plugin's own, taken off the schedule while it is sent and put back if it fails: it backs
-     * off like an alarm, and its turn is never asked about as an early stop. It counts once its turn starts a step.
+     * A message of the plugin's own counts once its turn starts a step.
+     * Put it back only when it is known not to have reached a native step.
      */
     async function sayOwn(what, source, scheduledAt, job, take, putBack, text, delivered) {
-        let messageId;
-        let baselineRevision;
+        let agent, messageId;
+        let steering = false;
         try {
-            const agent = await home.open();
+            agent = await home.open();
             if (stopped)
                 return;
             take();
             const now = clock();
             const message = createUserMessage({source:{kind:'dsh-world-life',purpose:source,
                 ...('review' in job ? {reviewDay:job.review.day} : {})},content:[{type:'text',text:text(now)}]});
-            expect(agent, message, what, scheduledAt, source, job, now);
             messageId = message.id;
-            baselineRevision = state.delivering?.planRevision;
+            expect(agent, message, what, scheduledAt, source, job, now);
             earlyStop.startsOwnTurn();
+            steering = true;
             await say(agent, message);
             if (!stopped)
                 delivered?.();
@@ -576,21 +582,18 @@ export function createLifeRuntime(deps) {
             ctx.logger.error(error);
             if (stopped)
                 return;
-            refreshState();
-            // Flush may fail after the native message was already admitted, or
-            // after a newer owner decision. Neither permits replaying this word.
-            if (requirePlanningDecision && messageId && (state.delivering?.messageId !== messageId || baselineRevision !== planRevision())) {
-                if (state.delivering?.messageId === messageId) settle();
-                record(() => store.write(state));
-                faults.set('delivery', `${what}的投递确认失败：${errorText(error)}`);
+            if (steering) {
+                if (state.delivering?.messageId === messageId) await reconcile(agent);
                 timer.arm();
                 return;
             }
             earlyStop.ownTurnFailed();
-            settle();
-            putBack();
+            if (messageId && state.delivering?.messageId === messageId) settle();
+            if (messageId && state.reviewWake?.messageId === messageId) delete state.reviewWake;
+            const reviewRetry = putBack(errorText(error));
             record(() => store.write(state));
-            faults.set('delivery', `${what}没送到，${timer.failed()} 分钟后重试：${errorText(error)}`);
+            if (reviewRetry) timer.arm();
+            else faults.set('delivery', `${what}没送到，${timer.failed()} 分钟后重试：${errorText(error)}`);
             return;
         }
         if (stopped)
@@ -605,6 +608,30 @@ export function createLifeRuntime(deps) {
     const greet = (greeting) => sayOwn(greeting.kind === 'arrival' ? '新家的第一句话' : '重新开始的那句话', greeting.kind === 'arrival' ? 'first' : 'return', greeting.at, { greeting }, () => { delete state.greeting; }, () => { state.greeting ??= greeting; }, () => greetingText(greeting.kind, timeZone, wake(), alarmMessages(), templateValues()));
     /** The day whose look back her home is in now: its diary stays open until that turn ends, even past midnight. */
     let reviewing;
+    function advanceReviewSchedule() {
+        const time = options.schedule().review;
+        if (!validClockTime(time)) delete state.review;
+        else if (!state.review || Date.parse(state.review.at) <= clock().getTime())
+            state.review = nextReview(clock(), timeZone, time);
+    }
+    function putBackReview(review, why) {
+        reviewing = undefined;
+        if (!deps.reviewDiaryStatus) {
+            state.review = review;
+            return false;
+        }
+        advanceReviewSchedule();
+        state.pendingReviews ??= [];
+        let item = state.pendingReviews.find(item => item.day === review.day);
+        if (!item) state.pendingReviews.push(item = {...review,attempts:0});
+        item.failure = `日记 ${item.day} 尚无成功写入回执（${why}）；保留补写任务`;
+        if ((item.attempts ?? 0) < (deps.planningRepairAttempts?.() ?? 1)) {
+            item.attempts = (item.attempts ?? 0) + 1;
+            item.retryAt = new Date(clock().getTime()+60_000).toISOString();
+        } else delete item.retryAt;
+        faults.set('review',item.failure);
+        return true;
+    }
     /** A day's diary is open until its look back has ended: today, and a day whose look back is still to come or under way. */
     function openDiaryDays(today) {
         const days = new Set([today]);
@@ -693,22 +720,19 @@ export function createLifeRuntime(deps) {
             // A new daily opportunity also carries older unfinished dates.
             // Each exact day is dispatched separately, with its own file scope.
             review = state.pendingReviews[0];
-            delete review.retryAt;
         }
         const take = () => {
+            // Startup recovery still needs retryAt while resolving the old home.
+            if (deps.reviewDiaryStatus) delete review.retryAt;
             reviewing = review.day;
             try {
                 snapshot = keepSelfCopy(options.selfFile, review.day);
                 faults.clear('snapshot');
             } catch (error) { faults.set('snapshot', `我是谁没能留底：${errorText(error)}`); ctx.logger.error(error); }
-            if (validClockTime(options.schedule().review)) {
-                const next = nextReview(clock(), timeZone, options.schedule().review);
-                // Retrying an older date must not consume tomorrow's review.
-                if (!state.review || Date.parse(state.review.at) <= clock().getTime()) state.review = next;
-            } else delete state.review;
+            advanceReviewSchedule();
         };
         const existing = (dir) => { const file = join(options.worldDir, dir, `${review.day}.jsonl`); return existsSync(file) ? file : undefined; };
-        return sayOwn('每日回顾', 'review', review.at, { review }, take, () => { state.review = review; }, now => reviewText(review, now, {
+        return sayOwn('每日回顾', 'review', review.at, { review }, take, why => putBackReview(review, why), now => reviewText(review, now, {
             ...withValue('conversations', existing('conversations')), ...withValue('activity', existing('activity')), ...withValue('snapshot', snapshot),
             diaryDir: options.diaryDir, selfFile: options.selfFile,
         }, timeZone, wake(), alarmMessages(), templateValues()), deps.reviewDiaryStatus ? undefined : () => deps.afterReview?.());

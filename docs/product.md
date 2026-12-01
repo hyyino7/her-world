@@ -163,10 +163,17 @@ Her World 是跑在 DSH 里的伙伴插件，同一个伙伴的身份、记忆�
 | 回包与实际效果一致（钱包） | 阶段 3 审查返工 1 轮。钱包保留原号与终态供查证，证据一致时可重放。回归见 `3-CONSOLE-08`–`10`、`tests/regressions/mapped-sleeping-inventory.test.mjs` |
 | 钱包离线操作从核验到执行持有同轮证据和停写条件 | 阶段 3 可辨认 2 轮。审查前一轮（`79abe18`、`fea2373`）核对旧页原值、冻结和逐笔条件写入，并在离线入口持迁移锁、复核停写。审查返工一轮（`b3bcf97`、`5bf5cab`）补租约取得后复读同轮导出摘要，以及配置移除后仍运行的保留 Memory Bank（`6dd3e4c:docs/plans/stage3-presentation.md:224–225`） |
 | 旧 home 的在途凭证只由原会话结清（伙伴预设换家的安全点） | 2 批合并前返工。第一批把在途事务判定交回持有者登记的端口。第二批修复 `neverRan` 清空凭证、补投之前被误认为安全点。Life 在旧 home 上恢复凭证期间暂缓重查，结清后到下一次唤醒再换家。G3 复盘见下方 |
+| 回顾在途凭证与实际投递一致 | 1 批，见[回顾在途凭证的写入和结清](#回顾在途凭证的写入和结清)。与换家安全点同属「在途凭证」，换家由 `lifeTransactionsBusy` 检查 `reviewWake` 和投递回执 |
 | 伙伴引擎沿用基础引擎的失败与恢复语义 | 1 批，合并前审查返工，未发布（`9ec6ecc`）。伙伴引擎把摘要失败转成普通 `Error`，宿主的图片卸载插件认不出 `LlmError` 和 `offloadImages`，带图会话压缩时不卸载重试而直接失败。改为用 rc.1 已有的构造函数抛 `LlmError` 并保留原始失败字段；回归在 `C3-COMPACTION`。照抄上游时，凡是宿主插件会读的错误类型和字段都要原样保留 |
 | 身体呈现保持过渡刷新及原号播放语义 | 阶段 3 审查返工 1 轮。到期过渡送达、原生菜园保留播放形状、忙时拒绝新投喂、呈现移除后仍可核对原号。回归见 `3-ROOM-GARDEN-01`、`3-DESKTOP-FEED-09`、`3-DESKTOP-FEED-10` |
 | 首步召回只读本轮发言入库前的记忆 | 1 批。新「当面」能在首个模型请求里收到旧会话中已超出 recent 窗口的原话，见 `OLD-MEMORY-03`、`OLD-MEMORY-06` |
 | 顺序号不可用时操作仍能完成 | 1 批，阶段 2 候选发布前。合成宿主缺少 `attention` 时，Room 菜园和生活调度操作因记录生效号抛错。现行规则见[写入保护](architecture.md#individual-attention)，回归见 `tests/behavior/room-garden-json.test.ts`、`tests/behavior/behavior-scheduling.test.ts` |
+
+#### 回顾在途凭证的写入和结清
+
+1. Living 运行时的 `expect()` 在调用 `say()` 前同时写入 `delivering` 和 `reviewWake`。
+2. 调用前失败由 `sayOwn()` 清除本条回执和唤醒。调用后由 `reconcile()` 与原会话的轮次事件核对。消息在队列中或轮次还在运行时保留凭证，准入由 `confirmed()` 清除投递回执，核实未准入由 `neverRan()` 清除两条凭证。未准入时原回顾日期回到待办，按自己的时间重试。
+3. 原轮次收到主人输入时，Living 运行时标记 `ownerInterrupted`。轮次结束或启动对账时由 `finishReview()` 核对并清除回顾唤醒。换家后原凭证无法由当前 home 结清时，启动对账解除唤醒并保留原日期的待办。
 
 #### 换家安全点的 G3 复盘
 
