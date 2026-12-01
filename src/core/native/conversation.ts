@@ -18,6 +18,7 @@ import { ConsoleTable } from '../tables/console.js';
 import { CompanionAttention, type Attention, type AttentionToken } from '../attention.js';
 import type { HomeBinding } from '../workspace.js';
 import type {RecordKind} from '../../memory/records/store.js';
+import {requestWithdrawal} from '../../memory/withdrawal-log.js';
 import vocabulary from '../../memory/kinds.json' with { type: 'json' };
 import { browseKinds, browseOccasions, browseSpeakers } from '../../memory/browse.js';
 
@@ -435,6 +436,8 @@ export class CoreNative {
         this.validate(actualSession);
       };
       assertCurrent();
+      if (operation === 'withdraw') return requestWithdrawal(this.runtime.store, memory.connection,
+        binding.storageId, digest([binding.storageId, actualSession, callId]), args.memory_id, args.expected_version, assertCurrent);
       if (operation === 'written_people') {
         const rows = await memory.connection.call<string[]>(operation, args, binding.storageId);
         assertCurrent();
@@ -489,8 +492,8 @@ export class CoreNative {
         provider.lease.assertCurrent();
         if (typeof result.id === 'string') associatePlayback(result.id);
       }
-      return canonical(operation === 'withdraw' ? { withdrawalId: result.withdrawal_id, state: result.withdrawal_state }
-        : { memoryId: result.id, revision: (result.metadata as { pet_version?: number } | undefined)?.pet_version ?? result.version, content: result.content });
+      return canonical({memoryId:result.id, revision:(result.metadata as {pet_version?:number} | undefined)?.pet_version ?? result.version,
+        content:result.content});
     };
     return [
       { sources: OWNER_LIFE_TOOL_SOURCES, ...defineTool({

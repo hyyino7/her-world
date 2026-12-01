@@ -11,6 +11,7 @@ import { VoiceTable } from '../tables/voice.js';
 import { UsageEvidence } from '../usage/evidence.js';
 import { ConsoleTable } from '../tables/console.js';
 import { CompanionAttention } from '../attention.js';
+import { requestWithdrawal } from '../../memory/withdrawal-log.js';
 import vocabulary from '../../memory/kinds.json' with { type: 'json' };
 import { browseKinds, browseOccasions, browseSpeakers } from '../../memory/browse.js';
 import { measureSwitches } from './measure.js';
@@ -415,6 +416,8 @@ export class CoreNative {
                 this.validate(actualSession);
             };
             assertCurrent();
+            if (operation === 'withdraw')
+                return requestWithdrawal(this.runtime.store, memory.connection, binding.storageId, digest([binding.storageId, actualSession, callId]), args.memory_id, args.expected_version, assertCurrent);
             if (operation === 'written_people') {
                 const rows = await memory.connection.call(operation, args, binding.storageId);
                 assertCurrent();
@@ -476,8 +479,8 @@ export class CoreNative {
                 if (typeof result.id === 'string')
                     associatePlayback(result.id);
             }
-            return canonical(operation === 'withdraw' ? { withdrawalId: result.withdrawal_id, state: result.withdrawal_state }
-                : { memoryId: result.id, revision: result.metadata?.pet_version ?? result.version, content: result.content });
+            return canonical({ memoryId: result.id, revision: result.metadata?.pet_version ?? result.version,
+                content: result.content });
         };
         return [
             { sources: OWNER_LIFE_TOOL_SOURCES, ...defineTool({

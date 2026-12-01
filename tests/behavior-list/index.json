@@ -380,6 +380,17 @@
       ]
     },
     {
+      "id": "TS-36",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch-withdrawal.test.mjs",
+      "name": "TS-36 撤回工具保留完成、接受和拒绝凭据，查询失败仍保留意图",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
       "id": "C6-1",
       "categories": [],
       "level": "L1",
