@@ -79,7 +79,15 @@ test('Room 电视和私聊共用原生日志，电视只准当前画面且所有
   assert.ok(visible.includes('write'));
   assert.ok(visible.includes('pet_emotion_update'));
   assert.ok(!visible.some(name=>name.startsWith('room_')));
-  for(const name of visible)await assert.rejects(f.tool(tv.active,name,{}),/电视画面只能用于观后感/);
+  const televisionDenial={message:'电视画面只能用于观后感，不提供工具操作授权。'};
+  for(const name of ['pet_diary_write','pet_self_write']) {
+    assert.ok(!visible.includes(name),name);
+    await assert.rejects(f.tool(tv.active,name,{}),televisionDenial);
+  }
+  for(const name of ['write','edit']) {
+    await assert.rejects(f.tool(tv.active,name,{file_path:'.chatpet/self.md'}),televisionDenial);
+  }
+  for(const name of visible)await assert.rejects(f.tool(tv.active,name,{}),televisionDenial);
   f.workspace.path=f.root;
   try {
     assert.equal(native.acceptsInput(tv.agent.id,tv.message),false,'绑定变化使在途画面的准入失效');

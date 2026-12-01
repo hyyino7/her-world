@@ -194,6 +194,9 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
     };
     const stopReviewFiles = installSourceFileGuard(ctx, (agent, tool) => {
         const turn = turns.get(agent.id), policy = turn?.lifePolicy;
+        // The admitted television policy denies every tool before file checks.
+        if (turn?.persistentToolGuard?.branch.toolSource === 'tv')
+            return;
         if (tool === 'write' || tool === 'edit') {
             const status = host.workspace.status(), target = status.target;
             if (!target)
