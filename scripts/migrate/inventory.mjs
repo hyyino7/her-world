@@ -58,6 +58,7 @@ export function inventory(installation) {
   const context = inventoryPlan(installation), files = [], directories = [], logical = new Map();
   const bank = join(context.plan.memoryDirectory ?? join(context.plan.repo, '.chatpet/data/memory'), 'data/memory.db');
   let archiveExpected = false;
+  let bankTables = [];
   checked('writer-running', () => {
     assertStopped(context.plan.coreDirectory, 'core');
     assertStopped(join(context.plan.repo, '.chatpet/data/economy'), 'economy');
@@ -82,6 +83,7 @@ export function inventory(installation) {
       const {archiveExpected: recordedCopy, ...metadata} = /\.(?:sqlite|db)$/.test(path)
         ? sqliteMetadata(path, core, path === bank ? context.plan.storageId : undefined) : {};
       archiveExpected ||= recordedCopy === true;
+      if (path === bank) bankTables = metadata.tables;
       files.push({path:name, bytes:stat.size, ...metadata});
     }
   }
@@ -102,8 +104,14 @@ export function inventory(installation) {
     const present = containers.length
       ? matches.some(([file,path]) => metadataByPath.has(file) && containers.includes(path))
       : matches.length > 0;
-    const tables = [...new Set(matches.flatMap(([path]) => metadataByPath.get(path)?.tables?.map(table => table.name) ?? []))];
-    const missingTables = (entry.tables ?? (entry.selector?.table ? [entry.selector.table] : [])).filter(table => !tables.includes(table));
+    const requiredTables = entry.tables ?? (entry.selector?.table ? [entry.selector.table] : []);
+    const tables = entry.id === 'memory' ? bankTables.map(table => table.name)
+      : matches.flatMap(([path]) => metadataByPath.get(path)?.tables?.map(table => table.name) ?? []);
+    // Offline Bank initialization predates the record tables and still only builds Mnemosyne's schema.
+    const legacyBank = entry.id === 'memory' && !requiredTables.some(table => tables.includes(table))
+      && bankTables.some(table => table.name === 'schema_migrations' && table.rows > 0)
+      && tables.includes('memories') && tables.includes('memory_banks');
+    const missingTables = legacyBank ? [] : requiredTables.filter(table => !tables.includes(table));
     return {id:entry.id, state:present && !missingTables.length ? 'present' : 'missing',
       paths, ...(missingTables.length ? {missingTables} : {})};
   });
