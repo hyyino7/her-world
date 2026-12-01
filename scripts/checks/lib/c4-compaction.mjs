@@ -431,7 +431,7 @@ export async function runReviewCompactionRoundtrip(phase,p,state,oldCompacts) {
     assert.equal((await openHome()).id,agent.id,'OLD_VERSION_USED_ANOTHER_HOME');
     await talk(p,`review-compaction-${phase}`,agent);
     assert.deepEqual(request(),pending ? receipt : undefined,'OLD_CHAT_CHANGED_REVIEW_REQUEST');
-    assert.deepEqual((await log(receipt.afterSeq)).committed,pending ? [] : [state.reviewReplacement]);
+    assert.deepEqual((await log(receipt.afterSeq)).committed,!pending && state.reviewReplacement ? [state.reviewReplacement] : []);
     if (pending && oldCompacts) {
       const {home} = await compactEntries(p,'review-downgrade',{home:agent.id},false);
       state.reviewReplacement = home.compactionId;

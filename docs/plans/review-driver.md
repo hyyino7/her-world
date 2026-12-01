@@ -318,6 +318,7 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
 - 各提交构建及六文件快测均通过。修改 `batch.ts` 或 `storage.ts` 后架构检查均通过，两份基线新增与消失均为 0。没有匹配的 `dist/tests/core/*storage*.test.js`，M4 跑相邻的 SQLite 测试 2 项，D2 和 D1 各跑 3 项。
 - `pnpm run build && pnpm run test:behavior-list` 通过，索引 11 项、行为清单 244 条。`pnpm run test:native-life` 通过，覆盖隔离宿主的闹钟、原生历史和回顾，付费调用 0。B6 两个脚本的 `node --check` 均通过。
 - 待验为 C4 实包降级往返（主人在终端执行）、返工后的包检查、L3 和隔离机真实模型及主人验收。
+- C4 回退按原会话是否已有替换比较，0.6.0 换家且旧版未整理时预期为空。`node --check scripts/checks/lib/c4-compaction.mjs`、B6 合成日志断言和降级及回退共 6 组离线断言均通过，实包往返待主人复跑。
 
 ## 审查结论
 
