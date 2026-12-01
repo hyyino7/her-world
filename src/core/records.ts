@@ -9,6 +9,7 @@ import type { CoreNative } from './native/conversation.js';
 import type { ActivityReader, CompanionBinding } from './tables/companion-ports.js';
 import { COMPANION_ALBUM_FILES, checked, companionRecordPaths, prepareRecordDirectory } from './record-paths.js';
 import { checkJournalDay, diaryDates, readSelf, recordDiaryDates, selfFormValue } from '../memory/records/journal.js';
+import {unknownExportState} from '../memory/records/export-check.js';
 import type { CompanionWritingScope } from '../memory/records/companion-writing.js';
 import {MemoryRecords, RECORDS_MIGRATING, RECORDS_UNAVAILABLE, RECORDS_UNKNOWN, type RecordReceipt} from '../memory/records/store.js';
 import { check, Rejection } from './storage.js';
@@ -103,6 +104,11 @@ export class CoreRecords {
   isCurrent(records: MemoryRecords) {
     try { records.assertCurrent(); return this.active?.records === records; }
     catch { return false; }
+  }
+  prepareSwap(workspaceId: string) {
+    const status = this.workspace.status();
+    if (status.state !== 'ready') return unknownExportState(status.error ?? '工作区尚未就绪');
+    return this.forWorkspace(workspaceId).prepareSwap();
   }
   async saveSelf(workspaceId:string, expectedRevision:string, value:string, validate?: () => void, requestId: string = randomUUID()) {
     validate?.();

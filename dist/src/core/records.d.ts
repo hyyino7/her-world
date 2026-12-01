@@ -74,6 +74,7 @@ export declare class CoreRecords {
         path: string;
     }): () => void;
     isCurrent(records: MemoryRecords): boolean;
+    prepareSwap(workspaceId: string): import("../memory/records/export-check.js").ExportCheck | Promise<import("../memory/records/export-check.js").ExportCheck>;
     saveSelf(workspaceId: string, expectedRevision: string, value: string, validate?: () => void, requestId?: string): Promise<{
         text: string;
         revision: string;

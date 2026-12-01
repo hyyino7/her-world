@@ -667,6 +667,44 @@ window.__ModuleLoader__.load({
           h('p',{role:'status'},error?'未能读取'+title+'。':'正在读取'+title+'…'),
         notice&&h('p',{role:'status'},notice),error&&h('p',{role:'alert'},error),error&&!value&&h('button',{type:'button',className:'cp-save',onClick:()=>{setError('');retry(n=>n+1);}},'重试读取'));
     }
+    function PrepareSwap({workspaceId, request, disabled}) {
+      const [result,setResult]=useState(null),[busy,setBusy]=useState(false);
+      const lifetime=useRef(null);
+      React.useEffect(()=>{
+        const controller=new AbortController();lifetime.current=controller;
+        return ()=>controller.abort();
+      },[]);
+      async function check() {
+        if (busy || disabled) return;
+        const signal=lifetime.current.signal;
+        setBusy(true);setResult(null);
+        try {
+          const next=await request('recordsPrepareSwap',{workspaceId},signal);
+          if(!signal.aborted)setResult(next);
+        } catch(error) {
+          if(!signal.aborted)setResult({state:'unknown',reason:error.message});
+        } finally {if(!signal.aborted)setBusy(false);}
+      }
+      let message, retry=false;
+      if (result) switch (result.state) {
+        case 'file': message='这个工作区的日记和自述就是文件本身，随时可以换包。'; break;
+        case 'migrating': message='日记和自述正在迁入记忆库，迁完之前不要换包。'; break;
+        case 'switched':
+          retry=!result.ok;
+          message=result.ok
+            ? `可以换包：日记和自述的导出都是最新的（共 ${result.total} 份）。`
+            : `还不能换包：${result.pending.length} 份日记或自述的导出没有跟上。`;
+          break;
+        default:
+          retry=true;
+          message=`还不能换包：记忆库的状态读不出来（${result.reason}）。`;
+      }
+      return h(React.Fragment,null,
+        h('button',{type:'button',className:'cp-save',disabled:busy||disabled,onClick:check},busy?'正在核对…':'准备换包'),
+        message&&h('p',{role:'status'},message),
+        result?.pending?.length>0&&h('ul',null,...result.pending.map(({path,reason})=>h('li',{key:path},path+' · '+reason))),
+        retry&&h('button',{type:'button',className:'cp-save',disabled,onClick:check},'再试一次'));
+    }
     function EmotionEditor({workspaceId,request,value,onChange}) {
       const [error,setError]=useState(''),[busy,setBusy]=useState(false),[attempt,retry]=useState(0),[notice,setNotice]=useState('');
       const lifetime=useRef(null);
@@ -1116,6 +1154,7 @@ window.__ModuleLoader__.load({
               ['设备运行环境',snapshot.storage.runtime?.python || '未配置'],
             ])),
             walletCapability && facts([['钱包', [capabilityLabels[walletCapability.state] ?? '未知', walletCapability.reason].filter(Boolean).join(' · ')]]),
+            boundId&&h(PrepareSwap,{key:boundId,workspaceId:boundId,request,disabled:workspaceDirty||Boolean(busy)}),
             saveButton('initialize', Boolean(repo) && !workspaceDirty && !otherWorkspaceDrafts,
               () => save('initialize', { expectedPreferencesRevision: snapshot.preferences.revision }), '检查并初始化资料目录')),
           details('高级执行限制', h('p', { className: 'cp-muted' }, '步数、工具次数和时长只限制自主生活、电视等自动轮次，不限制主人主动对话。模型和工具权限由 DSH 原生会话管理。'),
@@ -1185,7 +1224,8 @@ window.__ModuleLoader__.load({
           const abort = () => controller.abort();
           signal?.addEventListener('abort', abort, { once: true });
           if (signal?.aborted) controller.abort();
-          const timer = setTimeout(abort, Object.hasOwn(roomTimeouts.endpoints, endpoint) ? roomTimeouts.endpoints[endpoint] : roomTimeouts.defaultTimeout);
+          const timeout = endpoint === 'recordsPrepareSwap' ? 60_000 : roomTimeouts.endpoints[endpoint] ?? roomTimeouts.defaultTimeout;
+          const timer = setTimeout(abort, timeout);
           try {
             const answer = await ctx.connection.rpc.call('/api', `chatpetSettings/${endpoint}`,
               { requestId: requestId || crypto.randomUUID(), input }, controller.signal);
@@ -1196,7 +1236,7 @@ window.__ModuleLoader__.load({
             return answer.value;
           } catch (failure) {
             if (failure.code && !failure.code.startsWith('gateway/')) throw failure;
-            if (['worldView', 'archiveFind', 'archiveRead', 'usageLedger'].includes(endpoint)) throw new Error('无法读取当前工作区资料，请检查连接后重试。');
+            if (['worldView', 'archiveFind', 'archiveRead', 'usageLedger', 'recordsPrepareSwap'].includes(endpoint)) throw new Error('无法读取当前工作区资料，请检查连接后重试。');
             throw new Error(endpoint === 'snapshot' ? '无法读取设置，请检查 00-Core 和连接状态后重试。' : '保存结果未确认，请刷新核对实际状态后再操作。');
           } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
         };

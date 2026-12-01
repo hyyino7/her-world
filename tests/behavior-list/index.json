@@ -336,6 +336,17 @@
       ]
     },
     {
+      "id": "TS-32",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/room-cross-surface.test.mjs",
+      "name": "TS-32 Console 准备换包显示五种定稿结果与重试入口",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
       "id": "C6-1",
       "categories": [],
       "level": "L1",

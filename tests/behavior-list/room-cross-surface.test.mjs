@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {linkSync,readFileSync,unlinkSync} from 'node:fs';
+import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 import {panelNodes} from './economy-panel.mjs';
@@ -85,6 +87,17 @@ function consoleSettings(t, host) {
       await until(currentLocation,'Console 显示生活页的当前位置');
       return {currentLocation,refresh:() => refresh()};
     },
+    async prepareSwap(workspaceId) {
+      const {type,props} = await openTab('工作区', node => node.type?.name === 'PrepareSwap');
+      assert.equal(props.workspaceId,workspaceId);
+      const render = mount(type,props);
+      const button = label => panelNodes(render(), node => node.type === 'button' && node.children[0] === label)[0];
+      return async function check(label='准备换包') {
+        await button(label).props.onClick();
+        const lines = panelNodes(render(),node => node.props.role === 'status' || node.type === 'li');
+        return {text:lines.map(node=>node.children[0]),retry:Boolean(button('再试一次'))};
+      };
+    },
     async selfVersionNote(workspaceId) {
       const {type,props} = await openTab('角色', node => node.props.endpoint === 'self');
       const base = await props.request('self',{workspaceId});
@@ -160,5 +173,41 @@ test('Console 我是谁区分等待迁移和未配置记忆库', async t => {
     assert.equal(await consoleSettings(t,f).selfVersionNote('world'),memory
       ? '重启 DSH、迁入记忆库后才开始保留旧版本。'
       : '没有配置记忆库时不保留旧版本。');
+  });
+});
+
+test('TS-32 Console 准备换包显示五种定稿结果与重试入口', async t => {
+  for (const memory of [false,true]) await t.test(memory?'记忆库':'文件', async t => {
+    const f=await fixture(t,{console:true,policy:true,life:false,economy:false,memory});
+    f.registry.list=()=>[f.workspace];
+    f.workspace.status=async ()=>'ok';
+    const records=f.host.records.forWorkspace('world');
+    assert.ok(await records.awaitWriteReady());
+    const check=await consoleSettings(t,f).prepareSwap('world');
+    if (!memory) {
+      assert.deepEqual(await check(),{text:['这个工作区的日记和自述就是文件本身，随时可以换包。'],retry:false});
+      return;
+    }
+    const key={record:'diary',key:'2026-11-15'};
+    assert.equal((await records.write({...key,bytes:Buffer.from('合成日记'),source:'reupgrade',
+      expected:'0',requestId:'console-swap-test'})).exported,true);
+    assert.deepEqual(await check(),{text:['可以换包：日记和自述的导出都是最新的（共 1 份）。'],retry:false});
+    const file=records.file(key);
+    linkSync(file,file+'.linked');
+    try {
+      assert.deepEqual(await check(),{text:['还不能换包：1 份日记或自述的导出没有跟上。',
+        'diary/2026-11-15.md · 不是普通文件，没有处理。'],retry:true});
+    } finally {unlinkSync(file+'.linked');}
+    assert.equal((await check('再试一次')).retry,false);
+    const db=new DatabaseSync(join(f.config.memory.dataDir,'data/memory.db'));
+    try {
+      db.exec("UPDATE pet_record_migration SET phase='imported'");
+      assert.deepEqual(await check(),{text:['日记和自述正在迁入记忆库，迁完之前不要换包。'],retry:false});
+      db.exec("UPDATE pet_record_migration SET phase='unknown'");
+      assert.deepEqual(await check(),{text:['还不能换包：记忆库的状态读不出来（无法识别迁移阶段）。'],retry:true});
+    } finally {
+      db.exec("UPDATE pet_record_migration SET phase='switched'");
+      db.close();
+    }
   });
 });

@@ -5,6 +5,7 @@ import { createPhotoStore } from '../world/photos.js';
 import { sameHomeBinding } from './home-binding.js';
 import { COMPANION_ALBUM_FILES, checked, companionRecordPaths, prepareRecordDirectory } from './record-paths.js';
 import { checkJournalDay, diaryDates, readSelf, recordDiaryDates, selfFormValue } from '../memory/records/journal.js';
+import { unknownExportState } from '../memory/records/export-check.js';
 import { MemoryRecords, RECORDS_MIGRATING, RECORDS_UNAVAILABLE, RECORDS_UNKNOWN } from '../memory/records/store.js';
 import { check, Rejection } from './storage.js';
 import { unknownEffect } from '../contracts/common.js';
@@ -122,6 +123,12 @@ export class CoreRecords {
         catch {
             return false;
         }
+    }
+    prepareSwap(workspaceId) {
+        const status = this.workspace.status();
+        if (status.state !== 'ready')
+            return unknownExportState(status.error ?? '工作区尚未就绪');
+        return this.forWorkspace(workspaceId).prepareSwap();
     }
     async saveSelf(workspaceId, expectedRevision, value, validate, requestId = randomUUID()) {
         validate?.();

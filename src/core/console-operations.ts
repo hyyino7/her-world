@@ -40,6 +40,12 @@ export function coreConsoleOperations(host: PetCoreHost) {
 
   return {operations: {
     ...library,
+    recordsPrepareSwap(call: ConsoleCall) {
+      const input = object(call.input, ['workspaceId']);
+      const id = requiredText(input.workspaceId, 200);
+      call.checkBinding(id);
+      return host.records.prepareSwap(id);
+    },
     usageLedger(call: ConsoleCall) {
       const dated = call.input !== null && typeof call.input === 'object' && Object.hasOwn(call.input, 'day');
       const input = object(call.input, dated ? ['workspaceId', 'day'] : ['workspaceId']);
