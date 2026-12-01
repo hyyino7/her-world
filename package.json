@@ -110,6 +110,7 @@
     "test:room-window": "node scripts/checks/check-room-stage0-window.mjs",
     "check:package": "node scripts/checks/check-runtime-package.mjs",
     "check:downgrade": "node --disable-warning=ExperimentalWarning scripts/checks/downgrade-roundtrip.mjs",
+    "check:truth-switch": "node --disable-warning=ExperimentalWarning scripts/checks/check-truth-switch.mjs",
     "check:release": "node scripts/checks/check-release.mjs",
     "check:arch": "node scripts/arch/check.mjs",
     "metrics": "node scripts/arch/metrics.mjs",

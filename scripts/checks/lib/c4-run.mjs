@@ -44,7 +44,7 @@ function declaredPresets(profile) {
   return {ids, localized:localized.length === 2};
 }
 const worker = fileURLToPath(new URL('./c4-worker.mjs', import.meta.url));
-function launch(app, dir, env, ports, log) {
+export function launch(app, dir, env, ports, log, script = worker) {
   const binary = join(app, 'MacOS/DeepSeek Harness');
   const policy = [workerPolicy(repo, dir, app, ports)];
   // rc.5 的 ensureDurableHome 逐级打开父目录并 fsync 到根（@deepseek-ai/dsh-attachment-local/src/store.ts:164,179）。
@@ -53,11 +53,17 @@ function launch(app, dir, env, ports, log) {
     policy.push(`(allow file-read-data (literal ${JSON.stringify(parent)}))`);
   }
   return new Promise((resolve, reject) => {
-    const child = spawn('/usr/bin/sandbox-exec', ['-p',policy.join('\n'),binary,'--expose-internals',worker],
-      {cwd:join(dir,'workspace'), env, stdio:['ignore',log.fd,log.fd], timeout:180000, killSignal:'SIGKILL'});
+    const child = spawn('/usr/bin/sandbox-exec', ['-p',policy.join('\n'),binary,'--expose-internals',script],
+      {cwd:join(dir,'workspace'), env, stdio:['ignore',log.fd,log.fd], timeout:180000, killSignal:'SIGKILL',
+        detached:script !== worker});
     child.once('error', reject);
     child.once('exit', (code, signal) => resolve({code,signal}));
   });
+}
+export function profileEnvironment(dir, token) {
+  return {PATH:'/usr/bin:/bin', HOME:join(dir,'home'), DSH_HOME:join(dir,'dsh'), DSH_AGENTS_HOME:join(dir,'agents'),
+    TMPDIR:join(dir,'tmp'), DSH_TELEMETRY_DISABLED:'1', ELECTRON_RUN_AS_NODE:'1', PYTHONDONTWRITEBYTECODE:'1',
+    LANG:'en_US.UTF-8', TZ:'UTC', CHATPET_MEASURE_TOKEN:token};
 }
 function environmentReason(error) {
   if (['EACCES','EPERM'].includes(error.code)) return 'ENV_PERMISSION_' + error.syscall;
@@ -144,9 +150,7 @@ async function runProfile({output, app, baseline, candidate, deps, env, prepare,
       const path = join(output, [result.id, scenario, phase].filter(Boolean).join('-') + '.log');
       const log = createWriteStream(path, {flags:'wx',mode:0o600});
       await new Promise((resolve,reject) => log.once('open',resolve).once('error',reject));
-      const childEnv = {PATH:'/usr/bin:/bin', HOME:join(dir,'home'), DSH_HOME:join(dir,'dsh'), DSH_AGENTS_HOME:join(dir,'agents'),
-        TMPDIR:join(dir,'tmp'), DSH_TELEMETRY_DISABLED:'1', ELECTRON_RUN_AS_NODE:'1', PYTHONDONTWRITEBYTECODE:'1',
-        LANG:'en_US.UTF-8', TZ:'UTC', CHATPET_MEASURE_TOKEN:capture.token};
+      const childEnv = profileEnvironment(dir,capture.token);
       const first = capture.posts.length;
       let exit;
       try { exit = await launch(app, dir, childEnv, ports, log); }

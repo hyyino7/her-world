@@ -18,6 +18,7 @@ import { CompanionVoice } from '../../dist/src/voice/plugin.js';
 import { createLifeStore, durableWrite } from '../../dist/src/world/life/lifeStore.js';
 import { backupPlan } from '../lib/offline-backup.mjs';
 import { inspectRepoBinding } from '../lib/repo-storage.mjs';
+import { truthSamples } from '../checks/lib/c4-fixture.mjs';
 const storage = JSON.parse(readFileSync(new URL('../../arch/storage.json', import.meta.url), 'utf8'));
 
 const project = fileURLToPath(new URL('../../', import.meta.url));
@@ -61,7 +62,9 @@ export async function generateSynthetic(out) {
     await host.records.saveSelf(target.id, (await host.records.readSelf(target.id)).revision, content.self);
     const library = host.records.getLibrary(target.id);
     durableWrite(join(library.paths.diaryDir, '2026-01-01.md'), content.diary);
-    durableWrite(join(library.paths.historyDir, 'fixture.md'), content.self);
+    for (const [name, text] of Object.entries(truthSamples)) {
+      if (name !== 'self.md' && name !== 'diary/2026-01-01.md') durableWrite(join(managed,name),text);
+    }
     const image = {ref:{type:'image', attachmentId:'synthetic-image-817', mediaType:'image/png', bytes:1, width:1, height:1}, data:Buffer.from([0])};
     library.album().keep(image, 'SYNTHETIC_PHOTO_817', ['fixture']);
     const life = createLifeStore(join(data, 'life'), 'UTC');

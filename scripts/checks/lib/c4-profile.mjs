@@ -28,6 +28,7 @@ export async function open(input, state, cleanup) {
     companionId:'synthetic-c4', ownerActorId:'synthetic-owner', displayName:'SYNTHETIC_C4', character:'SYNTHETIC_C4',
     memory:{python:join(repo,'.venv/bin/python'), serviceEntry:join(repo,'scripts/measure/lib/memory-port.py'),
       dataDir:join(root,'.chatpet/data/memory')}};
+  if (input.withoutBank) delete config.memory;
   const installed = !['standard-control','cold-uninstall'].includes(input.phase);
   boot.initProfile(profile, []);
   if (input.phase === 'baseline') writeFileSync(join(profile,'cordis.patch.yml'), JSON.stringify([
@@ -56,17 +57,21 @@ export async function open(input, state, cleanup) {
   await mount('dsh-llm-retry');
   await mount('dsh-llm-deepseek-api-key', {baseURL:input.baseURL, apiKeyEnv:'CHATPET_MEASURE_TOKEN'});
   assert.deepEqual(ctx.llm.listProviders().map(p => p.id), ['deepseek-official']);
+  if (input.truthSwitch === 'hot') {
+    await ctx.plugin(scope => {scope.provide('appReady',{onReady(listener){listener();return ()=>{};}});});
+  }
   const ids = [], rows = layer ? boot.composeEntries([layer.patches, loaded.patches]) : [];
   // Mount and remove the installed bundle's actual declarations, including preset rows.
   for (const row of rows) ids.push(await ctx.loader.create(row));
   await ctx.loader.await();
   const host = ctx.get('petCore');
-  if (installed) for (const name of ['petCore','petLife','petDesktop','petRoom','petMemory'])
+  if (installed) for (const name of ['petCore','petLife','petDesktop','petRoom',...input.withoutBank ? [] : ['petMemory']])
     assert.ok(ctx.get(name), name);
   if (installed) assert.equal(Boolean(ctx.get('petChannels')), input.legacyChannels, 'CHANNEL_SERVICE_ROSTER');
   const ok = result => { assert.ok(result.ok, result.error?.code); return result.value; };
   const request = label => host.operator.request('SYNTHETIC_C4_' + label);
-  if (input.phase === 'standard-control' || input.scenario && input.phase === 'baseline') state.workspaceId = (await ctx.workspaceRegistry.create(root, 'SYNTHETIC_C4')).id;
+  if (input.phase === 'standard-control' || (input.scenario || input.truthSwitch) && input.phase === 'baseline')
+    state.workspaceId = (await ctx.workspaceRegistry.create(root, 'SYNTHETIC_C4')).id;
   if (input.phase === 'baseline') {
     const ws = ctx.workspaceRegistry.get(state.workspaceId);
     const prefs = ok(await host.services.preferences.read(request('read'), {}));
