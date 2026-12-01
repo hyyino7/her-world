@@ -311,6 +311,8 @@ if (import.meta.main) test('TS-34 setup 核对旧绑定、被覆盖的恢复来�
   checkSetupReason(f,[...args.slice(0,-1),external],'records-migration-incomplete');
   update(specified,'DELETE FROM pet_record_migration');
   checkSetupReason(f,args,'device-runtime-failed');
+  writeFileSync(join(resumed.config.memory.dataDir,'data/memory.db'),'not SQLite');
+  checkSetupReason(f,args,'records-state-unknown');
 });
 
 if (import.meta.main) test('TS-35 setup 换包前重读正式文件并阻止待导出的后续变化',async t=>{

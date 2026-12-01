@@ -455,7 +455,16 @@ async function setup(state) {
   }
   config.dataDir = dataDir;
   const resumeRepo = arg('--resume-repo');
-  const portable = resumeRepo ? checkedSetup('resume-repo-invalid', () => loadPortableRepo(resolve(resumeRepo))) : null;
+  const portable = resumeRepo ? checkedSetup('resume-repo-invalid', () => {
+    try { return loadPortableRepo(resolve(resumeRepo)); }
+    catch (error) {
+      // Portable source discovery can reject a missing or unreadable Bank
+      // before it returns the directory for the full export check.
+      if (values.apply && /\b(?:memory|bank)\b|file is not a database/i.test(error.message))
+        throw new SetupError('records-state-unknown');
+      throw error;
+    }
+  }) : null;
   if (portable) {
     Object.assign(config,{dataDir:portable.dataDir,companionId:portable.companionId,scopeId:portable.scopeId,ownerActorId:portable.ownerActorId});
     if (portable.memoryDataDir) {
