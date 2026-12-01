@@ -23,6 +23,7 @@ export declare class NativeMemory {
     unavailable(error: unknown): void;
     constructor(runtime: CoreRuntime, config: MemoryConfig);
     context(sessionId: string): string;
+    verifyRecall(sessionId: string, bankId: string): Promise<boolean>;
     private binding;
     assertBinding(binding: NativeMemoryBinding): void;
     private assertWorkspaceBinding;

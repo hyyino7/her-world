@@ -13,6 +13,19 @@ export function registerRecordCapability(workspace, records) {
                 supportedOperations: service.mode === 'readonly' ? ['read'] : ['read', 'write'] };
         } });
 }
+export function registerWithdrawalCapability(workspace, memory) {
+    return workspace.runtime.capabilityTable.register({ id: 'memory.withdrawals', owner: 'memory', order: 13,
+        contractVersion: CONTRACT_VERSION, status: () => {
+            const bank = workspace.homeScope()?.storageId;
+            const { connection } = memory;
+            if (!bank || connection.lifecycle !== 'ready')
+                return { state: 'unavailable', reason: null, supportedOperations: [] };
+            if (connection.eligibilityEpoch(bank))
+                return { state: 'ready', reason: '撤回补做就绪', supportedOperations: [] };
+            const error = connection.withdrawalError;
+            return { state: error ? 'degraded' : 'initializing', reason: error ? `撤回补做失败：${error}` : null, supportedOperations: [] };
+        } });
+}
 /** The component lifecycle controls Memory on the next native turn.
  * Native conversations and their full original logs remain owned by DSH. */
 export function apply(ctx) {

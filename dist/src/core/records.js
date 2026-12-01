@@ -124,6 +124,12 @@ export class CoreRecords {
             return false;
         }
     }
+    async takeNoticeMessages(workspaceId) {
+        const records = this.forWorkspace(workspaceId), binding = this.workspace.homeScope();
+        const notices = await records.takeNoticeMessages().catch(() => []);
+        records.assertCurrent();
+        return [...notices, ...(this.native.memory?.connection.takeWithdrawalMessages(binding.storageId) ?? [])];
+    }
     prepareSwap(workspaceId) {
         const status = this.workspace.status();
         if (status.state !== 'ready')

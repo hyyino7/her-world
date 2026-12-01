@@ -1,7 +1,9 @@
 import { MemoryConnection } from '../../memory/client.js';
 import { canonical, check, digest, reject } from '../storage.js';
 import { finalReply } from '../upstream/messages.js';
+import { sameHomeBinding } from '../home-binding.js';
 import { preferences } from '../preferences.js';
+import { replayWithdrawalLog } from '../../memory/withdrawal-log.js';
 import { browseMemory, searchArchiveDialogue, unavailableBrowse } from '../../memory/browse.js';
 /** Core-owned durable acknowledgement/source join. Provider owns all decisions. */
 export class NativeMemory {
@@ -15,7 +17,13 @@ export class NativeMemory {
     unavailable(error) { this.lastError = error instanceof Error ? error.message : String(error); }
     constructor(runtime, config) {
         this.runtime = runtime;
-        this.connection = new MemoryConnection(config);
+        this.connection = new MemoryConnection(config, (scope, assertConnection) => {
+            const home = this.runtime.files?.homeScope();
+            return replayWithdrawalLog(this.runtime.store, this.connection, scope, () => {
+                assertConnection();
+                check(home && scope.bankId === home.storageId && sameHomeBinding(home, this.runtime.files?.homeScope()), 'Memory workspace changed');
+            });
+        });
     }
     context(sessionId) {
         const saved = this.contextBySession.get(sessionId);
@@ -23,11 +31,29 @@ export class NativeMemory {
             return '';
         try {
             this.assertBinding(saved.binding);
-            return saved.text;
+            return this.connection.eligibilityEpoch(saved.binding.storageId) === saved.epoch ? saved.text : '';
         }
         catch {
             return '';
         }
+    }
+    async verifyRecall(sessionId, bankId) {
+        const epoch = this.connection.eligibilityEpoch(bankId);
+        if (!epoch)
+            return false;
+        const saved = this.contextBySession.get(sessionId);
+        if (!saved)
+            return true;
+        try {
+            this.assertBinding(saved.binding);
+        }
+        catch {
+            return false;
+        }
+        if (saved.epoch !== epoch || saved.binding.storageId !== bankId)
+            return false;
+        return await this.connection.validate(saved.dependencies, bankId) === 'eligible' &&
+            this.connection.eligibilityEpoch(bankId) === epoch && this.contextBySession.get(sessionId) === saved;
     }
     binding(expected) {
         const status = this.runtime.files?.status(), workspace = status?.state === 'ready' ? status.target : undefined;
@@ -122,6 +148,8 @@ export class NativeMemory {
             return unavailableBrowse;
         }
         this.assertBinding(binding);
+        if (!connection.eligibilityEpoch(bank))
+            return unavailableBrowse;
         const result = await browseMemory(this.runtime, bank, input, Intl.DateTimeFormat().resolvedOptions().timeZone, {
             sessions,
             capture: ids => this.capture(ids, binding),
@@ -133,6 +161,8 @@ export class NativeMemory {
     }
     async dialogueForDay(workspaceId, sessionIds, input) {
         const { bankId, binding } = await this.ownerBank(workspaceId);
+        if (!this.connection.eligibilityEpoch(bankId))
+            return { items: [], nextOffset: undefined, coverage: 'partial' };
         const page = await searchArchiveDialogue(this.runtime, bankId, sessionIds, input, async (ids) => {
             this.assertBinding(binding);
             const decision = await this.connection.validate({ sources: ids.map(id => ({ id, revision: '1' })), memories: [] }, bankId);
@@ -286,11 +316,15 @@ export class NativeMemory {
     async recall(sessionId, query, includeRecent, binding) {
         this.assertBinding(binding);
         this.clear(sessionId);
+        const epoch = this.connection.eligibilityEpoch(binding.storageId);
+        this.connection.assertEligibility(binding.storageId);
         const projected = await this.contextFor(query, binding, includeRecent, includeRecent ? this.runtime.store.get('native-visible-sources', sessionId) ?? [] : [], includeRecent ? this.runtime.store.get('native-visible-memories', sessionId) ?? [] : []);
         const sources = projected.records.flatMap(record => record.dependencies.sources);
         await this.materialize(sources, binding);
         this.assertBinding(binding);
-        this.contextBySession.set(sessionId, { text: projected.text, binding });
+        check(epoch && this.connection.eligibilityEpoch(binding.storageId) === epoch, 'Memory recall changed before publication');
+        const dependencies = { sources, memories: projected.records.flatMap(record => record.dependencies.memories) };
+        this.contextBySession.set(sessionId, { text: projected.text, binding, epoch: epoch, dependencies });
         return sources.map(source => source.id);
     }
     async detail(memoryId, binding) {

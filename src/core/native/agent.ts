@@ -256,7 +256,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
   });
   const disposeFoundation=installCompanionFoundation(ctx,host,world);
   const scanned=new WeakMap<Agent,boolean>();
-  const onRequest = ({agent,turn,step}: {agent:Agent;turn:number;step:number},next:()=>Promise<LlmCallConfig>)=>{
+  const onRequest = async ({agent,turn,step}: {agent:Agent;turn:number;step:number},next:()=>Promise<LlmCallConfig>)=>{
     const bound=!!nativeScopeFor(agent.id);
     if(scanned.get(agent)!==bound){retireLegacyPrompt(agent.session,turn,step,bound);scanned.set(agent,bound);}
     const prepared=historyPrepared.get(agent);historyPrepared.delete(agent);
@@ -265,10 +265,12 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
       if(meter)applyLifeHistory(agent,prepared.changes,meter);
     }
     if(!host.native.measureOff.has('retire'))retireDynamicContext(agent,turn,step);
-    recall.request(agent.session,turn,step,bound && !!host.native.memoryFor(agent.id),host.native.measureOff.has('recall'));
     const preset = host.workspace.currentPreset(agent.session);
     if (companionPresetIds.some(id => id === preset))
-      return withdrawCompactionCheckpoints(host,agent,turn,step,() => !!nativeScopeFor(agent.id)).then(next);
+      await withdrawCompactionCheckpoints(host,agent,turn,step,() => !!nativeScopeFor(agent.id));
+    const admitted = nativeScopeFor(agent.id), memory = admitted && host.native.memoryFor(agent.id);
+    const verified = memory && admitted ? await memory.verifyRecall(agent.id, admitted.storageId) : false;
+    recall.request(agent.session,turn,step,verified && !!admitted && sameNativeScope(agent.id,admitted),host.native.measureOff.has('recall'));
     return next();
   };
   ctx.on('agent/request',onRequest);
@@ -453,7 +455,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
           memory.assertBinding(binding);
         }
         text=recalled;
-        checkMemory=()=>memory.assertBinding(binding);
+        checkMemory=()=>{memory.assertBinding(binding);memory.connection.assertEligibility(binding.storageId);};
       }catch(error){memory.clear(payload.agent.id);memory.unavailable(error);ctx.logger('chatpet-memory').warn('Memory unavailable; native chat continues',error);}
       else if(first)host.native.memory?.clear(payload.agent.id);
     } finally {

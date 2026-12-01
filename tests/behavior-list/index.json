@@ -391,6 +391,28 @@
       ]
     },
     {
+      "id": "TS-37",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch-withdrawal.test.mjs",
+      "name": "TS-37 恢复前身链和空散列墓碑，缺失条目和未确认意图各提示一次",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-38",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch-withdrawal.test.mjs",
+      "name": "TS-38 补做失败关闭所有资格入口，日记和普通聊天仍可用",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
       "id": "C6-1",
       "categories": [],
       "level": "L1",

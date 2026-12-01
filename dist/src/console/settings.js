@@ -151,12 +151,13 @@ export function settingsHandler(getHost, getWorkspaces, getWorldModules, getEcon
                 host.workspace.assertEditScope(editorScope);
                 const recordStatus = capabilities.find(item => item.id === 'memory.records');
                 if (recordStatus && workspace.state === 'ready' && workspace.target) {
-                    const records = host.records.forWorkspace(workspace.target.id);
-                    const notices = await records.takeNoticeMessages().catch(() => []);
+                    const notices = await host.records.takeNoticeMessages(workspace.target.id);
                     if (signal.aborted || peer.signal.aborted || getHost() !== host)
                         fail('CANCELLED');
                     host.workspace.assertEditScope(editorScope);
-                    recordStatus.reason = [recordStatus.reason, ...notices].filter(Boolean).join('\n') || null;
+                    const withdrawals = capabilities.find(item => item.id === 'memory.withdrawals');
+                    const processReady = host.native.memory?.connection.lifecycle === 'ready' ? '记忆库进程就绪' : null;
+                    recordStatus.reason = [processReady, withdrawals?.reason, recordStatus.reason, ...notices].filter(Boolean).join('\n') || null;
                 }
                 return { ok: true, value: { identity: { revision: identity.revision, displayName: identity.displayName, character: identity.character },
                         policy, preferences: prefs, capabilities, workspaces, workspaceAvailable: Boolean(registry), workspace, migrationHelp, profile, editorScope,

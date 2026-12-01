@@ -3,6 +3,7 @@ const capabilityIds = {
     'core.conversation': true,
     'memory.lifecycle': true,
     'memory.records': true,
+    'memory.withdrawals': true,
     'life.pursuits': true,
     'life.economy': true,
     'emotion.expression': true,

@@ -10,6 +10,7 @@ declare module '@deepseek-ai/cordis' {
     }
 }
 export declare function registerRecordCapability(workspace: CoreWorkspace, records: CoreRecords): import("../contracts/tables.js").TableRegistration;
+export declare function registerWithdrawalCapability(workspace: CoreWorkspace, memory: NativeMemory): import("../contracts/tables.js").TableRegistration;
 /** The component lifecycle controls Memory on the next native turn.
  * Native conversations and their full original logs remain owned by DSH. */
 export declare function apply(ctx: Context): void;

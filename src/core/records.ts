@@ -105,6 +105,12 @@ export class CoreRecords {
     try { records.assertCurrent(); return this.active?.records === records; }
     catch { return false; }
   }
+  async takeNoticeMessages(workspaceId: string) {
+    const records = this.forWorkspace(workspaceId), binding = this.workspace.homeScope()!;
+    const notices = await records.takeNoticeMessages().catch(() => []);
+    records.assertCurrent();
+    return [...notices, ...(this.native.memory?.connection.takeWithdrawalMessages(binding.storageId) ?? [])];
+  }
   prepareSwap(workspaceId: string) {
     const status = this.workspace.status();
     if (status.state !== 'ready') return unknownExportState(status.error ?? '工作区尚未就绪');

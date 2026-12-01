@@ -8,7 +8,7 @@ import { coreConsoleOperations } from './console-operations.js';
 import { initializeMemoryStorage } from '../memory/initialization.js';
 import { initializeRecentStorage } from '../emotion/recent.js';
 import { memoryDirectory } from '../memory/client.js';
-import { registerRecordCapability } from '../memory/plugin.js';
+import { registerRecordCapability, registerWithdrawalCapability } from '../memory/plugin.js';
 import { join, relative, sep } from 'node:path';
 /** One companion's configuration, records and hooks into the native DSH runtime. */
 export function createCore(config) {
@@ -18,6 +18,7 @@ export function createCore(config) {
     const recordCapability = registerRecordCapability(workspace, records);
     if (config.memory)
         native.memory = new NativeMemory(runtime, config.memory);
+    const withdrawalCapability = native.memory && registerWithdrawalCapability(workspace, native.memory);
     workspace.registerInitializer('recent-experience', target => initializeRecentStorage(target.path), ['data/memory/recent-interactions.sqlite']);
     if (config.memory) {
         const useConfiguredDirectory = () => {
@@ -53,6 +54,7 @@ export function createCore(config) {
                 finally {
                     try {
                         await recordCapability.revoke();
+                        await withdrawalCapability?.revoke();
                         await native.memory?.close();
                     }
                     finally {

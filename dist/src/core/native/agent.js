@@ -289,7 +289,7 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
     });
     const disposeFoundation = installCompanionFoundation(ctx, host, world);
     const scanned = new WeakMap();
-    const onRequest = ({ agent, turn, step }, next) => {
+    const onRequest = async ({ agent, turn, step }, next) => {
         const bound = !!nativeScopeFor(agent.id);
         if (scanned.get(agent) !== bound) {
             retireLegacyPrompt(agent.session, turn, step, bound);
@@ -304,10 +304,12 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         }
         if (!host.native.measureOff.has('retire'))
             retireDynamicContext(agent, turn, step);
-        recall.request(agent.session, turn, step, bound && !!host.native.memoryFor(agent.id), host.native.measureOff.has('recall'));
         const preset = host.workspace.currentPreset(agent.session);
         if (companionPresetIds.some(id => id === preset))
-            return withdrawCompactionCheckpoints(host, agent, turn, step, () => !!nativeScopeFor(agent.id)).then(next);
+            await withdrawCompactionCheckpoints(host, agent, turn, step, () => !!nativeScopeFor(agent.id));
+        const admitted = nativeScopeFor(agent.id), memory = admitted && host.native.memoryFor(agent.id);
+        const verified = memory && admitted ? await memory.verifyRecall(agent.id, admitted.storageId) : false;
+        recall.request(agent.session, turn, step, verified && !!admitted && sameNativeScope(agent.id, admitted), host.native.measureOff.has('recall'));
         return next();
     };
     ctx.on('agent/request', onRequest);
@@ -549,7 +551,7 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
                         memory.assertBinding(binding);
                     }
                     text = recalled;
-                    checkMemory = () => memory.assertBinding(binding);
+                    checkMemory = () => { memory.assertBinding(binding); memory.connection.assertEligibility(binding.storageId); };
                 }
                 catch (error) {
                     memory.clear(payload.agent.id);
