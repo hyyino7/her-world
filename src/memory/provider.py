@@ -21,6 +21,7 @@ from cognitive_memory.domain.models import ContextBuildIn, Memory, MemoryPropose
 from cognitive_memory.domain.spatiotemporal import is_temporally_expired
 from cognitive_memory.retrieval.pipeline import run_retrieve
 from cognitive_memory.evidence.derivation import DerivationStore
+from cognitive_memory.evidence.source_contract import content_hash_of
 from cognitive_memory.governance.workspace import grant_workspace_read
 
 
@@ -65,6 +66,9 @@ RECORD_TABLES = (
         workspace_id TEXT NOT NULL, event_id TEXT NOT NULL, path TEXT NOT NULL,
         content BLOB NOT NULL, PRIMARY KEY (workspace_id, event_id))""",
 )
+WITHDRAWAL_TABLE = """CREATE TABLE IF NOT EXISTS pet_withdrawal_op (
+    op_id TEXT PRIMARY KEY NOT NULL, scope_json TEXT NOT NULL, memory_id TEXT NOT NULL,
+    expected_version INTEGER NOT NULL, result_json TEXT NOT NULL)"""
 RECORD_METADATA = "record, key, version, sha256, nonempty, request_id, source, written_at"
 MIGRATION_PHASES = ("copied", "imported", "exported", "switched")
 
@@ -135,6 +139,7 @@ class MemoryPort:
         with service.db.transaction() as conn:
             for ddl in RECORD_TABLES:
                 conn.execute(ddl)
+            conn.execute(WITHDRAWAL_TABLE)
         # Reuse the provider's existing transactional write-guard seam for both
         # immediate and background consolidation. No second processor/queue.
         service._pet_context_guard = self.context_write_guard
@@ -1035,6 +1040,104 @@ class MemoryPort:
                     (json.dumps(metadata), source["id"]))
                 self.derivations.mark_stale_for_source(dep["id"], new_revision=f"corrected:{sources[0]['id']}")
             return updated
+
+    @staticmethod
+    def withdrawal_keys(memory: dict) -> set[tuple[str, str]]:
+        meta = memory["metadata"]
+        source_ids = memory.get("source_ids", [])
+        root = meta.get("source_ref", {}).get("root_source_id") or next(iter(source_ids), f"mem:{memory['id']}")
+        keys = {(root, content_hash_of(memory.get("content", ""))), (root, "")}
+        keys.update((source_id, "") for source_id in source_ids)
+        keys.update((dep["id"], "") for dep in meta.get("pet_sources", []) + meta.get("pet_previous_sources", []))
+        return keys
+
+    def withdrawal_scope(self, memory: dict) -> dict:
+        memory_ids, observations, keys = set(), set(), set()
+        while memory:
+            memory_id = memory["id"]
+            if memory_id in memory_ids:
+                raise ConflictError("Withdrawal predecessor cycle")
+            meta = memory["metadata"]
+            if meta.get("pet_scope") != self.scope:
+                raise PermissionError("foreign withdrawal predecessor")
+            memory_ids.add(memory_id)
+            observations.update(memory.get("source_ids", []))
+            keys.update(self.withdrawal_keys(memory))
+            for dep in meta.get("pet_sources", []) + meta.get("pet_previous_sources", []):
+                source = self.source(dep["id"])
+                if source and source["metadata"].get("pet_scope") == self.scope:
+                    observations.add(source["id"])
+            predecessor = meta.get("pet_supersedes")
+            if not predecessor:
+                break
+            try:
+                memory = self.service.get_memory(predecessor)
+            except NotFoundError:
+                memory_ids.add(predecessor)
+                break
+        return {"ids": sorted(memory_ids | observations),
+                "tombstones": [{"root": root, "hash": digest} for root, digest in sorted(keys)]}
+
+    @staticmethod
+    def withdrawal_op_row(conn, op_id: str):
+        return conn.execute("SELECT * FROM pet_withdrawal_op WHERE op_id=?", (op_id,)).fetchone()
+
+    @staticmethod
+    def rejected_withdrawal(reason: str) -> dict:
+        return {"state": "rejected", "reason": reason}
+
+    @staticmethod
+    def withdrawal_result(result: dict, authorized: dict) -> dict:
+        return {"state": "completed" if result["withdrawal_state"] == "settled" else "accepted",
+                "withdrawalId": result["withdrawal_id"], "scope": authorized}
+
+    def withdraw_op(self, scope: dict, *, op_id: str, memory_id: str, expected_version: int) -> dict:
+        self.authorize(scope)
+        if not all(isinstance(value, str) and 0 < len(value) <= 256 for value in (op_id, memory_id)) or \
+                type(expected_version) is not int or not 0 < expected_version <= 2**53 - 1:
+            raise ValueError("invalid withdrawal request")
+        with self.service.db.transaction() as conn:
+            row = self.withdrawal_op_row(conn, op_id)
+            if row:
+                if json.loads(row["scope_json"]) != scope or row["memory_id"] != memory_id:
+                    return self.rejected_withdrawal("out_of_scope")
+                if row["expected_version"] != expected_version:
+                    return self.rejected_withdrawal("version_conflict")
+                return self.withdraw_op_status(scope, op_id=op_id)
+            try:
+                memory = self.service.get_memory(memory_id)
+            except NotFoundError:
+                result = self.rejected_withdrawal("target_missing")
+            else:
+                metadata = memory.get("metadata", {})
+                if metadata.get("pet_scope") != scope:
+                    result = self.rejected_withdrawal("out_of_scope")
+                elif expected_version != metadata.get("pet_version", memory["version"]):
+                    result = self.rejected_withdrawal("version_conflict")
+                else:
+                    try:
+                        authorized = self.withdrawal_scope(memory)
+                    except PermissionError:
+                        result = self.rejected_withdrawal("out_of_scope")
+                    else:
+                        result = self.withdrawal_result(self.service.forget_memory(memory_id), authorized)
+            conn.execute("INSERT INTO pet_withdrawal_op VALUES (?,?,?,?,?)",
+                         (op_id, json.dumps(scope), memory_id, expected_version, json.dumps(result)))
+            return result
+
+    def withdraw_op_status(self, scope: dict, *, op_id: str) -> dict:
+        self.authorize(scope)
+        with self.service.db.transaction() as conn:
+            row = self.withdrawal_op_row(conn, op_id)
+            if not row:
+                return {"found": False}
+            if json.loads(row["scope_json"]) != scope:
+                return self.rejected_withdrawal("out_of_scope")
+            result = json.loads(row["result_json"])
+            if result["state"] == "accepted":
+                result = self.withdrawal_result(self.service.forget_memory(row["memory_id"]), result["scope"])
+                conn.execute("UPDATE pet_withdrawal_op SET result_json=? WHERE op_id=?", (json.dumps(result), op_id))
+            return result
 
     def withdraw(self, scope: dict, *, memory_id: str, expected_version: int) -> dict:
         self.authorize(scope)

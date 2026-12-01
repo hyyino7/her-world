@@ -124,6 +124,47 @@ class ProviderConformance(unittest.TestCase):
             self.port.withdraw(self.scope, memory_id=marker, expected_version=1)
         self.assertEqual(self.port.record_read(self.scope, record="self", key="self"), record["entry"])
 
+    def test_withdraw_op_binds_scope_target_version_and_persists_results(self):
+        memory, source = self.memory("receipt-source", "A synthetic target")
+        target, version = memory["id"], memory["version"]
+        call = lambda op, expected=version, memory_id=target: self.port.withdraw_op(
+            self.scope, op_id=op, memory_id=memory_id, expected_version=expected)
+        self.assertEqual(self.port.withdraw_op_status(self.scope, op_id="no-op"), {"found": False})
+        self.assertEqual(call("missing", memory_id="missing-target"), {"state": "rejected", "reason": "target_missing"})
+        with withdrawal_fault("tombstone"):
+            pending = call("pending")
+            self.assertEqual(pending["state"], "accepted")
+            self.assertEqual(call("pending", version + 100), {"state": "rejected", "reason": "version_conflict"})
+            self.assertEqual(call("pending", memory_id="other"), {"state": "rejected", "reason": "out_of_scope"})
+            self.assertEqual(call("new-op", version + 100), {"state": "rejected", "reason": "version_conflict"})
+            self.assertEqual(self.port.validate(self.scope, sources=[source])["decision"], "ineligible")
+        self.ctx.db.close()
+        self.open()
+        receipt = self.port.withdraw_op_status(self.scope, op_id="pending")
+        self.assertEqual(receipt["state"], "completed")
+        self.assertEqual(receipt["scope"], pending["scope"])
+        self.assertIn(target, receipt["scope"]["ids"])
+        self.assertTrue(set(memory["source_ids"]).issubset(receipt["scope"]["ids"]))
+        root = memory["metadata"]["source_ref"]["root_source_id"]
+        self.assertIn({"root": root, "hash": ""}, receipt["scope"]["tombstones"])
+        self.assertNotIn({"root": source["id"], "hash": ""}, receipt["scope"]["tombstones"])
+        self.assertEqual(call("pending"), receipt)
+        other = MemoryPort(self.ctx.service, companion_id="pet", scope_id="different", workspace_id="elsewhere")
+        self.assertEqual(other.withdraw_op_status(other.scope, op_id="pending"), {"state": "rejected", "reason": "out_of_scope"})
+
+    def test_withdraw_op_rolls_back_bank_effect_when_receipt_cannot_be_written(self):
+        memory, source = self.memory("rollback-source", "Synthetic content for rollback")
+        conn = self.ctx.db.connect()
+        conn.execute("""CREATE TRIGGER fail_new_receipt BEFORE INSERT ON pet_withdrawal_op
+            BEGIN SELECT RAISE(ABORT, 'receipt failure'); END""")
+        with self.assertRaisesRegex(Exception, "receipt failure"):
+            self.port.withdraw_op(self.scope, op_id="failed-receipt", memory_id=memory["id"],
+                                  expected_version=memory["version"])
+        self.assertEqual(self.port.withdraw_op_status(self.scope, op_id="failed-receipt"), {"found": False})
+        self.assertEqual(self.ctx.service.get_memory(memory["id"])["status"], "active")
+        self.assertEqual(self.port.validate(self.scope, sources=[source])["decision"], "eligible")
+        self.assertFalse(self.ctx.service.withdrawal_status())
+
     def test_authored_withdrawal_stays_on_its_derived_observation(self):
         raw, _ = self.source("authored-a", "主人说了第一件事")
         left = self.authored("甲", raw, "第一件事", kind="fact", subject="主人")
