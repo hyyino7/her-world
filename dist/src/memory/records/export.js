@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileRecordKeys } from './migrate.js';
 import { readRecordFile, recordPath, sha256 } from './store.js';
-export const fileStat = (file) => lstatSync(file, { throwIfNoEntry: false });
-export const sameInode = (left, right) => left?.dev === right.dev && left.ino === right.ino;
+import { fileStat, sameInode } from './export-check.js';
+export { fileStat, sameInode } from './export-check.js';
 export function syncRecordDirectory(path, expected) {
     const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {

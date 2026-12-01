@@ -1,50 +1,19 @@
-import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, linkSync, openSync, readFileSync, readdirSync } from 'node:fs';
+import { linkSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { companionWritingFile } from './companion-writing.js';
 import { clearSnapshotPartial, exportRecord, fileStat, publishRecord, reconcileRecordExports, sameInode } from './export.js';
-export const RECORD_BYTES = 2 * 1024 * 1024;
+import { readRecordFile, recordPath, RECORD_BYTES, sha256 } from './export-check.js';
+export { readRecordFile, recordPath, RECORD_BYTES, sha256 } from './export-check.js';
 export const RECORD_TEXT_ERROR = '这一份不是有效的文字，只能按原样导出。';
 export const RECORDS_UNAVAILABLE = '记忆库暂时不可用，稍后再写。';
 export const RECORDS_MIGRATING = '正在把日记和自述迁进记忆库，稍后再写。';
 export const RECORDS_UNKNOWN = '这次写入结果未知，先读一下当前版本再决定。';
-export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const fromBank = ({ record, key, version, bytes, text, text_error, sha256, nonempty, request_id }) => ({
     record, key, version: String(version), bytes: Buffer.from(bytes, 'base64'), text, textError: text_error,
     sha256, nonempty, requestId: request_id,
 });
 export function diaryRequestPrefix(storageId, sessionId, turn) {
     return 'turn:' + JSON.stringify([storageId, sessionId, turn]).slice(0, -1) + ',';
-}
-export function recordPath({ record, key }) {
-    if (record === 'self' && key === 'self')
-        return 'self.md';
-    if (record !== 'self' && /^\d{4}-\d{2}-\d{2}$/.test(key))
-        return `${record === 'diary' ? 'diary' : 'self.history'}/${key}.md`;
-    throw Error('日期无效');
-}
-export function readRecordFile(checkPath, limit = RECORD_BYTES) {
-    const file = checkPath();
-    const before = fileStat(file);
-    if (!before)
-        return;
-    if (before.size > limit)
-        throw Object.assign(new Error('Companion record exceeds 2 MiB'), { code: 'RECORD_OVERSIZE' });
-    const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    try {
-        const opened = fstatSync(fd);
-        if (!opened.isFile() || opened.nlink !== 1 || !sameInode(opened, before) || opened.size !== before.size)
-            throw Error('Companion record file changed');
-        const bytes = readFileSync(fd), after = fstatSync(fd);
-        checkPath();
-        if (!sameInode(fileStat(file), opened) || after.size !== opened.size ||
-            after.mtimeMs !== opened.mtimeMs || after.ctimeMs !== opened.ctimeMs || bytes.length !== opened.size)
-            throw Error('Companion record file changed');
-        return bytes;
-    }
-    finally {
-        closeSync(fd);
-    }
 }
 function fileEntry(key, bytes, requestId = '') {
     let text;

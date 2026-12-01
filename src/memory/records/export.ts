@@ -5,8 +5,9 @@ import {dirname, join} from 'node:path';
 import {fileRecordKeys} from './migrate.js';
 import {readRecordFile, recordPath, sha256, type BankRecord, type ExportReceipt, type MemoryRecords, type RecordEntry, type RecordKey} from './store.js';
 
-export const fileStat = (file: string) => lstatSync(file, {throwIfNoEntry:false});
-export const sameInode = (left: Stats | undefined, right: Stats) => left?.dev === right.dev && left.ino === right.ino;
+import {fileStat, sameInode} from './export-check.js';
+
+export {fileStat, sameInode} from './export-check.js';
 
 export function syncRecordDirectory(path: string, expected: Stats) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);

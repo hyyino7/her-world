@@ -314,6 +314,17 @@
       ]
     },
     {
+      "id": "TS-30",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-30 换包核对区分文件模式、迁移中、已经切换及状态未知",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
       "id": "C6-1",
       "categories": [],
       "level": "L1",

@@ -5,6 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import {NativeMemory} from '../../dist/src/core/native/memory.js';
 import {migrateRecords, SELF_RECORD as self} from '../../dist/src/memory/records/migrate.js';
+import {checkRecordExports, readExportFile, recordFileKeys} from '../../dist/src/memory/records/export-check.js';
 import {recordPath, sha256} from '../../dist/src/memory/records/store.js';
 import {fixture, signal, until, value} from './fixture.mjs';
 
@@ -565,4 +566,33 @@ test('TS-29 新工具发布自述前保留直接改动的字节并提示一次',
   await records.reconcile();
   assert.deepEqual(drafts(f),[edit]);
   assert.deepEqual(await records.takeNoticeMessages(),[]);
+});
+
+test('TS-30 换包核对区分文件模式、迁移中、已经切换及状态未知', async t => {
+  const f=await setup(t);
+  const records=await ready(f);
+  await write(records,self,contents,'0','prepare-export-test');
+  const status=async () => {
+    const phase=(await records.call('record_migration_read'))?.phase ?? null;
+    const files=new Map(recordFileKeys(records.scope.directory).map(key =>
+      [recordPath(key),readExportFile(()=>records.file(key))]));
+    return checkRecordExports({schema:'complete',phase,files,...await records.bankIndex()});
+  };
+  assert.deepEqual(await status(),{state:'switched',ok:true,total:1,pending:[]});
+  writeFileSync(file(f,diary()),Buffer.alloc(0));
+  assert.deepEqual((await status()).pending,[{path:recordPath(diary()),reason:'旧版内容尚未导入记忆库。'}]);
+  unlinkSync(file(f,diary()));
+  renameSync(file(f),file(f)+'.old');
+  linkSync(file(f)+'.old',file(f));
+  assert.equal((await status()).pending[0].reason,'不是普通文件，没有处理。');
+  unlinkSync(file(f)+'.old');
+  for (const phase of ['copied','imported','exported']) {
+    updateBank(f,'UPDATE pet_record_migration SET phase=?',phase);
+    assert.equal((await status()).state,'migrating');
+  }
+  updateBank(f,'DELETE FROM pet_record_migration');
+  assert.equal((await status()).state,'unknown');
+  updateBank(f,'DELETE FROM pet_record_export');
+  updateBank(f,'DELETE FROM pet_record');
+  assert.deepEqual(await status(),{state:'file',ok:true,total:0,pending:[]});
 });

@@ -1,7 +1,8 @@
 import type {Context} from '@deepseek-ai/cordis';
 import {createHash, randomUUID} from 'node:crypto';
-import {closeSync, constants, fstatSync, openSync, readdirSync, readSync, writeFileSync} from 'node:fs';
+import {closeSync, constants, fstatSync, openSync, readSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {recordFileKeys} from './export-check.js';
 import {clearSnapshotPartial, exportRecord, fileStat, publishRecord, sameInode} from './export.js';
 import {RECORD_BYTES, readRecordFile, recordPath, sha256, type MemoryRecords, type RecordKey} from './store.js';
 
@@ -27,37 +28,13 @@ interface MigrationItem extends RecordKey {
 }
 interface Migration {phase: Phase; manifest: {backup: string; files: MigrationItem[]}}
 
-export const SELF_RECORD = {record:'self', key:'self'} as const;
-const dateName = /^(\d{4}-\d{2}-\d{2})\.md$/;
-function validDay(day: string) {
-  const instant = Date.parse(day);
-  return day.slice(0, 4) !== '0000' && Number.isFinite(instant) && new Date(instant).toISOString().slice(0, 10) === day;
-}
-
-function listDirectory(records: MemoryRecords, name: 'diary' | 'self.history') {
-  records.assertCurrent();
-  const path = join(records.scope.directory, name);
-  const stat = fileStat(path);
-  if (!stat) return [];
-  if (!stat.isDirectory()) throw Error(`${name} 不是普通文件，没有处理。`);
-  return readdirSync(path).sort();
-}
+export {SELF_RECORD} from './export-check.js';
 
 export function fileRecordKeys(records: MemoryRecords, recoverPartials = false): RecordKey[] {
-  const keys: RecordKey[] = [SELF_RECORD];
-  const folders = {diary:'diary', 'self.history':'self-snapshot'} as const;
-  for (const name of ['diary', 'self.history'] as const) {
-    for (const entry of listDirectory(records, name)) {
-      const day = dateName.exec(entry)?.[1];
-      if (day && validDay(day)) keys.push({record:folders[name], key:day});
-      if (recoverPartials && name === 'self.history') {
-        const partialDay = /^\.(\d{4}-\d{2}-\d{2})\.md\.partial$/.exec(entry)?.[1];
-        if (partialDay && validDay(partialDay))
-          clearSnapshotPartial(join(records.scope.directory, name, partialDay + '.md'), partialDay);
-      }
-    }
-  }
-  return keys;
+  records.assertCurrent();
+  const directory = records.scope.directory;
+  return recordFileKeys(directory, recoverPartials ? day =>
+    clearSnapshotPartial(join(directory, 'self.history', day + '.md'), day) : undefined);
 }
 
 function backupPath(records: MemoryRecords, backup: string, path: string) {

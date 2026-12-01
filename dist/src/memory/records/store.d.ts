@@ -1,12 +1,11 @@
 import { linkSync } from 'node:fs';
 import type { PetCoreHost } from '../../core/index.js';
 import { type CompanionWritingScope } from './companion-writing.js';
-export declare const RECORD_BYTES: number;
+export { readRecordFile, recordPath, RECORD_BYTES, sha256 } from './export-check.js';
 export declare const RECORD_TEXT_ERROR = "\u8FD9\u4E00\u4EFD\u4E0D\u662F\u6709\u6548\u7684\u6587\u5B57\uFF0C\u53EA\u80FD\u6309\u539F\u6837\u5BFC\u51FA\u3002";
 export declare const RECORDS_UNAVAILABLE = "\u8BB0\u5FC6\u5E93\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u7A0D\u540E\u518D\u5199\u3002";
 export declare const RECORDS_MIGRATING = "\u6B63\u5728\u628A\u65E5\u8BB0\u548C\u81EA\u8FF0\u8FC1\u8FDB\u8BB0\u5FC6\u5E93\uFF0C\u7A0D\u540E\u518D\u5199\u3002";
 export declare const RECORDS_UNKNOWN = "\u8FD9\u6B21\u5199\u5165\u7ED3\u679C\u672A\u77E5\uFF0C\u5148\u8BFB\u4E00\u4E0B\u5F53\u524D\u7248\u672C\u518D\u51B3\u5B9A\u3002";
-export declare const sha256: (bytes: Buffer) => string;
 export type RecordKind = 'diary' | 'self' | 'self-snapshot';
 export type RecordSource = 'migrated' | 'review' | 'owner' | 'console' | 'restore' | 'reupgrade';
 export type RecordMode = 'file' | 'bank' | 'readonly';
@@ -59,8 +58,6 @@ interface BankIndex {
     exports: ExportReceipt[];
 }
 export declare function diaryRequestPrefix(storageId: string, sessionId: string, turn: number): string;
-export declare function recordPath({ record, key }: RecordKey): string;
-export declare function readRecordFile(checkPath: () => string, limit?: number): NonSharedBuffer | undefined;
 type DiaryIndexEntry = Pick<RecordEntry, 'requestId' | 'version' | 'nonempty'>;
 export declare class MemoryRecords {
     readonly host: RecordHost;
@@ -104,4 +101,3 @@ export declare class MemoryRecords {
     seal(): void;
     private writeFile;
 }
-export {};
