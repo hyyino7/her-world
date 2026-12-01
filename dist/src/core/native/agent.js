@@ -134,11 +134,13 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         if (turns.get(agent.id)?.lifePolicy && agent.status === 'running')
             return;
         const saved = lifePolicies.get(agent)?.selection;
-        if (saved?.lease.generation === selection.lease.generation && saved.context.policyKey === selection.context.policyKey)
+        const binding = host.workspace.homeScope();
+        if (saved?.lease.generation === selection.lease.generation && saved.context.policyKey === selection.context.policyKey &&
+            sameHomeBinding(binding, lifePolicies.get(agent)?.binding))
             return;
         releaseLifePolicy(agent);
         const release = selection.branch.toolPolicy?.install?.(agent);
-        lifePolicies.set(agent, { selection, release: () => release?.() });
+        lifePolicies.set(agent, { selection, binding, release: () => release?.() });
     };
     // A denied interactive envelope rejects the step even without a registered branch.
     const interactiveEnvelope = (message) => message.source.kind === 'user' || message.source.kind === 'dsh-world-reply-nudge';
@@ -317,16 +319,27 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         ctx.effect(() => host.native.toolTable.register({ name: tool.name, sources: tool.sources }).revoke);
     }
     const writingPreset = (agent) => companionPresetIds.some(id => id === host.workspace.currentPreset(agent.session));
+    const legacyReview = (agent) => {
+        const policy = lifePolicies.get(agent);
+        if (policy?.binding && policy.selection.branch.toolSource === 'review' && policy.selection.lease.isCurrent() &&
+            validDiaryDay(policy.selection.context.reviewDay) && sameHomeBinding(host.workspace.homeScope(), policy.binding) &&
+            host.workspace.currentPreset(agent.session) === 'standard' && host.native.companionPorts.get('isRunningLifeHome')?.(agent.id))
+            return policy.selection;
+    };
     const recordTools = companionRecordTools(async (record, args, exec) => {
         const agent = exec.agent, saved = agent && turns.get(agent.id), binding = saved?.binding;
         const source = saved?.recordSource;
-        if (!agent || !saved || saved.scope.guest || !binding || !source || !writingPreset(agent) ||
+        if (!agent || !saved || saved.scope.guest || !binding || !source ||
             host.native.companionPorts.get('watchingTelevision')?.(agent.id))
             throw Error('当前会话不能写日记和自述。');
+        const canWrite = () => writingPreset(agent) || (record === 'diary' && saved.background && saved.recordSource === 'review' &&
+            !!saved.lifePolicy && legacyReview(agent) === saved.lifePolicy);
         const validate = () => {
             exec.signal.throwIfAborted();
             if (turns.get(agent.id) !== saved || !currentTurn(agent.id, saved) || !sameHomeBinding(host.workspace.homeScope(), binding))
                 throw Error('会话已离开原绑定工作区');
+            if (!canWrite())
+                throw Error('当前会话不能写日记和自述。');
         };
         validate();
         const key = record === 'self' ? 'self' : args.day;
@@ -368,7 +381,8 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
     for (const tool of recordTools) {
         tools.register(tool, { when: ({ agent }) => {
                 const scope = agent && nativeScopeFor(agent.id);
-                return Boolean(agent && scope && !scope.guest && writingPreset(agent) && !host.native.companionPorts.get('watchingTelevision')?.(agent.id));
+                return Boolean(agent && scope && !scope.guest && !host.native.companionPorts.get('watchingTelevision')?.(agent.id) &&
+                    (writingPreset(agent) || (tool.name === 'pet_diary_write' && legacyReview(agent))));
             } });
         ctx.effect(() => host.native.toolTable.register({ name: tool.name, sources: tool.sources }).revoke);
     }
