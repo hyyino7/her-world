@@ -81,7 +81,7 @@ function fileEntry(key: RecordKey, bytes: Buffer, requestId = ''): RecordEntry {
 export class MemoryRecords {
   mode: RecordMode = 'file';
   bank?: RecordBank;
-  status?: string;
+  progressMessage?: string;
   private starting?: Promise<void>;
   private sealed = false;
   private readonly pending = new Set<Promise<unknown>>();
@@ -91,7 +91,7 @@ export class MemoryRecords {
   start(activate: (records: MemoryRecords) => Promise<void>) {
     this.starting ??= activate(this).catch(error => {
       this.mode = 'readonly';
-      this.status = `日记和自述：迁移暂停：${error instanceof Error ? error.message : String(error)}`;
+      this.progressMessage = `日记和自述：迁移暂停：${error instanceof Error ? error.message : String(error)}`;
     });
     return this.starting;
   }

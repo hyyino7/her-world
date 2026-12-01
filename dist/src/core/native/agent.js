@@ -3,6 +3,7 @@ import { nativeResult } from './result.js';
 import { registerWorldPrompt, retireLegacyPrompt, retireDynamicContext } from './prompt.js';
 import { WorldRecall } from './recall.js';
 import { NativeMemory } from './memory.js';
+import { coldRecordStart, migrateRecords } from '../../memory/records/migrate.js';
 import { Rejection } from '../storage.js';
 import { matchesNativeScope } from './conversation.js';
 import { installCompanionFoundation } from '../companion-foundation.js';
@@ -37,6 +38,24 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         return { workspaceId: status.target.id, path: status.target.path, storageId: host.workspace.storageId(), guest };
     };
     host.native.resolveNativeScope = nativeScopeFor;
+    const coldRecords = coldRecordStart(ctx, host.workspace.runtime.config.dataDir);
+    const recordMemory = host.native.memory;
+    if (recordMemory)
+        host.records.activate = async (records, binding) => {
+            records.mode = 'readonly';
+            records.bank = await recordMemory.openRecordBank(binding, records.assertCurrent);
+            await migrateRecords(records, coldRecords);
+        };
+    const startRecords = () => {
+        const binding = host.workspace.homeScope();
+        if (binding)
+            host.records.forWorkspace(binding.workspaceId);
+    };
+    startRecords();
+    const stopRecordBinding = ctx.on('pet/core.changed', operation => {
+        if (operation === 'preferences.save' || operation === 'workspace.initialize')
+            startRecords();
+    });
     host.native.warnAttentionUnavailable = () => ctx.logger('chatpet-agent').warn('Companion attention sequence unavailable');
     const stopUsage = installUsageListener(ctx, host, agentFor);
     const freshOwnerInbox = new WeakMap();
@@ -331,6 +350,8 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
             }
             inputs.set(payload.agent.id, accepted[0].message.id);
             if (!scope.guest) {
+                if (companion && !await host.records.forWorkspace(scope.workspaceId).awaitWriteReady())
+                    return { kind: 'reject' };
                 if (!await host.native.sourceTable.beforeFirstStep(() => currentTurn(payload.agent.id, saved)))
                     return { kind: 'reject' };
                 await ctx.get('petTranscripts')?.restore();
@@ -501,6 +522,7 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
     }, { global: true });
     let stopped;
     const stop = () => stopped ??= (async () => {
+        stopRecordBinding();
         stopUsage();
         historyClosing = true;
         historyReady.clear();

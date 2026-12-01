@@ -31,7 +31,10 @@ export function publishRecord(file, contents, checkPath, link, partial = file + 
     let owned;
     try {
         owned = fstatSync(output);
-        writeFileSync(output, contents);
+        if (typeof contents === 'function')
+            contents(output);
+        else
+            writeFileSync(output, contents);
         fsyncSync(output);
         checkParent();
         checkPath();

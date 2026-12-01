@@ -17,7 +17,7 @@ export function syncRecordDirectory(path: string, expected: Stats) {
 
 /** Reuse the review snapshot's durable publication for both replacing an export
  * and publishing a first snapshot. Keep the parent pinned through publication. */
-export function publishRecord(file: string, contents: Buffer, checkPath: () => unknown,
+export function publishRecord(file: string, contents: Buffer | ((fd: number) => void), checkPath: () => unknown,
   link?: typeof linkSync, partial = file + '.' + randomUUID() + '.tmp') {
   checkPath();
   const directory = dirname(file);
@@ -31,7 +31,8 @@ export function publishRecord(file: string, contents: Buffer, checkPath: () => u
   let owned: Stats | undefined;
   try {
     owned = fstatSync(output);
-    writeFileSync(output, contents);
+    if (typeof contents === 'function') contents(output);
+    else writeFileSync(output, contents);
     fsyncSync(output);
     checkParent();
     checkPath();

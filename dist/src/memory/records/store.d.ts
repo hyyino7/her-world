@@ -64,7 +64,7 @@ export declare class MemoryRecords {
     readonly assertCurrent: () => void;
     mode: RecordMode;
     bank?: RecordBank;
-    status?: string;
+    progressMessage?: string;
     private starting?;
     private sealed;
     private readonly pending;

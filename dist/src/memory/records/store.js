@@ -59,7 +59,7 @@ export class MemoryRecords {
     assertCurrent;
     mode = 'file';
     bank;
-    status;
+    progressMessage;
     starting;
     sealed = false;
     pending = new Set();
@@ -71,7 +71,7 @@ export class MemoryRecords {
     start(activate) {
         this.starting ??= activate(this).catch(error => {
             this.mode = 'readonly';
-            this.status = `日记和自述：迁移暂停：${error instanceof Error ? error.message : String(error)}`;
+            this.progressMessage = `日记和自述：迁移暂停：${error instanceof Error ? error.message : String(error)}`;
         });
         return this.starting;
     }

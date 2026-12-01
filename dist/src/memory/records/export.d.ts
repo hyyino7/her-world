@@ -5,6 +5,6 @@ export declare const sameInode: (left: Stats | undefined, right: Stats) => boole
 export declare function syncRecordDirectory(path: string, expected: Stats): void;
 /** Reuse the review snapshot's durable publication for both replacing an export
  * and publishing a first snapshot. Keep the parent pinned through publication. */
-export declare function publishRecord(file: string, contents: Buffer, checkPath: () => unknown, link?: typeof linkSync, partial?: string): void;
+export declare function publishRecord(file: string, contents: Buffer | ((fd: number) => void), checkPath: () => unknown, link?: typeof linkSync, partial?: string): void;
 export declare function clearSnapshotPartial(target: string, day: string): string;
 export declare function exportRecord(records: MemoryRecords, key: RecordKey): Promise<void>;

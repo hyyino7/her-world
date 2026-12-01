@@ -12,6 +12,7 @@ import type { PetCoreHost } from '../index.js';
 import { registerWorldPrompt, retireLegacyPrompt, retireDynamicContext } from './prompt.js';
 import { WorldRecall } from './recall.js';
 import { NativeMemory } from './memory.js';
+import {coldRecordStart, migrateRecords} from '../../memory/records/migrate.js';
 import { Rejection } from '../storage.js';
 import type { PetWorld } from '../../world/service.js';
 import {matchesNativeScope,type NativeScope,type NativeSourceSelection} from './conversation.js';
@@ -57,6 +58,21 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     return {workspaceId:status.target.id,path:status.target.path,storageId:host.workspace.storageId(),guest};
   };
   host.native.resolveNativeScope=nativeScopeFor;
+  const coldRecords = coldRecordStart(ctx, host.workspace.runtime.config.dataDir);
+  const recordMemory = host.native.memory;
+  if (recordMemory) host.records.activate = async (records, binding) => {
+    records.mode = 'readonly';
+    records.bank = await recordMemory.openRecordBank(binding, records.assertCurrent);
+    await migrateRecords(records, coldRecords);
+  };
+  const startRecords = () => {
+    const binding = host.workspace.homeScope();
+    if (binding) host.records.forWorkspace(binding.workspaceId);
+  };
+  startRecords();
+  const stopRecordBinding = ctx.on('pet/core.changed', operation => {
+    if (operation === 'preferences.save' || operation === 'workspace.initialize') startRecords();
+  });
   host.native.warnAttentionUnavailable=()=>ctx.logger('chatpet-agent').warn('Companion attention sequence unavailable');
   const stopUsage = installUsageListener(ctx, host, agentFor);
   const freshOwnerInbox = new WeakMap<Agent, Set<string>>();
@@ -277,6 +293,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
       }
       inputs.set(payload.agent.id,accepted[0].message.id);
       if(!scope.guest) {
+        if (companion && !await host.records.forWorkspace(scope.workspaceId).awaitWriteReady()) return {kind:'reject'};
         if(!await host.native.sourceTable.beforeFirstStep(()=>currentTurn(payload.agent.id,saved!)))return {kind:'reject'};
         await ctx.get('petTranscripts')?.restore();
         if(!currentTurn(payload.agent.id,saved))return {kind:'reject'};
@@ -396,6 +413,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
   },{global:true});
   let stopped:Promise<void>|undefined;
   const stop=()=>stopped ??= (async()=>{
+    stopRecordBinding();
     stopUsage();
     historyClosing=true;historyReady.clear();historyPrepared.clear();stopHistoryStatus();
     await Promise.allSettled([...pending]);await archiveTail;
