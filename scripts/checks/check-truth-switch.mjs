@@ -244,18 +244,21 @@ async function runC5Stage({app,dir,pkg,stage,withoutBank=false,capture,probe,out
 async function matrix() {
   const args=process.argv.slice(2).filter(arg=>arg!=='--');
   const {values}=parseArgs({args,options:{candidate:{type:'string',default:'HEAD'},'official-v060':{type:'string'},
-    baseline:{type:'string',multiple:true}}});
+    baseline:{type:'string',multiple:true},route:{type:'string',default:'direct'}}});
+  assert.ok(['direct','restore'].includes(values.route),'--route 仅接受 direct 或 restore');
+  const restore=values.route==='restore', route=restore ? '恢复旧备份' : '直接换旧包';
   const tags=values.baseline ?? baselines;
   assert.ok(tags.every(tag=>baselines.includes(tag)) && new Set(tags).size===tags.length);
   assert.ok(!tags.includes('v0.6.0') || values['official-v060'],'需要 --official-v060 <0.6.0 正式原包>');
   const output=realpathSync(mkdtempSync(join(tmpdir(),'her-world-c5-'))), env=toolEnv(output);
   const checks=[], packages=[], result=join(output,'result.json');
+  const routes={'直接换旧包':restore ? '未执行' : '已选定','恢复旧备份':restore ? '已选定' : '未执行'};
   let active;
   try {
     const app='/Applications/DeepSeek Harness.app/Contents';
     const candidate=pack(values.candidate,'candidate',false,output,env);
     packages.push(candidate);
-    const scripts=extractCandidateScripts(candidate,output,env);
+    const scripts=restore ? extractCandidateScripts(candidate,output,env) : undefined;
     await using resources = new AsyncDisposableStack();
     const capture=await captureServer({reply:meta=>meta.reply});
     resources.defer(capture.close);
@@ -263,45 +266,46 @@ async function matrix() {
     resources.defer(probe.close);
     assert.equal((await probePort(probe.port)).code,'connected');
     for (const [i,tag] of tags.entries()) {
-      active={tag,stage:'pack',route:'直接换旧包'};
-      let baseline, deps;
+      active={tag,stage:'pack',route};
       try {
         const official=tag==='v0.6.0';
-        baseline=pack(official ? values['official-v060'] : tag,'baseline-'+i,!official,output,env);
+        const baseline=pack(official ? values['official-v060'] : tag,'baseline-'+i,!official,output,env);
         assert.equal(baseline.version,tag.slice(1));
         packages.push(baseline);
-        deps=prepareDependencies(output,env,baseline,candidate);
-        for (const withoutBank of [false,true]) {
-          await using profile = new AsyncDisposableStack();
-          const dir=realpathSync(mkdtempSync(join(tmpdir(),'her-world-c5-profile-')));
-          profile.defer(()=>rmSync(dir,{force:true,recursive:true}));
-          fixture(dir);
-          let selected;
-          for (const stage of withoutBank ? ['baseline','file','file-old'] : stages) {
-            active={tag,stage,withoutBank,route:'直接换旧包'};
-            const pkg=older.has(stage) ? baseline : candidate;
-            if (pkg!==selected) install(dir,pkg,deps,env);
-            selected=pkg;
-            await runC5Stage({app,dir,pkg,stage,withoutBank,capture,probe,output,label:[i,withoutBank?'file':'bank',stage].join('-')});
-            checks.push({...active,status:'通过'});
+        const deps=prepareDependencies(output,env,baseline,candidate);
+        if (restore) {
+          await runRestoreCases({tag,baseline,candidate,app,scripts,env,deps,
+            run:(dir,pkg,stage,scenario,extra)=>runC5Stage({app,dir,pkg,stage,capture,probe,output,
+              label:[i,'restore',scenario,stage,extra?.repeat?'repeat':null].filter(x=>x!==null).join('-'),extra:{restore:true,...extra}}),
+            record:row=>checks.push({...row,route}),
+          });
+        } else {
+          for (const withoutBank of [false,true]) {
+            await using profile = new AsyncDisposableStack();
+            const dir=realpathSync(mkdtempSync(join(tmpdir(),'her-world-c5-profile-')));
+            profile.defer(()=>rmSync(dir,{force:true,recursive:true}));
+            fixture(dir);
+            let selected;
+            for (const stage of withoutBank ? ['baseline','file','file-old'] : stages) {
+              active={tag,stage,withoutBank,route};
+              const pkg=older.has(stage) ? baseline : candidate;
+              if (pkg!==selected) install(dir,pkg,deps,env);
+              selected=pkg;
+              await runC5Stage({app,dir,pkg,stage,withoutBank,capture,probe,output,label:[i,withoutBank?'file':'bank',stage].join('-')});
+              checks.push({...active,status:'通过'});
+            }
           }
         }
       } catch(error) {
         checks.push({...active,status:'失败',detail:error.message});
       }
-      if (deps) {
-        await runRestoreCases({tag,baseline,candidate,app,scripts,env,deps,
-          run:(dir,pkg,stage,scenario,extra)=>runC5Stage({app,dir,pkg,stage,capture,probe,output,
-            label:[i,'restore',scenario,stage,extra?.repeat?'repeat':null].filter(x=>x!==null).join('-'),extra:{restore:true,...extra}}),
-          record:row=>checks.push({...row,route:'恢复旧备份'}),
-        });
-      }
-      save(result,{packages,checks,hosts:{'0.2.2-rc.5':'已运行','0.2.2-rc.1':'未适用'}});
+      save(result,{packages,checks,routes,hosts:{'0.2.2-rc.5':'已运行','0.2.2-rc.1':'未适用'}});
     }
   } catch(error) {checks.push({...active,status:'失败',detail:error.message});}
-  save(result,{packages,checks,hosts:{'0.2.2-rc.1':'未适用'}});
+  save(result,{packages,checks,routes,hosts:{'0.2.2-rc.1':'未适用'}});
   const failures=checks.filter(row=>row.status==='失败');
-  console.log('C5 通过 '+(checks.length-failures.length)+'，失败 '+failures.length+'；宿主 rc.1 未适用\n'+result);
+  const skipped=restore ? '直接换旧包' : '恢复旧备份';
+  console.log('C5 '+route+'通过 '+(checks.length-failures.length)+'，失败 '+failures.length+'；'+skipped+'未执行；宿主 rc.1 未适用\n'+result);
   process.exitCode=Number(failures.length>0);
 }
 
