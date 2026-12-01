@@ -149,11 +149,32 @@ export async function migrateRecords(records: MemoryRecords, cold: boolean) {
     await checkpoint(records, migration, 'imported');
   }
   if (migration.phase === 'imported') {
-    for (const file of files) {
-      if (file.disposition !== 'written') continue;
-      await exportRecord(records, file);
-      const bytes = readRecordFile(() => records.file(file));
-      if (!bytes || sha256(bytes) !== file.sha256) throw Error(`${file.path} 的导出和迁移副本对不上。`);
+    const keys = new Map(fileRecordKeys(records).map(key => [recordPath(key), key]));
+    for (const file of files) keys.set(file.path, file);
+    const oversized = new Set(files.filter(file => file.disposition === 'too-large').map(file => file.path));
+    for (const [path, key] of keys) {
+      if (oversized.has(path)) continue;
+      let current = await records.readBank(key);
+      const read = () => readRecordFile(() => records.file(key));
+      let bytes: Buffer | undefined;
+      try { bytes = read(); }
+      catch (error) {
+        if ((error as {code?: string})?.code === 'RECORD_OVERSIZE') continue;
+        throw error;
+      }
+      // Before switching, the formal files may contain writes made after the copy.
+      if (bytes && (current || key.record !== 'self' || bytes.length) && sha256(bytes) !== current?.sha256) {
+        const expected = current?.version ?? '0';
+        const result = await records.writeBank({record:key.record, key:key.key, bytes, expected, source:'reupgrade',
+          requestId:`reupgrade:${path}:${expected}:${sha256(bytes)}`}, false);
+        if (result.status !== 'written' || !result.entry) throw Error(`${path} 的旧版内容无法导入。`);
+        current = result.entry;
+      }
+      if (current) {
+        await exportRecord(records, key);
+        const exported = read();
+        if (!exported || sha256(exported) !== current.sha256) throw Error(`${path} 的导出和记忆库对不上。`);
+      }
     }
     await checkpoint(records, migration, 'exported');
   }

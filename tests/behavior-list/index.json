@@ -259,6 +259,17 @@
       ]
     },
     {
+      "id": "TS-25",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch.test.mjs",
+      "name": "TS-25 迁移从 copied 或 imported 续做时导入新版文件字节",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
       "id": "C6-1",
       "categories": [],
       "level": "L1",

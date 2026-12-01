@@ -191,6 +191,12 @@ class MemoryPort:
                 current = conn.execute("SELECT version FROM pet_record WHERE workspace_id=? AND record=? AND key=?", identity).fetchone()
                 version = current["version"] if current else 0
                 status = self.record_write_status(record, key, source, version, expected_version, open_days, missing_days)
+                if status == "existing" and record == "self-snapshot" and source == "reupgrade":
+                    migration = conn.execute("SELECT phase FROM pet_record_migration WHERE workspace_id=?",
+                                             (self.record_workspace,)).fetchone()
+                    # The files remain authoritative until the initial migration has exported them.
+                    if migration and migration["phase"] == "imported":
+                        status = "written" if expected_version == str(version) else "stale"
                 if status == "written":
                     version += 1
                     text, _ = record_text(content)

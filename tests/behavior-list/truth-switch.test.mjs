@@ -450,3 +450,35 @@ test('TS-24 初始化补回缺失的自述后，从记录库恢复原字节', as
   assert.equal(value(result).state,'ready');
   await checkRecord(f,await ready(f),self,'1',contents);
 });
+
+test('TS-25 迁移从 copied 或 imported 续做时导入新版文件字节', async t => {
+  for (const phase of ['copied','imported']) await t.test(phase, async t => {
+    let hot = true;
+    const f = await setup(t,{configure(services) {
+      if (hot) services.set('appReady',{onReady(listener){listener();return ()=>{};}});
+    }});
+    const records = await ready(f,'file'), created = diary('2026-11-14');
+    for (const key of [self,diary(),snapshot]) writeFileSync(file(f,key),contents);
+    const bank = records.bank;
+    records.bank = async (op,args,validate) => {
+      const result = await bank(op,args,validate);
+      if (op === 'record_migration_put' && args.phase === phase) throw Error('synthetic interruption');
+      return result;
+    };
+    await assert.rejects(migrateRecords(records,true),/synthetic interruption/);
+    records.bank = bank;
+    const interrupted = await records.call('record_migration_read');
+    assert.equal(interrupted.phase,phase);
+    assert.ok(!interrupted.manifest.files.some(row => row.path === recordPath(created)));
+    const edited = bytes('\ufeff迁移暂停后的合法修改\r\n');
+    for (const key of [self,diary(),snapshot,created]) writeFileSync(file(f,key),edited);
+    await f.coldRestart(() => { hot = false; });
+    const resumed = await ready(f);
+    for (const key of [self,diary(),snapshot]) {
+      await checkRecord(f,resumed,key,'2',edited);
+      assert.deepEqual((await resumed.read(key,'1')).bytes,contents);
+    }
+    await checkRecord(f,resumed,created,'1',edited);
+    assert.deepEqual(await resumed.takeNoticeMessages(),[]);
+  });
+});
