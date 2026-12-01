@@ -1,0 +1,281 @@
+# 真源切换（独立个体阶段 3 第三单位）
+
+- 级别：大改（改持久数据的真源和写入方；在记忆库数据库里新增 Her World 自己的表；新增迁移器；第二段碰离线恢复器和换包脚本两处高风险文件）
+- 状态：已确认（拍板点 1–11，主人 2026-12-01）；第一段待执行，第二段在第一段验收后修订再拍板
+
+依据：[产品阶段 3「真源切换」](../product.md#阶段-3记忆合一)、[架构 10.5 记忆系统](../architecture.md#individual-memory)、[10.8 拥有者](../architecture.md#individual-ownership)、[10.9 C4、C5](../architecture.md#individual-checks)、[10.10 迁移与回退](../architecture.md#individual-migration)、[第 7 节存储准入与回退](../architecture.md#7-存储准入与回退)、既有个体决定 4、5、13、14、18、19（[decisions.md:423-438](../decisions.md#individual-decisions)）。
+
+前置：记录库搬家、回顾驱动在 main（`e203e3c`）。`0.13.0-rc.2` 的发布工作流（run `46583563780`，源提交 `a8b89da`）在全量检查里卡在 C6-5「Memory 结清原 home 的回顾整理请求」，npm 和 GitHub 发布步骤都跳过；`codex/fix-c6-5`（`a39c462`）只改测试和故障批次记录，等主人同意合并后重发，以复跑结果为准。C5 的旧包矩阵以实际发布的版本为准（见「验收」）。
+
+## 目标与外部变化
+
+做完后，日记、自述和同日自述快照的唯一真源是记忆库数据库（Mnemosyne 的 `memory.db`，路径由 `src/memory/client.ts:6-9` 和 `vendor/mnemosyne/service/src/cognitive_memory/storage/paths.py:47-56` 决定），`.chatpet/diary/*.md`、`self.md`、`self.history/*.md` 变成只读的导出副本，逐字节保持 0.6.0 的格式。
+
+主人能看到的变化：
+
+1. **Console「我是谁」和「翻日记和活动」照常用，界面、报错和搜索结果不变。** 保存自述仍是两份旧表单只有一份成功，过期报原来的错误（`src/core/records.ts:69-102`）；「查找聊天原文和日记」仍首屏搜全部日期（含今天）、合并活动日期、按日期倒序、摘录窗口不变（`src/core/records.ts:104-133`）。
+2. **「我是谁」多一个「恢复上一版」按钮**（新增，真实流程 2 的撤销入口）。把上一版的原始内容保存为新的一版，提示「已恢复为第 {from} 版的内容，保存为第 {to} 版。」；没有上一版时按钮不可点，旁注「还没有更早的版本。」；没配置记忆库时旁注「没有配置记忆库时不保留旧版本。」
+3. **配置了记忆库的工作区，在新版第一次冷启动 DSH 时自动迁移**现有日记、自述和快照。迁移在第一轮对话开始前完成；这期间写日记、改自述会先等迁移完成（最多 30 秒，超时提示「正在把日记和自述迁进记忆库，稍后再写。」，新增）。状态行显示「日记和自述：正在迁入记忆库（{done}/{total}）」，失败时「日记和自述：迁移暂停：{原因}」（新增）。从 DSH 版本页热更新到新版、还没重启 DSH 时，状态行显示「日记和自述：重启 DSH 后迁入记忆库」（新增），这段时间照旧写文件。
+4. **降级回旧版、再升回来不丢东西。** 旧版读导出文件；旧版新建或改过的日记、自述，升回来时作为新版本导入一次；旧版删掉的导出文件不当作撤回，重新导出并提示一次「降级期间删掉了 {n} 个日记或自述文件，记忆库里的版本保留，已重新导出。」（新增）；旧版改过的内容和新版之后的修改冲突时，旧版的内容另存为不生效的草稿，提示一次「降级期间改过的 {path} 和新版的修改冲突，旧版改的内容另存了，没有生效。」（新增）。正常退出或在版本页换包时导出一定是最新的；强行退出后直接装旧包，旧版可能看到上一版，升回来自动补齐。
+5. **记忆库配置了但起不来时，日记和自述只读。** 「我是谁」显示「记忆库暂时不可用，现在只能查看，内容可能不是最新的。」（新增），保存和「恢复上一版」不可点；她写日记、改自述返回「记忆库暂时不可用，稍后再写。」（新增）。
+6. **没配置记忆库的工作区照旧写文件。** 由 Memory 的文件回退写入器直接写；以后配置了记忆库，在那之后第一次冷启动时导入一次（真实流程 3）。
+7. **Console「资料与会话」多一个「准备换包」按钮**（第二段）。
+
+她这边的变化（模型看到的）：
+
+8. **写日记、改自述改用两个新工具**，原生 `write`、`edit` 写这三类路径一律被拒；原生 `read` 照常能读导出文件和其他文件。版本号对她是一串不透明的文字（有记忆库时是数字，没记忆库时是正文散列的前 12 位，还没有内容时是 `0`）。定稿：
+
+   | 工具 | 说明（定稿） | 参数 |
+   | --- | --- | --- |
+   | `pet_diary_write`（新增） | 写某一天的日记，整篇写入。日期只能是今天、正在回顾的那天，或正在补写的缺页日期；已经合上的日期不能改。那天已经有日记时要带上 expected_version；不知道版本就先不带，返回里会给出当前内容和版本。重写会把旧的那篇留成上一个版本。用第一人称写。 | `day`（`YYYY-MM-DD`）、`text`、`expected_version`（那天已有日记时必填） |
+   | `pet_self_write`（新增） | 改写我的自述（「我是谁」），整篇写入。先看提示词里自述标的版本号，填进 expected_version；还没有自述时填 0。对不上说明刚被改过，返回里会给出最新内容和版本，按最新的重新改。 | `text`、`expected_version` |
+
+   返回文案（新增）：成功「已保存：{day} 的日记第 {version} 版。」或「已保存：自述第 {version} 版。」；版本过期「{对象}刚被改过，现在是第 {current} 版，最新内容如下：」加正文；那天已有日记却没带版本「{day} 已经有日记（第 {current} 版），内容如下；要重写就带上 expected_version。」加正文；结果未知「这次写入结果未知，先读一下当前版本再决定。」；合上的日记沿用原文（`src/world/life/diary.js:31`）；原生写导出路径「这是记忆库导出的副本，不能直接改。写日记用 pet_diary_write，改自述用 pet_self_write。」
+9. **「核心记录位置」提示段**（`src/core/companion-foundation.ts:236-240`）定稿改为：
+   > 【核心记录位置】\n自述：{self.md 路径}\n日记目录：{diary 路径}\n它们是你的自述与真实经历原文的只读副本，可以用原生 read 阅读；写日记用 pet_diary_write，改自述用 pet_self_write。没有内容时保持空白，不编造经历。关闭自主生活或长期记忆不影响它们。
+10. **自述提示词块**（`chatpet.self`，`:241-250`）从记录服务一次读出正文和版本，在开头标签加 `version="{n}"`（新增），截断和包裹规则不变（`vendor/dsh-world/lib/self.js:19-24`）；没有自述时不渲染（现行为）。
+11. **回顾提示词**（`locale/life/review-alarm.md:3`）第 3 行定稿改为：
+    > 读日记和自述用原生 read：可读日记目录、日记、自述和本次回顾素材。写日记用 pet_diary_write，改自述用 pet_self_write（填提示词里自述的版本号）；不要用 write、edit、bash 或编程工具。先用 read 看 {{diaryDir}}/{{date}}.md，缺失就是还没写。若 {{date}} 已经过去，只补写缺失的日记，并在正文注明实际补写日期；已有的历史日记不能改。只有工具返回了版本号才表示写好了，失败就按提示改，不能只口头说已经写好。
+
+    其余段落不动。
+
+## 分段
+
+| 段 | 内容 | 状态 |
+| --- | --- | --- |
+| 第一段 | T1–T9：记录表和协议、记录服务和导出、迁移、读取方、回顾结算、导出核对和导入、写入方、Console、行为清单和 C5「直接换旧包」、文档 | 本方案定稿，拍板后执行 |
+| 第二段 | 换包安全点、撤回日志和恢复后重放、C5「恢复旧备份」、C4、真实副本检查点 | 方向，第一段验收后修订再拍板 |
+
+两段同在 `codex/truth-switch`，整个单位做完才发 `0.13.0-rc.3`（拍板点 1）。
+
+## 范围变化
+
+扩范围四问：
+
+1. **替换或延期了什么。** 和产品原文相比的实质变化，都是按源码事实落地原目标：
+   - **记录放 Her World 自己在记忆库数据库里的表，不进 Mnemosyne 的记忆表**（拍板点 2，取代架构 10.5「自述＝语义记忆」）。进记忆表会被巩固、索引、晋升，挤占语义召回候选，落进纠正和撤回链；0.6.0、0.12.0、rc.1 的语义候选查询更宽，降级期间看得见（`src/memory/provider.py:436-455,846-864`，`vendor/mnemosyne/service/src/cognitive_memory/core/service.py:230-237,424-501`，`v0.6.0:src/memory/provider.py:445-505`）。Mnemosyne 只按迁移编号核对库结构，适配层和引擎共用同一个 `Database`、WAL 连接和锁（`vendor/mnemosyne/service/src/cognitive_memory/bootstrap.py:50-73`，`storage/db.py:17-55,66-90`，`src/memory/provider.py:47-57`，`src/memory/initialize.py:18-35`），多出来的表新旧版都不碰，整库备份和搬迁原样带走。代价：既有决定 13 里「旧日记可以作为日记被想起」推迟到「想起」阶段（现在日记本来就不在记忆库里，想不起来，不是倒退）。
+   - **生活预设不去掉文件工具**（拍板点 3）。两个伙伴预设的 `@deepseek-ai/dsh-tool-fs`（`cordis.patch.yml:22-35,46-59`）还用于主人前台读文件；改它是高风险，还会改变 C4 里旧会话的预设定义。改由共同守卫拒绝原生写导出路径，回顾工具策略只放行 `read` 和两个新工具。
+   - **换包安全点挡不住 DSH 自带的版本页**（拍板点 4）。主人日常走 DSH 的「插件 → Her World → 版本」（[github-updates.md](../github-updates.md) 第 16-18 行）；本机 DSH `0.2.2-rc.5` 的插件管理换包时不调 Her World 的 setup，也没有插件可用的否决接口，有热重载时先停用插件、核对插件已停再删包，正常退出等后端关闭、10 秒后可强制结束。所以保证分两档：正常退出和版本页换包时，Core 卸载先排空导出；强行退出后直接装旧包，旧版可能看到上一版，升回来补齐。`dafeiyu-setup` 那条路径照原文强制核对（第二段）。
+   - **首次迁移只在冷启动做**（拍板点 5）。热重载时旧插件实例已经越过守卫的原生写入还会异步落盘（DSH `dsh-tool-fs`、`dsh-fs-local` 的写入路径），新实例无法证明它们已结清；冷启动时进程里没有旧写入。
+   - **记忆库起不来时由「文件可写」改为「只读」**（拍板点 6），改变了架构 10.5 记忆故障时的现行口径（`docs/architecture.md:915-924`）。
+   - **既有决定 14 的「每天一版只约束她自己」重新拍板**（拍板点 11）。
+   - **「回顾改成读情节」不在本单位**：回顾现在读原话（`pet_memory_browse` 默认原话，`src/memory/browse.ts:139-142`），改读情节属于「日记压缩」和「想起」。
+   - 第二段的恢复旧备份路线、C4、真实副本检查点按分段延后，不删除。
+2. **当前闭环怎么验收。** 第一段：迁移、导出、回退写入、重升级导入、并发、换绑、崩溃窗口和强退直降级的行为清单全绿；C5 四类演练「直接换旧包」路线对旧包矩阵全过。整个单位发版前：C5 两条路线、C4、真实副本迁移和回退各一次、三条真实流程。
+3. **原完成标准还算不算数。** 算数，并补上原文已有、初稿漏掉的：C11 加导出核对；真实流程 2 的撤销入口；C5 第一次失败挡发版、第二次复盘；任何一类演练连续两轮失败就不发版。C5 和 C4 一样是本机发版前必跑项（需要 Electron 和回环，发布工作流的 `verify` 不跑它，`.github/workflows/release.yml:53`），写进 `docs/development.md` 的发布前清单。
+4. **对应哪些已确认的场景。** 场景 14（主人改自述立即生效）、16（换绑后旧任务不重新获得权限）、18（Console 和回顾并发改自述）、19（日记写成未导出只续做导出）；真实流程 1、2、3。
+
+## 改动范围
+
+### 第一段：真源切到记忆库
+
+**T1 —— 记录表和记录协议（Python 适配层）**
+
+- `src/memory/provider.py` 的 `MemoryPort` 建六张 Her World 自己的表，建表和写入都走 `service.db.transaction()`，跨语句读走 `exclusive()`，DDL 逐条执行（不用 `executescript()`）；不写进 Mnemosyne 的 `schema_migrations`。每张表都带 `workspace_id`：
+  - `pet_record`：`(workspace_id, record, key)` 唯一；`record` 取 `diary`（键是日期）、`self`（键固定 `self`）、`self-snapshot`（键是日期）；当前版本号、当前原始字节（BLOB）、`sha256`、`nonempty`（解码后去空白不为空）、最后写入的请求号、来源（`migrated`、`review`、`owner`、`console`、`restore`、`reupgrade`）、时间。
+  - `pet_record_version`：每个版本一行，原始字节、散列、请求号、来源，只增不改。
+  - `pet_record_request`：请求号 → 输入摘要和结果；同号同载荷重放返回原结果，同号不同载荷拒绝（语义参照 Core `mutate` 的请求摘要，`src/core/storage.ts:169-203`）。
+  - `pet_record_export`：导出账本，每个正式路径一行：`confirmed`（最后确认已发布的版本和散列）、`target`（正在发布的版本和散列，可空）。
+  - `pet_record_migration`：迁移清单和阶段（见 T3）。
+  - `pet_record_notice`、`pet_record_draft`：一次性提示和冲突草稿，按事件号去重。
+- 写入规则，判定都在写事务里做（和请求号、版本号同一个事务）：
+  - `self`、今天和开放回顾日的 `diary`：按 `expected_version` 线性比较，第一次写为 `0`。
+  - 待补缺页日期的 `diary`：只允许从无到有。
+  - `self-snapshot`：只建不改，同一天已有就返回原条目（首份快照保留）。
+  - 允许写的日期集合由调用方传入（来自运行时），适配层只核对。
+  - `reupgrade` 和 `migrated` 来源不受日期规则限制（它们记录的是旧版当时合法写下的内容），但 `self-snapshot` 仍只建不改。
+- 新增操作 `record_write`、`record_read`（当前或指定版本，返回原始字节、正文和版本）、`record_list`（键、版本、散列、大小、`nonempty`、最后写入请求号，不带正文）、`record_versions`、`record_export_begin`、`record_export_confirm`、`record_migration_*`、`record_notice_*`、`record_draft_put`，登记在 `src/memory/main.py:25`；字节用 base64 传。单条上限 2 MiB（旧读取器的上限，`vendor/dsh-world/lib/memoryFiles.js:6-35`），超限拒写；不是有效 UTF-8 的照原字节存，读正文时返回「这一份不是有效的文字，只能按原样导出。」（新增）。
+- 测试写进 `tests/memory/memory_provider_test.py`（门禁直接跑，`scripts/checks/verify.mjs:17`）：版本冲突、重放和不同载荷、读历史版本、BOM/CRLF/末尾空行/空文件/非 UTF-8 逐字节往返、补写日只建、首份快照、记录不出现在召回、`pet_memory_browse`、纠正和撤回的候选里。
+
+**T2 —— 记录服务、导出器、文件回退写入器**
+
+- 新增 `src/memory/records/store.ts`，对外接口 `MemoryRecords`：读、列、写、读版本、恢复上一版，以及给回顾结算用的同步索引（T5）。后端按模式选：
+  - **记忆库模式**（已迁移）：写进记录表，提交后在同一调用里导出（下一条）。回执分开：记录已提交（带版本）、导出完成或待补；导出失败不把已提交的写入当成失败。
+  - **文件模式**（没 Bank，或已配置 Bank 但还没在冷启动迁移）：文件回退写入器直接写正式路径，写法复用 `review-snapshot.ts:7-14,54-77`（独占临时文件、`fsync`、发布、同步父目录）；版本号是正文散列前 12 位，自述并发检查沿用正文散列（`src/core/records.ts:69-102`）；没有版本历史。
+  - **只读**（Bank 配置了但起不来）：拒写，读导出文件，不给可写的版本号。
+  - Memory 组件关闭（`src/memory/plugin.ts:10-15` 只关后续轮次的召回和提炼）不影响记录读写。
+- 新增 `src/memory/records/export.ts`，导出协议：
+  1. 记录提交时，同一事务把该路径账本的 `target` 设为新版本。
+  2. 同一进程里每个正式路径一把锁；拿锁后读**当前**版本（不是刚提交的那版），写临时文件、`fsync`、`rename`、同步父目录，再 `record_export_confirm`：`confirmed` 只在新版本不小于现值时前移，`target` 等于本次版本时清空。
+  3. 放锁前再读一次当前版本，比刚发布的新就再导一轮。这样晚到的旧版本不会在新版本之后发布，文件不会倒退。
+  4. 启动、迁移完成后、Core 卸载时各跑一遍 T6 的核对。卸载接在 Core disposer 里、关闭记忆库之前（`src/core/plugin.ts:87-92`）：先封写、等已提交的写入、排空导出。
+- 改为转调 `MemoryRecords` 的现有代码：`CoreRecords.saveSelf`（`src/core/records.ts:69-102`），Console 端点不变，`src/core/console-operations.ts:61-67` 把已有的 `requestId` 传下去当请求号；`review-snapshot.ts` 建快照。初始化（`src/core/record-paths.ts:25-31`、`src/core/workspace.ts:448-452`）照旧建目录和空 `self.md`（0.6.0、0.12.0 的工作区准入要求它存在），迁移把空 `self.md` 认作「还没有自述」。`src/core/workspace.ts` 是高风险文件，本单位不改。
+- `arch/storage.json`：`records` 一条（`:54`）里三个正式路径的拥有者改 `memory`、写入者只有 `memory`，旧 Life 留档行不动；记忆库容器（`:43`）登记新表；迁移副本目录 `.chatpet/data/memory/records-migration/**` 登记为 Memory 写入、完成后只留档。
+
+**T3 —— 迁移器**
+
+- 新增 `src/memory/records/migrate.ts`。只在冷启动做首次迁移：进程级标记判断这是本进程第一次装载 Her World（热重载再装载时标记已在，不迁，按外部变化第 3 条提示重启）。在第一轮对话准入之前、记录服务从文件模式切到记忆库模式之前运行，期间记录写入排队等待（最多 30 秒）。
+- 步骤，每步进度持久化在 `pet_record_migration`：
+  1. **清点和副本**：遗留的快照临时文件按回顾驱动的规则先处理（`review-snapshot.ts:16-40`）；把三类文件原样复制到 `.chatpet/data/memory/records-migration/<开始时间>/`，清单（相对路径、类型、散列、大小）存进迁移表，阶段 `copied`。
+  2. **逐项入库**：按清单从**副本**入库（不再读正式路径），请求号 `migrate:<相对路径>:<散列>`，每项记处置结果（`written`、`empty-self`、`too-large`、`skipped`），阶段 `imported`。超过 2 MiB 的不迁、留在原地，状态行报「{path} 超过 2 MiB，没有迁入，保持原样。」（新增），之后不进日期列表和搜索。不认识的文件名不迁。
+  3. **导出并核对**：逐项导出，核对导出散列等于清单散列，阶段 `exported`。
+  4. **切换**：写阶段 `switched`，记录服务换到记忆库模式，排队的写入继续。
+- 中途退出，下次冷启动从记下的阶段接着做；同一项不会建第二个版本。
+- 没 Bank 的工作区以后配置了 Bank：同一个迁移器在那之后第一次冷启动时导入一次。
+
+**T4 —— 读取方**
+
+- Console：`lifeDates`、`lifeJournal`、`self` 读 `MemoryRecords`（`src/core/records.ts:32-38,104-122`，`src/memory/records/journal.ts:8-22`）；`lifeSearch` 的日记部分读记录表，匹配规则、范围和结果形状照旧。
+- 提示词：`chatpet.self` 一次读出正文和版本；`chatpet.records` 换成外部变化第 9 条的定稿。
+- 读取保留稳定读取规则（严格 UTF-8、去 BOM、2 MiB，`src/memory/records/companion-writing.ts:35-54`）和自述 5,000 字截断。
+
+**T5 —— 回顾结算（拆三个提交：就绪和启动对账、原消息结算、快照）**
+
+- **就绪**：新增 `companionPorts` 判定 `recordsReady(scope)`（`src/core/tables/companion-ports.ts:20-48` 加类型和槽位），由 Memory 在记录索引加载完成后登记（记忆库模式读记录表、文件模式和只读读导出文件，三种都会就绪）。Living 在 `recordsReady` 之前不调用运行时的 `start()`（`src/living/plan/plugin.ts:321-333`），所以启动对账、`finishReview`、历史扫描都在索引就绪后才跑，不会把没核实的一天判成 `unknown` 清掉 `reviewWake`。代价是冷启动迁移期间（通常几秒）生活线晚开几秒；运行中不会再变成未就绪（只读也算就绪）。
+- **原消息结算**：`pet_diary_write` 的请求号带工作区、home 会话 ID、轮号和工具调用号；记录服务的同步索引按日期保存当前版本、`nonempty`、最后写入请求号，每次写成功后按记忆库的回执刷新。`reviewDiaryStatus` 保持同步接口，改为：该日期在原 home、原回顾轮内有成功写入（按索引里的请求号匹配原会话和轮号，原生日志里的工具回执丢失时也成立）→ `written`；有非空日记、不是本轮写的 → `existing`；没有 → `missing`；索引里该日期读失败 → `unknown`。主人同轮接管后写的日记也属于这一轮（现行为：原输入到 `turn/end` 之间的成功写入都算，`src/living/plan/review-completion.ts:9-33`）。四种结果和运行时的处理不变，结算只认原工作区、原 home、原消息（`src/world/life/runtime.js:625-741`）。
+- **快照**：`sayOwn` 在组装回顾正文前等待建快照完成（`runtime.js:561-595,720-741`），成功就把导出路径交给提示词；失败照旧只记 `snapshot` 故障、回顾继续。
+- C6-1～C6-7 每条保住的行为逐条复核，测试驱动换新工具，另加：记录已提交但导出或回执缺失（C6-1/2）；原日期和原 home（C6-3/4）；整理请求沿原 home 结清（C6-5/7）；首份快照先固定（C6-6）。
+
+**T6 —— 导出核对和升回来时的导入（拆两个提交：核对、导入和提示）**
+
+每个正式路径先判路径类型：不是普通单链接文件（链接、目录、硬链接、父目录被替换）→ 不动它，状态行报「{path} 不是普通文件，没有处理。」（新增），不导入。是普通文件或不存在时：
+
+| 情况 | 处理 |
+| --- | --- |
+| 文件散列等于当前版本 | `confirmed` 不是当前版本就补标（`rename` 后、确认前退出） |
+| 文件散列等于 `confirmed` 或 `target` 的散列，当前版本更新 | 重新导出当前版本（入库后导出前退出、或卸载时没排空，场景 19） |
+| 文件不存在，`confirmed` 为空 | 首次还没导出：导出 |
+| 文件不存在，`confirmed` 有值 | 旧版删掉：记「删掉」提示，重新导出，不当撤回 |
+| 文件和三个散列都不同，当前版本等于 `confirmed` | 旧版改过：请求号 `reupgrade:<路径>:<confirmed 版本>:<文件散列>`，导入为新版本，再导出 |
+| 文件和三个散列都不同，当前版本比 `confirmed` 新 | 冲突：文件内容存草稿，记「冲突」提示，导出当前版本 |
+| 文件存在，账本和记录都没有 | 旧版新建（补写的日记、快照）：请求号 `reupgrade:<路径>:0:<文件散列>`，导入为新记录 |
+| 同日快照被旧版覆盖（三个旧版的 `keepSelfCopy` 都会覆盖） | 首份保留：重新导出首份，覆盖稿存草稿，不提示 |
+| 记录存在、账本缺行 | 补账本行，按第一、二行处理 |
+| 账本有行、记录缺失 | 账本异常：不动文件，状态行报「{path} 的导出记录和记忆库对不上，没有处理。」（新增） |
+
+- 散列按原始字节算：显示正文相同、只是 BOM 或换行不同也算改过，会生成新版本；「恢复上一版」恢复原始字节。
+- 提示在 Console 状态行显示，主人下一次读取状态行后结清；崩溃重来按事件号去重，不重复提示。草稿本单位只保存不展示，查看和恢复界面记进想法收件箱（拍板点 7）。
+- `self.md` 或日记目录被删、工作区准入先失败时，记忆库还没机会导出：主人用现有的「检查并初始化资料目录」（`src/console/client.js:840-850`）重建目录和空 `self.md`，准入通过后核对按上表补回内容。不新增修复入口，演练单列一条核对。
+
+**T7 —— 写入方：两个新工具、共同守卫、回顾策略（拆三个提交）**
+
+- 两个新工具在 Core 原生适配器里独立注册（`ctx.tools.register(...,{when})` 加 `host.native.toolTable.register`，`src/core/native/agent.ts:218-252`），不放进只在有 Bank 时才有内容的 `CoreNative.tools()`，不受记忆召回开关影响。来源声明 `['owner','review']`，执行时复核已准入来源、绑定代次和回顾日期（`toolTable` 登记只是声明，执行侧由 Life 遮罩和执行守卫消费，`src/living/plan/tool-policy.ts:20-41,55-64,87-92`）。当面、生活 home 主人轮次、Room 私聊、桌宠的主人消息都是 `owner`；Room 电视（`chatpet-room-tv` → `tv`，`src/room/chat.ts:83-93,180-192`）和普通自主生活不可用。只在伙伴预设下挂。
+- 日期规则从 `closedDiaryRefusal`（`src/world/life/diary.js:19-33`）提成纯函数（`diary.d.ts` 一并改），开放日期和待补集合仍由运行时提供；回顾只能写本次回顾日期（`src/living/plan/review-files.ts:12-40`）。
+- 共同守卫：复用 `installSourceFileGuard` 的宿主路径解析和执行令牌（`src/core/life-review-files.ts:16-61`），扩到 `edit`，注册范围从后台回顾扩到所有能写到正式路径的会话（伙伴预设和普通原生会话），拒绝三类导出路径的 `write`、`edit`；回顾专用的读路径限制保留。现有当面守卫、生活 home 运行时守卫、回顾路径守卫里放行这三类路径写入的部分删掉（`src/living/plan/plugin.ts:92-108`，`src/world/life/runtime.js:1024-1033`，`src/memory/records/companion-writing.ts:59-68`）。普通文件的 `write`、`edit` 和所有 `read` 不受影响。
+- 回顾工具策略（`src/living/plan/tool-policy.ts:11-17,55-79`）放行 `read` 和两个新工具，不再放行 `write`。
+- 回顾提示词按外部变化第 11 条改。
+
+**T8 —— Console**
+
+- 「我是谁」加「恢复上一版」和只读状态（外部变化第 2、5 条）：`src/console/client.js:633-659` 的 `FoundationEditor`；端点 `self` 加 `restorePrevious` 动作，由 `src/core/console-operations.ts:61-67` 接，复用同一并发检查。
+- 状态行：迁移进度、迁移暂停、需要重启、删掉、冲突、不是普通文件、账本异常，用 `host.workspace.runtime.capabilityTable` 登记；能力 ID 写进 `CapabilityId` 和运行时白名单（`src/contracts/common.ts:6-9`，`src/core/tables/capabilities.ts:5-36`）；Memory 卡现在只显示提供方标签（`src/console/client.js:962-966`），改为同时显示记录状态行，并在读取后结清一次性提示。
+
+**T9 —— 行为清单、C5、文档（拆四个提交）**
+
+- 现有条目逐条处理：
+
+  | 条目 | 处理 |
+  | --- | --- |
+  | `C6-1`～`C6-7`、`B07`、`M2A-16`、`M2A-17`、`2A1A-14`、`2A1A-15` | 保住的行为不变，写日记换成 `pet_diary_write`，另核对记录已提交和导出 |
+  | `M2A-22`、`M2A-28` | 跨重启日记换新工具；原生路径和令牌安全断言保留，改为「原生写导出路径被拒」 |
+  | `C1-PRESET-17` | 当面日期守卫改为新工具的日期规则 |
+  | `C1-PRESET-20` | 旧 home 补投后再换家，补投的日记换新工具 |
+  | `2A1A-16`、`2A1A-17` | 暂停时的授权、三入口卸载后日记仍可读，读取改走记录服务 |
+  | `M2A-19` | 核对前台文件工具 schema，原样保留 |
+  | `M2A-30` | 原断言保留，另加「有 Bank、关闭提炼时跨入口自述一致」 |
+  | `REC-1` | 默认无 Bank，保住文件模式；另加有 Bank 的同名场景 |
+  | `REC-2` | 改为经记录服务写日记后搜索 |
+
+  同步改 `tests/life/life-review-files.test.ts:28-59`、`review-continuation.test.ts:44-59`、`life-tool-policy.test.ts:43-58`、`tool-declarations.test.mjs:25,130`、`life-review-runtime.test.mjs:249-382`、`tests/arch/**` 里受新声明影响的测试（至少 `storage-locations.test.mjs:26-40`）、`scripts/lib/check-life-review.mjs:55-90`。C4 驱动（`scripts/checks/lib/c4-scenario-life.mjs:146-217`）按**正在运行的包**选旧版原生 `write` 或新工具，不全局换名。
+- 新增 `tests/behavior-list/truth-switch.test.mjs`，登记 `TS-1` 起（L1）：迁移逐字节往返；迁移中途退出续做不重做；热重载装载时不迁、提示重启；入库后导出前退出只续做导出；`rename` 后确认前退出只补标；v2、v3 并发提交导出不倒退；Console 和 `pet_self_write` 基于同一版本只成功一次；恢复上一版生成新版本并恢复原字节；原生写导出路径在各入口被拒、普通文件不受影响；无 Bank 写文件、配置 Bank 后冷启动导入一次；T6 表每一行各一条；记录不进召回和撤回候选；A→B→A 换绑后旧请求的晚到结果不改当前工作区的导出、索引和回顾；Bank 起不来时只读；`recordsReady` 之前 Life 不启动。
+- C5：新增 `scripts/checks/check-truth-switch.mjs`（`package.json` 加 `check:truth-switch`），在合成副本上跑四类演练（切换前放弃；入库后、导出前崩溃；切换后有新数据再降级；降级后改过再升级），外加「强退后直接降级」；本段只跑「直接换旧包」。合成副本扩到架构 10.10 的全部情况（补空页、BOM、CRLF、同日重复快照、无 Bank，快照名改日期形状，`scripts/fixtures/synthetic-companion.mjs:36-64`）。四类都核对文件字节、目标版本和其他记忆的来源资格。
+- C11 加导出核对：撤回一条记忆后，日记和自述的导出字节不变。
+- 文档：`docs/architecture.md` 10.5（记录放 Her World 自己的表）、10.8 两行、10.11 种类表加注、第 4 节、10.10 迁移段改成现行；`docs/decisions.md` 记拍板点 1–11；`docs/development.md` 发布前清单加 C5；`docs/product.md` 故障家族新开「记忆库与导出一致」，当前状态。
+
+**第一段不做**：换包安全点、撤回日志、恢复旧备份路线（第二段）；日记被想起、回顾读情节、日记压缩；从日记提炼事实；冲突草稿的查看界面；改 `cordis.patch.yml`、`vendor/**`、`src/core/workspace.ts`、日记和自述的文件格式。
+
+### 换绑、取消和回执
+
+- 每次写入开始时捕获原绑定（工作区、`HomeBinding` 的代次）和当时的 Memory 连接，首次提交前校验（`src/core/workspace.ts:144-158`，`src/core/native/memory.ts:33-67`）。已经发到 A 的 Python 子进程的请求只会写进 A（子进程启动时固定了目录和作用域，`src/memory/main.py:22-37`）；回包晚到、绑定已换时，结果不更新当前工作区的导出、索引、回顾或 Console，A 的导出由 A 下次装载时的 T6 核对补齐。A→B→A 时，旧请求按捕获的代次判为过期，不当作新一轮 A 的成功（场景 16）。
+- 工具和 Console 的回执都分三种：已提交（带版本）、未提交（可重试）、效果未知（外部变化第 8 条的文案；Console 提示重新读取）。
+
+### 第二段：方向（第一段验收后修订再拍板）
+
+- **换包安全点**：Console「准备换包」排空导出，把「工作区、Bank 身份、记录集提交代次、导出账本散列」写成标记，之后有新写入就失效；`scripts/install-dsh.mjs` 在写 `applying` 回执前的核对边界（`:222-227`）读标记，对不上以新原因码拒绝；区分已有安装换版、首次安装和配置修复。
+- **撤回日志**：先定一致性和顺序（日志先于还是后于 Bank 撤回、重放身份、重复重放、旧备份里找不到目标、重放完成前挡住失效来源），`scripts/lib/offline-backup.mjs:309` 的 `protectedCoreKinds` 加新 kind，恢复后 Memory 启动时重放。
+- **C5「恢复旧备份」、C4**（实际发布的上一版和 0.6.0 两条，带正式原包）、**真实副本检查点**。
+
+### 允许修改（第一段）
+
+- T1：`src/memory/provider.py`、`src/memory/main.py`、`tests/memory/memory_provider_test.py`
+- T2：`src/memory/records/store.ts`（新增）、`src/memory/records/export.ts`（新增）、`src/core/records.ts`、`src/core/console-operations.ts`、`src/core/index.ts`、`src/core/plugin.ts`（只接卸载排空）、`src/core/native/memory.ts`、`src/living/plan/review-snapshot.ts`、`src/world/life/lifeStore.d.ts`（如需收原始字节）、`arch/storage.json`
+- T3：`src/memory/records/migrate.ts`（新增）、`src/memory/plugin.ts`
+- T4：`src/core/records.ts`、`src/memory/records/journal.ts`、`src/memory/records/companion-writing.ts`、`src/core/companion-foundation.ts`
+- T5：`src/core/tables/companion-ports.ts`、`src/living/plan/review-completion.ts`、`src/living/plan/plugin.ts`、`src/world/life/runtime.js`、`src/world/life/runtime.d.ts`
+- T6：`src/memory/records/export.ts`、`src/memory/provider.py`
+- T7：`src/core/native/conversation.ts`、`src/core/native/agent.ts`、`src/living/plan/tool-policy.ts`、`src/living/plan/plugin.ts`、`src/world/life/runtime.js`、`src/world/life/diary.js`、`src/world/life/diary.d.ts`、`src/living/plan/review-files.ts`、`src/core/life-review-files.ts`、`src/memory/records/companion-writing.ts`、`locale/life/review-alarm.md`
+- T8：`src/console/client.js`、`src/console/settings.ts`、`src/core/console-operations.ts`、`src/contracts/common.ts`、`src/core/tables/capabilities.ts`
+- T9：`tests/behavior-list/**`、`tests/life/**`、`tests/memory/**`、`tests/arch/**`（受新声明影响的）、`scripts/checks/check-truth-switch.mjs`（新增）、`scripts/checks/lib/**`、`scripts/fixtures/synthetic-companion.mjs`、`scripts/lib/check-life-review.mjs`、`package.json`（只加 `scripts.check:truth-switch`）、`docs/architecture.md`、`docs/decisions.md`、`docs/development.md`、`docs/product.md`
+- 各提交：`dist/src/**`、`arch/layers.json`（新服务和依赖登记）
+
+### 必须复用
+
+- 写盘：`review-snapshot.ts:7-14,54-77`（带父目录同步）；路径和日期校验：`companionWritingFile`、`closedDiaryRefusal`、`review-files.ts:12-13`。
+- 并发和幂等：Core `mutate` 的请求摘要语义；`HomeBinding` 代次和 `NativeMemory` 修订号复核。
+- 守卫：`installSourceFileGuard` 的宿主路径解析和执行令牌。
+- 隔离安装：`scripts/checks/lib/c4-*.mjs`。
+
+### 提交阈值和预算
+
+每个提交不超过 15 个文件、600 行（`dist/src/**` 不计）。预算（文件数 / 增删行，估计）：
+
+| 提交 | 预算 |
+| --- | --- |
+| T1 表和协议 / T1 隔离回归 | 3 / 450；2 / 250 |
+| T2 文件模式 / T2 记忆库提交和导出 / T2 调用方接线 | 4 / 300；4 / 450；8 / 350 |
+| T3 冷启动判定和排队 / T3 逐项迁移 | 4 / 250；4 / 450 |
+| T4 读取方 | 6 / 300 |
+| T5 就绪和启动对账 / 原消息结算 / 快照 | 5 / 250；5 / 300；4 / 200 |
+| T6 核对 / 导入和提示 | 4 / 400；5 / 400 |
+| T7 工具 / 守卫 / 策略和文案 | 6 / 400；7 / 350；4 / 150 |
+| T8 Console | 6 / 350 |
+| T9 行为清单（分两三批）/ Life 和宿主回归 / C5 / 文档 | 每批 ≤12 / 550；10 / 450；6 / 550；5 / 250 |
+
+超了就停下回报。
+
+## 特殊情况
+
+- **空状态**：没有日记和自述的工作区迁移得到零条记录，只保留初始化建的空 `self.md`；Console 显示空页；第一次写自述版本填 `0`。
+- **Bank 起不来**：只读，内容可能滞后（外部变化第 5 条）；`memory.db` 本身缺失时工作区准入照现行为判不可用，Console 走现有的未就绪页面。
+- **热重载装到新版**：首次迁移等下次冷启动；这期间文件模式写文件，迁移时一并入库。
+- **非 UTF-8 旧文件**：照原字节迁入和导出。**超 2 MiB**：不迁，留在原地（T3）。
+- **旧数据兼容**：导出逐字节等于记录原始字节，旧版读取器照常能读；存储版本表不升（架构 10.10）。
+- **打包**：Python 改动随 `src/memory/*.py` 打包（`package.json:51`），包检查覆盖。
+
+## 概念与扩展检查
+
+- 记录（日记、自述、同日快照）是 Memory 的独立领域，不是她写的记忆种类（`src/memory/kinds.json:2-9`）。Python 侧在 `src/memory/provider.py` 一处声明，TS 侧在 `src/memory/records/store.ts` 一处导出，R8 只扫 TS 这一处。架构 10.11 种类表加注说明记录不在其中。
+- 新表登记在 `arch/storage.json` 记忆库容器下；不新增 Core kind。
+- 新工具在定义旁声明 `sources`，登记 `host.native.toolTable`（架构 5.10）。
+- 新能力 ID 写进 `CapabilityId` 和运行时白名单，入口登记、卸载撤销。
+- 新 `companionPorts` 判定 `recordsReady`：Memory 登记、Living 读取（Living 读第一层，方向合规）。
+- 新故障家族「记忆库与导出一致」。
+
+## 拍板记录
+
+1. 怎么分段、什么时候发版？ — 推荐：**两段在同一分支 `codex/truth-switch`，第一段 Codex 执行、Claude 验收，再修订第二段拍板；整个单位做完、C4 和 C5 两条路线都过才发 `0.13.0-rc.3`。** 另一种是第一段单独发 rc：那时没有换包安全点和撤回日志，隔离机上的保护不完整。决定：按推荐（主人 2026-12-01）。
+2. 日记和自述放在记忆库的哪里？ — 推荐：**Her World 自己在记忆库数据库里建的表，不进 Mnemosyne 的记忆表。** 进记忆表会被巩固、索引、晋升，挤占召回候选，落进纠正和撤回链，旧版降级期间也看得见；自己的表新旧版的记忆流程都不碰，版本、请求号、导出账本和记录同库同事务。代价是「旧日记可以被想起」推迟到「想起」阶段（现在本来就想不起）。决定：按推荐（主人 2026-12-01）。
+3. 她用什么写日记和自述？ — 推荐：**两个新工具 `pet_diary_write`、`pet_self_write`；共同守卫拒绝原生写这三类路径，`read` 照常；生活预设不动。** 另一种是从生活预设去掉文件工具：要改高风险的 `cordis.patch.yml`，主人前台也读不了文件。第三种是保留原生写、写完导入：两个写入口，违背唯一真源。决定：按推荐（主人 2026-12-01）。
+4. 换包安全点挡不住 DSH 版本页，怎么保证旧版读到最新？ — 推荐：**分两档保证：正常退出和版本页换包时，Core 卸载先排空导出，旧版一定读到最新；强行退出后直接装旧包，旧版可能看到上一版，升回来自动补齐。`dafeiyu-setup` 那条路径强制核对（第二段）。** 另一种是在 Her World 里自建版本页：工作量大，主人仍可能用 DSH 的页，也挡不住强退。决定：按推荐（主人 2026-12-01）。
+5. 迁移什么时候跑？ — 推荐：**配置了记忆库的工作区，新版第一次冷启动 DSH 时自动迁移，在第一轮对话前完成；期间写入排队等待。热重载装到新版时不迁，提示重启。** 只在冷启动做，是因为热重载时旧实例的原生写入可能还没落盘，新实例证明不了它们已结清。另一种是 Console 放「开始迁移」按钮：多一步操作，同样要处理在途写入。决定：按推荐（主人 2026-12-01）。
+6. 记忆库配置了但起不来时怎么办？ — 推荐：**只读：拒绝写入、稍后重试，Console 标只读并说明内容可能不是最新。** 退回写文件会出现两个真源，恢复后要合并。这会改变架构里记忆故障时文件仍可写的现行口径。决定：按推荐（主人 2026-12-01）。
+7. 降级期间旧版改的内容和新版冲突时怎么办？ — 推荐：**旧版改的内容存成不生效的草稿，提示一次；查看和恢复草稿的界面先记进想法收件箱。** 按 T6 的协议，冲突只在「新版提交后、导出前强行退出，直接装旧包并改了同一份」时出现。另一种是让旧版的内容直接成为当前：会悄悄盖掉新版的修改。决定：按推荐（主人 2026-12-01）。
+8. 真实流程 2 的「撤销一版」放在哪里？ — 推荐：**Console「我是谁」加「恢复上一版」，把上一版的原始内容保存为新的一版；没配置记忆库时不可用（文件模式没有版本历史）。** 另一种是只给她一个撤销工具：主人自己没法撤。决定：按推荐（主人 2026-12-01）。
+9. 现有十几条靠原生 `write` 驱动的行为清单怎么改？ — 推荐：**按 T9 的表逐条处理：保住的行为不变，写入换成新工具，并补测记录提交、原回顾结算和实际导出；安全断言改成「原生写导出路径被拒」；`REC-1`、`REC-2` 另加有记忆库的场景；C4 按正在运行的包选写法。** 决定：按推荐（主人 2026-12-01）。
+10. 执行方式？ — 推荐：**Codex 在 `codex/truth-switch`（从 main 切出）上按 T1–T9 执行；第一段不碰真实数据。** 决定：按推荐（主人 2026-12-01）。
+11. 既有决定 14 里「每天一版只约束她自己」，现在怎么落地？ — 推荐：**她和主人每次保存都生成新版本，「每天一版」由同日快照承担：每天回顾第一次尝试前留一份，之后同一天不再留。** 这样版本历史完整、「恢复上一版」总能撤回她刚做的改动，实现也最简单。另一种是她同一天多次保存合并成一个版本：要另设一套只供比较的修订号，否则并发检查会漏掉中间的修改，「恢复上一版」也撤不回她当天早些时候的改动。决定：按推荐（主人 2026-12-01）。
+
+## 验收
+
+第一段：
+
+- 快测：每个提交后 `pnpm run build`；T1 后 `.venv/bin/python tests/memory/memory_provider_test.py`；T2 起 `pnpm run check:arch`；T4 起 `node --test tests/behavior-list/records-move.test.mjs tests/behavior-list/review-driver.test.mjs`；T5 起加 `node --test tests/life/life-review-runtime.test.mjs dist/tests/life/life-review-files.test.js`；T9 后 `node --test tests/behavior-list/truth-switch.test.mjs`。
+- 合并前（分支内）：`pnpm run build && pnpm run test:behavior-list`；`pnpm run test:native-life`；`pnpm run check:truth-switch`；包检查。
+- C5 旧包矩阵（「直接换旧包」）：Her World `v0.12.0`、`v0.13.0-rc.1`、0.6.0 正式原包；`0.13.0-rc.2` 发布后加上。宿主只在 DSH `0.2.2-rc.5` 上跑，`0.2.2-rc.1` 记为未适用。
+- 手动：无（第一段不发版）。
+
+整个单位：C5 两条路线、C4 两条往返、真实副本迁移和回退各一次；发 `0.13.0-rc.3` 后主人在隔离机走三条真实流程。
+
+## 执行结果
+
+## 审查结论
