@@ -2,15 +2,20 @@ import { join } from 'node:path';
 import { createDiaryReader } from '../../world/reflection.js';
 import { checked } from '../../core/record-paths.js';
 import { bytesDigest } from '../../core/storage.js';
-import type { MemoryRecords } from './store.js';
+import type { MemoryRecords, RecordEntry } from './store.js';
+
+export function selfFormValue(records: MemoryRecords, entry?: RecordEntry) {
+  const content = entry?.text ?? '';
+  const mode = records.mode;
+  const revision = mode === 'file' ? bytesDigest(Buffer.from(content)) : mode === 'bank' ? entry?.version ?? '0' : '';
+  records.assertCurrent();
+  return {text:entry?.textError ?? content, revision, path:join(records.scope.directory, 'self.md'),
+    mode, canRestore:mode === 'bank' && Number(revision) > 1};
+}
 
 export async function readSelf(records: MemoryRecords) {
   await records.awaitWriteReady();
-  const entry = await records.read({record:'self', key:'self'});
-  const content = entry?.text ?? '';
-  const revision = records.mode === 'file' ? bytesDigest(Buffer.from(content)) : entry?.version ?? '0';
-  records.assertCurrent();
-  return {text:entry?.textError ?? content, revision, path:join(records.scope.directory, 'self.md')};
+  return selfFormValue(records, await records.read({record:'self', key:'self'}));
 }
 
 export function diaryDates(diaryDir: string) {

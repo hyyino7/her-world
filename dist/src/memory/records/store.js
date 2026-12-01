@@ -7,6 +7,7 @@ export const RECORD_BYTES = 2 * 1024 * 1024;
 export const RECORD_TEXT_ERROR = '这一份不是有效的文字，只能按原样导出。';
 export const RECORDS_UNAVAILABLE = '记忆库暂时不可用，稍后再写。';
 export const RECORDS_MIGRATING = '正在把日记和自述迁进记忆库，稍后再写。';
+export const RECORDS_UNKNOWN = '这次写入结果未知，先读一下当前版本再决定。';
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const fromBank = ({ record, key, version, bytes, text, text_error, sha256, nonempty, request_id }) => ({
     record, key, version: String(version), bytes: Buffer.from(bytes, 'base64'), text, textError: text_error,
@@ -61,8 +62,9 @@ export class MemoryRecords {
     host;
     scope;
     assertCurrent;
-    mode = 'file';
+    backendMode = 'file';
     bank;
+    bankOnline;
     progressMessage;
     recreatedSelf = false;
     ready = false;
@@ -71,6 +73,10 @@ export class MemoryRecords {
     sealed = false;
     pending = new Set();
     parents = new Map();
+    get mode() {
+        return this.backendMode === 'bank' && this.bankOnline?.() === false ? 'readonly' : this.backendMode;
+    }
+    set mode(mode) { this.backendMode = mode; }
     constructor(host, scope, assertCurrent) {
         this.host = host;
         this.scope = scope;
@@ -176,6 +182,17 @@ export class MemoryRecords {
     }
     async bankIndex() {
         return this.call('record_list');
+    }
+    async takeNoticeMessages() {
+        if (!this.ready || this.mode !== 'bank')
+            return [];
+        const events = await this.call('record_notice_take');
+        const n = events.filter(event => event.notice.kind === 'deleted').length;
+        const messages = n ? [`降级期间删掉了 ${n} 个日记或自述文件，记忆库里的版本保留，已重新导出。`] : [];
+        for (const { notice } of events)
+            if (notice.kind === 'conflict')
+                messages.push(`降级期间改过的 ${notice.path} 和新版的修改冲突，旧版改的内容另存了，没有生效。`);
+        return messages;
     }
     async write(input) {
         if (!await this.awaitWriteReady())

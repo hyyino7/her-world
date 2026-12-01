@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { createPhotoStore } from '../world/photos.js';
 import { sameHomeBinding } from './home-binding.js';
 import { COMPANION_ALBUM_FILES, checked, companionRecordPaths, prepareRecordDirectory } from './record-paths.js';
-import { checkJournalDay, diaryDates, readSelf, recordDiaryDates } from '../memory/records/journal.js';
-import { MemoryRecords, RECORDS_MIGRATING, RECORDS_UNAVAILABLE } from '../memory/records/store.js';
-import { bytesDigest, check } from './storage.js';
+import { checkJournalDay, diaryDates, readSelf, recordDiaryDates, selfFormValue } from '../memory/records/journal.js';
+import { MemoryRecords, RECORDS_MIGRATING, RECORDS_UNAVAILABLE, RECORDS_UNKNOWN } from '../memory/records/store.js';
+import { check, Rejection } from './storage.js';
+import { unknownEffect } from '../contracts/common.js';
 import { preferences } from './preferences.js';
 /** The original diary reader and album store, owned by Core rather than a scheduler. */
 export class CompanionRecordLibrary {
@@ -119,7 +120,7 @@ export class CoreRecords {
         check(typeof value === 'string' && Buffer.byteLength(value) <= 64 * 1024, 'Invalid self-description');
         const records = this.forWorkspace(workspaceId);
         if (!await records.awaitWriteReady())
-            throw Error(RECORDS_MIGRATING);
+            this.migrationTimeout();
         const identity = { record: 'self', key: 'self' };
         const fileMode = records.mode === 'file';
         if (fileMode && (await this.readSelf(workspaceId)).revision !== expectedRevision)
@@ -127,17 +128,30 @@ export class CoreRecords {
         const receipt = await records.write({ ...identity, bytes: Buffer.from(value), requestId, source: 'console',
             expected: fileMode ? records.readFile(identity)?.version ?? '0' : expectedRevision,
             expectedFileRevision: fileMode ? expectedRevision : undefined, validate });
+        return this.selfReceipt(records, receipt);
+    }
+    async restoreSelf(workspaceId, expectedRevision, validate, requestId) {
+        validate();
+        const records = this.forWorkspace(workspaceId);
+        if (!await records.awaitWriteReady())
+            this.migrationTimeout();
+        const receipt = await records.restorePrevious(expectedRevision, requestId, validate);
+        return { ...this.selfReceipt(records, receipt), restoredFrom: String(Number(expectedRevision) - 1) };
+    }
+    migrationTimeout() {
+        throw new Rejection({ code: 'TIMED_OUT', message: RECORDS_MIGRATING, effect: 'none', retry: 'same_request' });
+    }
+    selfReceipt(records, receipt) {
         records.assertCurrent();
         if (receipt.status === 'stale')
             throw { code: 'STALE_REVISION' };
         if (receipt.status === 'unavailable')
-            throw { code: 'MEMORY_UNAVAILABLE', message: RECORDS_UNAVAILABLE };
+            throw new Rejection({ code: 'UNAVAILABLE', message: RECORDS_UNAVAILABLE, effect: 'none', retry: 'same_request' });
         if (receipt.status === 'migrating')
-            throw Error(RECORDS_MIGRATING);
+            this.migrationTimeout();
         if (receipt.status !== 'written' || !receipt.entry)
-            throw Error('这次写入结果未知，先读一下当前版本再决定。');
-        return { text: value, revision: fileMode ? bytesDigest(Buffer.from(value)) : receipt.entry.version,
-            path: join(records.scope.directory, 'self.md') };
+            throw new Rejection(unknownEffect('OUTCOME_UNKNOWN', RECORDS_UNKNOWN));
+        return selfFormValue(records, receipt.entry);
     }
     async library(workspaceId, operation, input) {
         const library = this.getLibrary(workspaceId), current = this.lookup(workspaceId);

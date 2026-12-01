@@ -2,6 +2,7 @@ import { RegistrationTable } from './registry.js';
 const capabilityIds = {
     'core.conversation': true,
     'memory.lifecycle': true,
+    'memory.records': true,
     'life.pursuits': true,
     'life.economy': true,
     'emotion.expression': true,

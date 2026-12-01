@@ -642,18 +642,26 @@ window.__ModuleLoader__.load({
         },e=>{if(!controller.signal.aborted)setError(e.message);});
         return()=>controller.abort();
       },[workspaceId,request,attempt,endpoint]);
-      async function save() {
+      async function save(restore = false) {
         const signal=lifetime.current.signal;setBusy(true);setError('');setNotice('');
-        try {const base=await request(endpoint,{workspaceId,expectedRevision:value.base.revision,text:value.text},signal);
-          if(!signal.aborted){onChange({base,text:base.text});setNotice(title+'已保存，下一次对话使用新内容。');}
+        try {const base=await request(endpoint,{workspaceId,expectedRevision:value.base.revision,
+          ...(restore?{restorePrevious:true}:{text:value.text})},signal);
+          if(!signal.aborted){onChange({base,text:base.text});setNotice(restore
+            ?`已恢复为第 ${base.restoredFrom} 版的内容，保存为第 ${base.revision} 版。`
+            :title+'已保存，下一次对话使用新内容。');}
         } catch(e){if(!signal.aborted)setError(e.message);}
         finally {if(!signal.aborted)setBusy(false);}
       }
+      const readOnly = self && value?.base.mode === 'readonly';
       return h(Card,{title,note:self ? '伙伴逐渐形成的自我认识。与主人填写的人设分别保存，关闭自主生活或记忆后仍可使用。' : '对话规则、关系和能力说明。关闭自主生活后仍会使用。',status:value?.base.text?.trim()?'已填写':'未填写'},
         !workspaceId?h('p',null,'请先绑定并初始化工作区。'):value?h(React.Fragment,null,
           h('label',{className:'cp-field'},title+'内容',h('textarea',{className:'cp-foundation',value:value.text,maxLength:64000,
-            disabled:busy,onChange:e=>onChange({...value,text:e.target.value})})),
-          h('div',{className:'cp-inline-actions'},h('button',{type:'button',className:'cp-save cp-primary',disabled:busy||value.text===value.base.text,onClick:save},busy?'正在保存…':'保存'+title)),
+            disabled:busy||readOnly,onChange:e=>onChange({...value,text:e.target.value})})),
+          h('div',{className:'cp-inline-actions'},h('button',{type:'button',className:'cp-save cp-primary',disabled:busy||readOnly||value.text===value.base.text,onClick:()=>save()},busy?'正在保存…':'保存'+title),
+            self&&h('button',{type:'button',className:'cp-save',disabled:busy||readOnly||!value.base.canRestore,onClick:()=>save(true)},'恢复上一版')),
+          readOnly&&h('p',{role:'status'},'记忆库暂时不可用，现在只能查看，内容可能不是最新的。'),
+          self&&!readOnly&&!value.base.canRestore&&h('p',{className:'cp-muted'},value.base.mode==='file'
+            ?'没有配置记忆库时不保留旧版本。':'还没有更早的版本。'),
           h('p',{className:'cp-muted'},self ? '可以留空。伙伴会在「当面」或「生活」对话中逐渐更新自述。' : '保存在 .chatpet/COMPANION.md。可以留空，空白时不会加载另一套预设说明。')):
           h('p',{role:'status'},error?'未能读取'+title+'。':'正在读取'+title+'…'),
         notice&&h('p',{role:'status'},notice),error&&h('p',{role:'alert'},error),error&&!value&&h('button',{type:'button',className:'cp-save',onClick:()=>{setError('');retry(n=>n+1);}},'重试读取'));
@@ -961,7 +969,11 @@ window.__ModuleLoader__.load({
           desktopPending&&desktopFailure===boundId&&button('重试打开桌宠',()=>save('desktopRetry',{workspaceId:boundId}),!desktopAvailable));
         const walletCapability = snapshot.capabilities.find(item => item.id === 'life.economy');
         const capabilityState = (owner) => {
-          if (owner === 'memory') return memoryProviderLabels[snapshot.memory?.provider] ?? '未配置';
+          if (owner === 'memory') {
+            const provider = memoryProviderLabels[snapshot.memory?.provider] ?? '未配置';
+            const records = snapshot.capabilities.find(item => item.id === 'memory.records')?.reason;
+            return records ? h(React.Fragment,null,provider,...records.split('\n').map(line=>h('div',{key:line,role:'status'},line))) : provider;
+          }
           const labels = snapshot.capabilities.filter(item => item.owner === owner && item !== walletCapability).map(item => capabilityLabels[item.state] ?? '未知');
           return [...new Set(labels)].join(' / ') || (owner === 'bilibili' ? '未报告' : capabilityLabels.unavailable);
         };

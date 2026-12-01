@@ -56,6 +56,8 @@ export declare function coreConsoleOperations(host: PetCoreHost): {
             text: string;
             revision: string;
             path: string;
+            mode: import("../memory/records/store.js").RecordMode;
+            canRestore: boolean;
         }>;
         companion(call: ConsoleCall): Promise<CompanionConfiguration>;
         initialize(call: ConsoleCall): Promise<import("./workspace.js").WorkspaceStatus>;

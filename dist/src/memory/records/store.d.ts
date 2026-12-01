@@ -5,6 +5,7 @@ export declare const RECORD_BYTES: number;
 export declare const RECORD_TEXT_ERROR = "\u8FD9\u4E00\u4EFD\u4E0D\u662F\u6709\u6548\u7684\u6587\u5B57\uFF0C\u53EA\u80FD\u6309\u539F\u6837\u5BFC\u51FA\u3002";
 export declare const RECORDS_UNAVAILABLE = "\u8BB0\u5FC6\u5E93\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u7A0D\u540E\u518D\u5199\u3002";
 export declare const RECORDS_MIGRATING = "\u6B63\u5728\u628A\u65E5\u8BB0\u548C\u81EA\u8FF0\u8FC1\u8FDB\u8BB0\u5FC6\u5E93\uFF0C\u7A0D\u540E\u518D\u5199\u3002";
+export declare const RECORDS_UNKNOWN = "\u8FD9\u6B21\u5199\u5165\u7ED3\u679C\u672A\u77E5\uFF0C\u5148\u8BFB\u4E00\u4E0B\u5F53\u524D\u7248\u672C\u518D\u51B3\u5B9A\u3002";
 export declare const sha256: (bytes: Buffer) => string;
 export type RecordKind = 'diary' | 'self' | 'self-snapshot';
 export type RecordSource = 'migrated' | 'review' | 'owner' | 'console' | 'restore' | 'reupgrade';
@@ -65,8 +66,9 @@ export declare class MemoryRecords {
     readonly host: RecordHost;
     readonly scope: CompanionWritingScope;
     readonly assertCurrent: () => void;
-    mode: RecordMode;
+    private backendMode;
     bank?: RecordBank;
+    bankOnline?: () => boolean;
     progressMessage?: string;
     recreatedSelf: boolean;
     ready: boolean;
@@ -75,6 +77,8 @@ export declare class MemoryRecords {
     private sealed;
     private readonly pending;
     private readonly parents;
+    get mode(): RecordMode;
+    set mode(mode: RecordMode);
     constructor(host: RecordHost, scope: CompanionWritingScope, assertCurrent: () => void);
     start(activate: (records: MemoryRecords) => Promise<void>): Promise<void>;
     pause(error: unknown): void;
@@ -88,6 +92,7 @@ export declare class MemoryRecords {
     readBank({ record, key }: RecordKey, version?: string): Promise<RecordEntry | undefined>;
     call<T>(operation: string, input?: Record<string, unknown>, validate?: () => void): Promise<T>;
     bankIndex(): Promise<BankIndex>;
+    takeNoticeMessages(): Promise<string[]>;
     write(input: RecordWrite): Promise<RecordReceipt>;
     writeBank(input: RecordWrite, publish?: boolean): Promise<RecordReceipt>;
     restorePrevious(expected: string, requestId: string, validate?: () => void): Promise<RecordReceipt>;

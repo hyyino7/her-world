@@ -7,7 +7,7 @@ import { coldRecordStart, migrateRecords } from '../../memory/records/migrate.js
 import { sameHomeBinding } from '../home-binding.js';
 import { formatLocalTime } from '#dsh-world/timeContext';
 import { closedDiaryMessage, diaryPermission, validDiaryDay } from '../../world/life/diary.js';
-import { diaryRequestPrefix, RECORDS_MIGRATING, RECORDS_UNAVAILABLE } from '../../memory/records/store.js';
+import { diaryRequestPrefix, RECORDS_MIGRATING, RECORDS_UNAVAILABLE, RECORDS_UNKNOWN } from '../../memory/records/store.js';
 import { protectRecordExport } from '../../memory/records/companion-writing.js';
 import { Rejection } from '../storage.js';
 import { companionRecordTools, matchesNativeScope } from './conversation.js';
@@ -58,6 +58,7 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
             if (recordMemory) {
                 records.mode = 'readonly';
                 records.bank = await recordMemory.openRecordBank(binding, records.assertCurrent);
+                records.bankOnline = () => recordMemory.connection.lifecycle === 'ready';
                 await migrateRecords(records, coldRecords);
                 await records.reconcile();
             }
@@ -362,7 +363,7 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
             return RECORDS_UNAVAILABLE;
         if (result.status === 'migrating')
             return RECORDS_MIGRATING;
-        return '这次写入结果未知，先读一下当前版本再决定。';
+        return RECORDS_UNKNOWN;
     });
     for (const tool of recordTools) {
         tools.register(tool, { when: ({ agent }) => {

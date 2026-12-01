@@ -8,6 +8,7 @@ import {coreConsoleOperations} from './console-operations.js';
 import {initializeMemoryStorage} from '../memory/initialization.js';
 import {initializeRecentStorage} from '../emotion/recent.js';
 import {memoryDirectory} from '../memory/client.js';
+import {registerRecordCapability} from '../memory/plugin.js';
 import {join, relative, sep} from 'node:path';
 
 /** One companion's configuration, records and hooks into the native DSH runtime. */
@@ -15,6 +16,7 @@ export function createCore(config:CoreConfig) {
   const runtime=new CoreRuntime(Object.freeze({...config}), runtime=>new CoreWorkspace(runtime));
   const workspace=runtime.files!;
   const native=new CoreNative(runtime),records=new CoreRecords(workspace,native);
+  const recordCapability = registerRecordCapability(workspace, records);
   if(config.memory)native.memory=new NativeMemory(runtime,config.memory);
   workspace.registerInitializer('recent-experience',target=>initializeRecentStorage(target.path),['data/memory/recent-interactions.sqlite']);
   if(config.memory) {
@@ -42,7 +44,7 @@ export function createCore(config:CoreConfig) {
     close:async()=>{
       records.seal();
       try{await native.close();}
-      finally{try{await records.close();}finally{try{await native.memory?.close();}finally{runtime.close();}}}
+      finally{try{await records.close();}finally{try{await recordCapability.revoke();await native.memory?.close();}finally{runtime.close();}}}
     },
   };
   native.consoleOperations.register('core', coreConsoleOperations(host));

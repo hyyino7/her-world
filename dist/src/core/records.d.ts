@@ -64,6 +64,8 @@ export declare class CoreRecords {
         text: string;
         revision: string;
         path: string;
+        mode: import("../memory/records/store.js").RecordMode;
+        canRestore: boolean;
     }>;
     forWorkspace(workspaceId: string): MemoryRecords;
     captureMissingSelf(target: {
@@ -75,7 +77,19 @@ export declare class CoreRecords {
         text: string;
         revision: string;
         path: string;
+        mode: import("../memory/records/store.js").RecordMode;
+        canRestore: boolean;
     }>;
+    restoreSelf(workspaceId: string, expectedRevision: string, validate: () => void, requestId: string): Promise<{
+        restoredFrom: string;
+        text: string;
+        revision: string;
+        path: string;
+        mode: import("../memory/records/store.js").RecordMode;
+        canRestore: boolean;
+    }>;
+    private migrationTimeout;
+    private selfReceipt;
     library(workspaceId: string, operation: RecordOperation, input?: unknown): Promise<string[] | {
         photos: import("../world/life/photos.js").PhotoSummary[];
         total: number;

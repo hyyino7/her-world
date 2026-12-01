@@ -17,7 +17,7 @@ import {sameHomeBinding} from '../home-binding.js';
 import type {HomeBinding} from '../workspace.js';
 import {formatLocalTime} from '#dsh-world/timeContext';
 import {closedDiaryMessage, diaryPermission, validDiaryDay} from '../../world/life/diary.js';
-import {diaryRequestPrefix, RECORDS_MIGRATING, RECORDS_UNAVAILABLE} from '../../memory/records/store.js';
+import {diaryRequestPrefix, RECORDS_MIGRATING, RECORDS_UNAVAILABLE, RECORDS_UNKNOWN} from '../../memory/records/store.js';
 import {protectRecordExport} from '../../memory/records/companion-writing.js';
 import { Rejection } from '../storage.js';
 import type { PetWorld } from '../../world/service.js';
@@ -78,6 +78,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
       if (recordMemory) {
         records.mode = 'readonly';
         records.bank = await recordMemory.openRecordBank(binding, records.assertCurrent);
+        records.bankOnline = () => recordMemory.connection.lifecycle === 'ready';
         await migrateRecords(records, coldRecords);
         await records.reconcile();
       }
@@ -312,7 +313,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
     if (result.status === 'closed') return closedDiaryMessage(key!,today);
     if (result.status === 'unavailable') return RECORDS_UNAVAILABLE;
     if (result.status === 'migrating') return RECORDS_MIGRATING;
-    return '这次写入结果未知，先读一下当前版本再决定。';
+    return RECORDS_UNKNOWN;
   });
   for (const tool of recordTools) {
     tools.register(tool,{when:({agent}) => {

@@ -26,7 +26,7 @@ def main():
     operations.update({name: getattr(port, name) for name in (
         "record_write", "record_read", "record_list", "record_versions", "record_export_begin",
         "record_export_confirm", "record_migration_read", "record_migration_put", "record_notice_put",
-        "record_notice_list", "record_notice_ack", "record_draft_put",
+        "record_notice_list", "record_notice_ack", "record_notice_take", "record_draft_put",
     )})
 
     @ctx.app.post("/pet/v1/{operation}")

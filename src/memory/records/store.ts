@@ -4,12 +4,13 @@ import {dirname, join} from 'node:path';
 import type {Stats} from 'node:fs';
 import type {PetCoreHost} from '../../core/index.js';
 import {companionWritingFile, type CompanionWritingScope} from './companion-writing.js';
-import {clearSnapshotPartial, exportRecord, fileStat, publishRecord, reconcileRecordExports, sameInode} from './export.js';
+import {clearSnapshotPartial, exportRecord, fileStat, publishRecord, reconcileRecordExports, sameInode, type PendingRecordNotice} from './export.js';
 
 export const RECORD_BYTES = 2 * 1024 * 1024;
 export const RECORD_TEXT_ERROR = '这一份不是有效的文字，只能按原样导出。';
 export const RECORDS_UNAVAILABLE = '记忆库暂时不可用，稍后再写。';
 export const RECORDS_MIGRATING = '正在把日记和自述迁进记忆库，稍后再写。';
+export const RECORDS_UNKNOWN = '这次写入结果未知，先读一下当前版本再决定。';
 export const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 export type RecordKind = 'diary' | 'self' | 'self-snapshot';
 export type RecordSource = 'migrated' | 'review' | 'owner' | 'console' | 'restore' | 'reupgrade';
@@ -87,8 +88,9 @@ function fileEntry(key: RecordKey, bytes: Buffer, requestId = ''): RecordEntry {
 type DiaryIndexEntry = Pick<RecordEntry,'requestId'|'version'|'nonempty'>;
 
 export class MemoryRecords {
-  mode: RecordMode = 'file';
+  private backendMode: RecordMode = 'file';
   bank?: RecordBank;
+  bankOnline?: () => boolean;
   progressMessage?: string;
   recreatedSelf = false;
   ready = false;
@@ -97,6 +99,11 @@ export class MemoryRecords {
   private sealed = false;
   private readonly pending = new Set<Promise<unknown>>();
   private readonly parents = new Map<string, Stats>();
+
+  get mode(): RecordMode {
+    return this.backendMode === 'bank' && this.bankOnline?.() === false ? 'readonly' : this.backendMode;
+  }
+  set mode(mode: RecordMode) { this.backendMode = mode; }
 
   constructor(readonly host: RecordHost, readonly scope: CompanionWritingScope, readonly assertCurrent: () => void) {
     for (const directory of [scope.directory, join(scope.directory, 'diary'), join(scope.directory, 'self.history')]) {
@@ -195,6 +202,16 @@ export class MemoryRecords {
 
   async bankIndex() {
     return this.call<BankIndex>('record_list');
+  }
+
+  async takeNoticeMessages() {
+    if (!this.ready || this.mode !== 'bank') return [];
+    const events = await this.call<PendingRecordNotice[]>('record_notice_take');
+    const n = events.filter(event => event.notice.kind === 'deleted').length;
+    const messages = n ? [`降级期间删掉了 ${n} 个日记或自述文件，记忆库里的版本保留，已重新导出。`] : [];
+    for (const {notice} of events) if (notice.kind === 'conflict')
+      messages.push(`降级期间改过的 ${notice.path} 和新版的修改冲突，旧版改的内容另存了，没有生效。`);
+    return messages;
   }
 
   async write(input: RecordWrite): Promise<RecordReceipt> {

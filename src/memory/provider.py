@@ -320,6 +320,13 @@ class MemoryPort:
             conn.executemany("UPDATE pet_record_notice SET acknowledged=1 WHERE workspace_id=? AND event_id=?",
                              ((self.record_workspace, event) for event in events))
 
+    def record_notice_take(self, scope: dict) -> list[dict]:
+        self.authorize(scope)
+        with self.service.db.transaction():
+            notices = self.record_notice_list(scope)
+            self.record_notice_ack(scope, events=[notice["event_id"] for notice in notices])
+        return notices
+
     def record_draft_put(self, scope: dict, *, event_id: str, record: str, key: str, bytes: str) -> None:
         self.authorize(scope)
         path = record_path(record, key)
