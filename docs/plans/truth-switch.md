@@ -205,7 +205,7 @@
 - T6：`src/memory/records/export.ts`、`src/memory/provider.py`
 - T7：`src/core/native/conversation.ts`、`src/core/native/agent.ts`、`src/living/plan/tool-policy.ts`、`src/living/plan/plugin.ts`、`src/world/life/runtime.js`、`src/world/life/diary.js`、`src/world/life/diary.d.ts`、`src/living/plan/review-files.ts`、`src/core/life-review-files.ts`、`src/memory/records/companion-writing.ts`、`locale/life/review-alarm.md`
 - T8：`src/console/client.js`、`src/desktop/platform/client.js`（只提交 `pnpm run build` 生成的结果，不手改；生成源是 `src/console/client.js`，见 `scripts/build/build-pet-platform.mjs:474`）、`src/console/settings.ts`、`src/core/console-operations.ts`、`src/contracts/common.ts`、`src/core/tables/capabilities.ts`
-- T9：`tests/behavior-list/**`、`tests/life/**`、`tests/memory/**`、`tests/arch/**`（受新声明影响的）、`scripts/checks/check-truth-switch.mjs`（新增）、`scripts/checks/lib/**`、`scripts/fixtures/synthetic-companion.mjs`、`scripts/lib/check-life-review.mjs`、`package.json`（只加 `scripts.check:truth-switch`）、`docs/architecture.md`、`docs/decisions.md`、`docs/development.md`、`docs/product.md`
+- T9：`tests/regressions/audit-r6-memory-scope.test.mjs`（夹具补上记录服务，`M2A-26`）、`scripts/measure/companion-requests.mjs`（伙伴请求工具名单加两个新工具，`C2-PRESET-2`）、`tests/behavior-list/**`、`tests/life/**`、`tests/memory/**`、`tests/arch/**`（受新声明影响的）、`scripts/checks/check-truth-switch.mjs`（新增）、`scripts/checks/lib/**`、`scripts/fixtures/synthetic-companion.mjs`、`scripts/lib/check-life-review.mjs`、`package.json`（只加 `scripts.check:truth-switch`）、`docs/architecture.md`、`docs/decisions.md`、`docs/development.md`、`docs/product.md`
 - 各提交：`dist/src/**`、`arch/layers.json`（新服务和依赖登记）
 
 ### 必须复用
