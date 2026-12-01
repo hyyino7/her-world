@@ -14,6 +14,12 @@ export interface CompanionWritingScope {
 }
 const owned = (path: string) => path === 'self.md' || /^(?:diary|self\.history)\/\d{4}-\d{2}-\d{2}\.md$/.test(path);
 
+export function protectRecordExport(root: string, path: string, displayPath?: string) {
+  const directory = join(root, '.chatpet');
+  if ([path, displayPath].some(file => file && owned(relative(directory,file).split(sep).join('/'))))
+    throw Error('这是记忆库导出的副本，不能直接改。写日记用 pet_diary_write，改自述用 pet_self_write。');
+}
+
 export function companionWritingFile(host: Pick<PetCoreHost, 'workspace'>, scope: CompanionWritingScope, name: string) {
   const current = host.workspace.status();
   check(owned(name) && current.state === 'ready' && current.target?.id === scope.id
@@ -65,7 +71,7 @@ export async function readSelfPrompt(host: PetCoreHost, scope: CompanionWritingS
 export function trackCompanionWriting(ctx: Context, host: PetCoreHost, getScope: () => CompanionWritingScope | undefined) {
   return ctx.on('tools/pre-execute', (exec, next) => {
     const scope = getScope(), agent = exec.agent;
-    if (!scope || !agent || !scope.sessionIds.includes(agent.id) || !['read', 'write', 'edit'].includes(exec.name)) return next();
+    if (!scope || !agent || !scope.sessionIds.includes(agent.id) || exec.name !== 'read') return next();
     for (const path of collectPaths(exec.arguments, false, [])) {
       const name = relative(scope.directory, resolve(agent.session.header.cwd ?? scope.directory, path)).split(sep).join('/');
       if (owned(name)) companionWritingFile(host, scope, name);

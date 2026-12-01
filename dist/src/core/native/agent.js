@@ -8,6 +8,7 @@ import { sameHomeBinding } from '../home-binding.js';
 import { formatLocalTime } from '#dsh-world/timeContext';
 import { closedDiaryMessage, diaryPermission, validDiaryDay } from '../../world/life/diary.js';
 import { diaryRequestPrefix, RECORDS_MIGRATING, RECORDS_UNAVAILABLE } from '../../memory/records/store.js';
+import { protectRecordExport } from '../../memory/records/companion-writing.js';
 import { Rejection } from '../storage.js';
 import { companionRecordTools, matchesNativeScope } from './conversation.js';
 import { installCompanionFoundation } from '../companion-foundation.js';
@@ -188,8 +189,22 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
             pending?.delete(message.id);
         return result;
     };
-    const stopReviewFiles = installSourceFileGuard(ctx, agent => {
+    const stopReviewFiles = installSourceFileGuard(ctx, (agent, tool) => {
         const turn = turns.get(agent.id), policy = turn?.lifePolicy;
+        if (tool === 'write' || tool === 'edit') {
+            const status = host.workspace.status(), target = status.target;
+            if (!target)
+                return;
+            const key = () => {
+                const selected = host.workspace.status().target;
+                return selected && JSON.stringify([selected.id, selected.path, host.workspace.homeScope()]);
+            };
+            return { key: () => key() ?? undefined, check: (name, path, displayPath) => {
+                    protectRecordExport(target.path, path, displayPath);
+                    if (turn?.background && policy?.branch.fileAccess)
+                        policy.branch.fileAccess(name, path);
+                } };
+        }
         if (!turn?.background || !policy?.branch.fileAccess)
             return;
         return { lease: policy.lease, key: () => policy.context.fileAccessKey?.(), check: policy.branch.fileAccess };
@@ -335,15 +350,19 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         const object = record === 'diary' ? `${key} 的日记` : '自述';
         const version = result.entry?.version ?? '0';
         const text = result.entry?.textError ?? result.entry?.text ?? '';
-        switch (result.status) {
-            case 'written': return `已保存：${object}第 ${version} 版。`;
-            case 'stale': return `${object}刚被改过，现在是第 ${version} 版，最新内容如下：\n${text}`;
-            case 'expected-version': return `${key} 已经有日记（第 ${version} 版），内容如下；要重写就带上 expected_version。\n${text}`;
-            case 'closed': return closedDiaryMessage(key, today);
-            case 'unavailable': return RECORDS_UNAVAILABLE;
-            case 'migrating': return RECORDS_MIGRATING;
-            default: return '这次写入结果未知，先读一下当前版本再决定。';
-        }
+        if (result.status === 'written')
+            return `已保存：${object}第 ${version} 版。`;
+        if (result.status === 'stale')
+            return `${object}刚被改过，现在是第 ${version} 版，最新内容如下：\n${text}`;
+        if (result.status === 'expected-version')
+            return `${key} 已经有日记（第 ${version} 版），内容如下；要重写就带上 expected_version。\n${text}`;
+        if (result.status === 'closed')
+            return closedDiaryMessage(key, today);
+        if (result.status === 'unavailable')
+            return RECORDS_UNAVAILABLE;
+        if (result.status === 'migrating')
+            return RECORDS_MIGRATING;
+        return '这次写入结果未知，先读一下当前版本再决定。';
     });
     for (const tool of recordTools) {
         tools.register(tool, { when: ({ agent }) => {

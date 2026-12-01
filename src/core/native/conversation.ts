@@ -17,6 +17,7 @@ import { UsageEvidence } from '../usage/evidence.js';
 import { ConsoleTable } from '../tables/console.js';
 import { CompanionAttention, type Attention, type AttentionToken } from '../attention.js';
 import type { HomeBinding } from '../workspace.js';
+import type {RecordKind} from '../../memory/records/store.js';
 import vocabulary from '../../memory/kinds.json' with { type: 'json' };
 import { browseKinds, browseOccasions, browseSpeakers } from '../../memory/browse.js';
 
@@ -41,9 +42,12 @@ export interface NativeSourceContext {
 }
 export type NativeSourceSelection = Extract<SourceAdmission<NativeSourceContext>, {kind: 'accepted'}>;
 
-export function companionRecordTools(write: (kind: 'diary' | 'self', args: {day?:string;text:string;expected_version?:string},
+export const RECORD_OWNER = 'owner';
+export const RECORD_REVIEW = 'review';
+export type RecordToolSource = typeof RECORD_OWNER | typeof RECORD_REVIEW;
+export function companionRecordTools(write: (kind: Exclude<RecordKind, 'self-snapshot'>, args: {day?:string;text:string;expected_version?:string},
   exec: ToolRunContext) => Promise<string>): (ToolDefinition & Pick<CompanionToolDeclaration,'sources'>)[] {
-  const sources = ['owner', 'review'] as const;
+  const sources = [RECORD_OWNER, RECORD_REVIEW] as const;
   const text = {type:'string', required:true} as const;
   const output = {schema:{type:'string' as const}, render: (_:unknown, value:string) => [{type:'text' as const,text:value}]};
   return [

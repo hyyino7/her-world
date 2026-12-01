@@ -19,8 +19,10 @@ export function matchesNativeScope(current, expected) {
     return !!current && current.workspaceId === expected.workspaceId && current.path === expected.path
         && current.storageId === expected.storageId && current.guest === expected.guest;
 }
+export const RECORD_OWNER = 'owner';
+export const RECORD_REVIEW = 'review';
 export function companionRecordTools(write) {
-    const sources = ['owner', 'review'];
+    const sources = [RECORD_OWNER, RECORD_REVIEW];
     const text = { type: 'string', required: true };
     const output = { schema: { type: 'string' }, render: (_, value) => [{ type: 'text', text: value }] };
     return [

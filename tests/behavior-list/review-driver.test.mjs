@@ -7,7 +7,6 @@ import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
 import {formatLocalTime} from '#dsh-world/timeContext';
 import {fixture,ownerPlan,until,value} from './fixture.mjs';
 import {prepareMemory} from './policy-evidence.mjs';
-import {diaryRequestPrefix} from '../../dist/src/memory/records/store.js';
 
 const date = '2026-11-15';
 const beforeEvening = new Date(2026,10,15,22,59).toISOString();
@@ -43,15 +42,11 @@ async function startReview(f,t,{time='23:00',compactAfterReview=false}={}) {
 
 async function writeDiary(f, review, content) {
   const turn = await f.begin(review.home.id,review.message);
-  const records = f.host.records.forWorkspace('world');
-  if (records.mode === 'bank') {
-    const binding = f.host.workspace.homeScope();
-    const requestId = diaryRequestPrefix(binding.storageId, review.home.id, turn.turn) + '"synthetic-call"]';
-    const result = await records.write({record:'diary',key:review.message.source.reviewDay,bytes:Buffer.from(content),
-      requestId,source:'review',openDays:[review.message.source.reviewDay]});
-    assert.equal(result.status,'written');
-    assert.equal(result.exported,true);
-  } else await f.tool(turn,'write',{file_path:diary(f),content});
+  const date = review.message.source.reviewDay;
+  const result = await f.tool(turn,'pet_diary_write',{day:date,text:content});
+  assert.match(result,/已保存/);
+  assert.equal((await f.host.records.forWorkspace('world').read({record:'diary',key:date})).text,content);
+  assert.equal(readFileSync(diary(f,date),'utf8'),content);
   return turn;
 }
 
@@ -90,7 +85,7 @@ test('原生回顾输入未刷盘，重启保护已落盘日记且最多补投�
   assert.equal(retry.message.source.reviewDay,date);
   assert.notEqual(retry.message.id,review.message.id);
   const turn=await f.begin(retry.home.id,retry.message);
-  await assert.rejects(f.tool(turn,'write',{file_path:diary(f),content:'Must never replace the first diary.'}));
+  assert.match(await f.tool(turn,'pet_diary_write',{day:date,text:'Must never replace the first diary.'}), /已经合上/);
   await f.end(turn);
   await f.restart();
   await f.life.control('world',true);
