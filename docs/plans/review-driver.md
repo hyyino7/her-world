@@ -348,3 +348,48 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
   - 纠正后「原话和修订句都可翻看」：和 `docs/architecture.md:902`「新版纠正只替换本条记忆的证据，原话和同句上的其他条目仍可用」、C11（`:1038`）、`docs/decisions.md:623`「纠正和撤回都只作用于这一条」一致。旧断言「旧原话不可读」是阶段 2 之前的规则，因为夹具一直坏着才没被发现。新加的 `read` 核对（纠正后的正文、引文只有修订句）比原来更严。撤回后两句都能读到，也符合「撤回只作用于这一条」。
 - 复跑（临时目录里解出 `283ad5c` 构建）：新构建出的 `dist/src`（不算 `.map`）和提交里的一致；`check:arch` 通过；架构测试 30 通过；五文件快测加 `attention-sequence` 共 122 通过（`attention-sequence` 是 21 条）；`check-native-life.mjs` 通过（home 复用、闹钟、原生历史、回顾、补写、越界拒绝，`paidCalls` 为 0）；`check-native-room.mjs` 不带 `--photo` 通过。完整行为清单、包检查和 Room 拍照子检查没有重跑，沿用执行结果。
 - 上一轮的两条建议（架构文档措辞、`worldSwitch.js` 和副本 `alarm.js` 的一致性）按协调会话的安排，放到合并和第二段修订时处理。
+
+### 第二段 B2–B7 审查（2026-12-01，`9c95f03..ddfa9be`）
+
+Codex 只读审查，Claude 核实。结论：**暂不通过**，4 条必须修，2 个拍板点（D1 决定 M3 的写法）。
+
+#### 必须修
+
+1. **B2｜回顾重试按 A 日期的 `retryAt` 唤醒，实际派发的却是队首的 B 日期；推进每日时点时会丢掉已到期的日程**（`src/world/life/runtime.js:323-326`、`:713-719`、`:610-615`）。`nextJob()` 取第一条带 `retryAt` 的待办，`lookBack()` 却总派发 `pendingReviews[0]`。启动补待办后会按日期排序（`:1170`），补出来的更早日期没有 `retryAt`，却排到了队首。队首日期次数用完（`finishReview` 删了它的 `retryAt`）以后，后一条过期的 `retryAt` 还留着，于是每轮回顾一结束就零延迟再派发一次队首日期。每次都是一轮真实的模型调用，而且过期的重试时间总排在闹钟前面，闹钟一直轮不到。这正是 B2 要消除的「卡住生活线」。另外，休眠后补投和当天的每日回顾同时到期时，`take()` 和 `putBackReview()` 调用的 `advanceReviewSchedule()` 会直接把 `state.review` 推到下一次，到期的那一天没进待办就丢了。改法：派发触发计时的那条待办（`nextJob` 返回的 `day`），只有没有指定日期的每日机会才取队首；`advanceReviewSchedule()` 推进前，把已到期、还不在待办里的 `state.review` 放进 `pendingReviews`。补两条测试：队首日期次数用完、后一条带过期 `retryAt` 时，闹钟按时投递，队首日期不再重投；重试和每日回顾同时到期时，两个日期都留在待办里。
+2. **B4｜Memory 新增的 SQLite 写入失败会打断 Life 的轮次收尾，也可能从定时器里抛出去**（`src/memory/batch.ts:127-132`、`:146`、`:388`、`:415-420`）。`afterReview()` 原来只往内存集合里加一项，现在改成同步 `store.put`。这次写入一旦抛错，会经 `requestReviewCompaction` 一路传进 `finishReview()`（`runtime.js:690-691`）。这时 `life.json` 已经写完，但 `timer.arm()` 被跳过，轮次结束监听里后面的 `home.turnEnded`、`retryFailedPlanning`、`fallbackAlarm`、`askIfDoneEarly`（`:1116-1122`）也都被跳过。同样，`clearSatisfiedRequests()` 在安装时和每秒的定时器里跑事务，无压缩服务分支的事务也没有捕获异常，失败会成为插件安装失败或未捕获异常。改法：请求的写入和清理各自捕获异常，记日志和故障，不往 Life 抛；定时器里出错时，跳过这一次扫描，等下一次再试。补一条测试：请求写入抛错时，回顾照样结清，Life 计时继续。
+3. **B6｜0.6.0 往返夹具伪造了一张在途闹钟回执，替生产代码保住了旧 home**（`scripts/checks/lib/c4-compaction.mjs:348-360`、`:458`）。0.6.0 没有共享的「生活」预设，升回新版后，换家判断（`src/living/plan/plugin.ts:898-903`）只看在途凭证，不看整理请求。没有在途凭证时，Life 会换到新 home。Memory 又只为正在运行的 Life home 催办请求（`batch.ts:398`），所以旧 home 上的请求不会触发提前整理。夹具用伪造的 `delivering` 挡住换家，测到的不是真实流程。改法：去掉 `holdOriginalHome`，按真实流程断言，期望值按 D1 定。
+4. **B4｜`afterSeq` 可能大于重启后落盘日志的长度**（`batch.ts:130`）。创建请求时取的是内存中的 `session.seq - 1`。如果回顾轮次的尾部还没刷盘就崩溃，重启后的日志比 `afterSeq` 短，接下来那一两次压缩的摘要序号会小于等于 `afterSeq`，不算满足。于是每轮都会再压一次，直到序号超过 `afterSeq` 为止，违背「重启后只压一次」。改法：装载时和扫描时，如果 `afterSeq` 大于等于当前日志长度，就把请求改写成以当前日志末尾为边界（Memory 改写自己的记录），再补一条测试。
+
+#### 需要主人拍板
+
+- **D1　旧 home 被换掉后，留在它上面的整理请求怎么处理？**推荐：**同一绑定的 home 指针已经指向别的会话时，Memory 删除旧会话的请求**。旧 home 不再承载她的生活，提前整理没有意义；不删的话，这行请求会一直留着，Memory 每秒都要扫一遍旧会话的日志。另一种做法：保留不动，C4 只断言旧 home 不被压、请求原样保留。换绑仍按方案保留请求：换回原工作区后，home 还是原来那个会话。决定：按推荐（主人 2026-12-01）。
+- **D2　删除请求时，Memory 直接对 Core 的 `records` 表执行 SQL**（`batch.ts:133-136`：`store.db.prepare('DELETE FROM records WHERE kind=? AND id=? AND value=?')`）。外层用的是公开的 `store.transaction()`，也没有改 `src/core/storage.ts`。但 `CoreStore` 没有删除接口（`src/core/storage.ts:169-188` 只有 `get`、`put`、`all`、`transaction`），所以 Memory 自己写了 SQL，依赖 Core 的表结构和 `canonical` 编码。这是仓库里第一处在 Core 之外写 `records` 表的 SQL。现在的写法是对的：`canonical` 和 `put` 是同一套编码，同一个连接、同一个事务。推荐：**在 `CoreStore` 加一个按值比较后删除的方法 `deleteIf(kind, key, expected)`**（约 3 行，不改格式，`storage.ts` 是高风险文件，要你同意），`batch.ts` 改为调用它，单独一个提交。另一种做法：保留现在的写法，在 architecture 第 4 节这个 kind 那一行注明「Memory 按值比较后直接删除」。决定：按推荐（主人 2026-12-01），本次返工可以改 `src/core/storage.ts`，只加这一个方法。
+
+#### 建议修（不影响合并）
+
+- B5｜改过回顾时间后，「立即执行」的回顾（`alarm.js:100-105` 的 `reviewOf` 返回 `{at: now}`）补待办时可能归到另一天。例如 15 日的回顾逾期未发，Life 暂停期间 16 日 17:00 改了时间，启动扫描会从 17:00 推出 16 日。这要同时满足「逾期」和「暂停期间改时间」，比较少见，后果是 16 日多一次提前回顾。`wakes.jsonl` 没有 `reviewDay`，要彻底修就得改它的格式或者读原生输入，留到以后。
+- B4｜宿主压缩的 `compaction/end` 已经在内存里、刷盘失败时，`clearSatisfiedRequests()` 按内存里的事件删了请求。之后再崩溃，就会少这一次提前整理，仍然按轮数和闲置阈值整理，和方案第 157 行已接受的窄窗口同一类。可以在删除前先 `flush` 会话，刷盘成功再删。
+- B4｜`run()` 在 `await memory.prepare()` 期间，宿主刚好手动压缩了一次，之后仍会调 `compactNow()`（`batch.ts:307,321`）。正常情况下会返回空，可以在调用引擎前复核一次请求和检查点。
+- B3｜祖先目录在复核和写入之间被替换时，快照仍可能写到绑定之外（`review-snapshot.ts:34,54,58`）。`EEXIST` 时胜出的文件如果在最终复核前消失，会返回一个不存在的路径。按现在伙伴的工具面，这种情况不会发生，留作加固。
+- 快照同步读取整个文件，没有上限；Memory 每秒为未满足的请求扫一遍整段日志，可以只看 `afterSeq` 之后的部分。`putBackReview()` 和 `finishReview()` 的 60 秒和次数计算可以合并成一处。
+- 方案第 4 行的状态还写着「待执行」；「概念与扩展检查」里的 `selfSnapshot` 写明是第二层注入第一层的可选回调。
+- 执行结果补两条证据边界：C6-5 的压缩事件是夹具拼装的，验证的是 Memory 如何消费宿主证据；C6-4 在换绑前已中止原回顾，验证的是待办隔离和换回续做。
+
+#### 合并时由 Claude 处理
+
+- B1 的架构措辞已在 B7 写准（`docs/architecture.md:1002`），不用再改。
+- `vendor/dsh-world/lib/worldSwitch.js` 和副本 `src/world/life/alarm.js` 一致：两份 `alarm.js` 只有 `timeContext` 的导入行不同，`DEFAULT_REVIEW_TIME`、`validClockTime` 没有改。
+- 故障家族：B5 凌晨归日的修复属于「日记与回顾链路」（原日期归属），要登记为第 5 批。这个家族已超过 3 批，按规则要补一次复盘；B2 已登记新的一族。
+- `docs/product.md:658` 还说 vendor 里的 `lookBack`、`keepSelfCopy` 等着接管，已经过期，删掉这句。
+
+#### Claude 核实记录
+
+- 范围：`git diff --stat 9c95f03..HEAD` 共 18 个源码和文档文件，加上 `dist/src` 的 6 个文件，都在 B2–B7 的允许清单里；`vendor/` 和 `src/core/storage.ts` 没有改动。
+- 测试：没有删除、跳过或放宽断言；`C1-PRESET-20` 只按方案改了回顾分支的一条断言。
+- B2：`steering` 在 `expect()` 返回后、`say()` 之前置真；`messageId` 在 `expect()` 之前取到，所以 `expect()` 写盘失败时能清掉这条消息的 `delivering` 和 `reviewWake`。已交给 `say()` 的消息走 `reconcile()`，三个去向都对。`recoveringAtStartup` 只换了回顾的判断依据。`neverRan` 新加的 `earlyStop.ownTurnFailed()` 只是清标记，不配对调用也没有副作用。
+- B3：半成品清理、硬链接 `EEXIST`、`companionWritingFile` 前后复核都按方案实现。
+- B4：kind 和值的字段与方案一致：`{"version":1,"sessionId","requestedAt","afterSeq"}`，`afterSeq = session.seq - 1`；`arch/storage.json` 按 `companion-compaction-material` 的写法登记为「原位例外」。正常完成时，在同一个 `store.transaction` 里写 `native-summary-memory`、扣轮次、写 `lastSummary`、删请求；按读到的值删除，保留更新的请求。
+- B5：凌晨归日改成和 `nextReview` 同一条日期规则；C6-1..6 已在 `tests/behavior-list/index.json` 登记，都用真实插件夹具，没有只断言 mock 的。
+- 快测（在 worktree 里，构建后 `dist` 没有变化）：`pnpm run build` 通过；方案列的四个文件，加上 `review-driver`、`policy-life`，共 88 项通过、0 失败；`pnpm run check:arch` 通过，基线新增和消失都是 0。完整行为清单、`test:native-life` 和包检查没有重跑，沿用执行结果；C4 由主人在终端跑。
+- 用户能看到的变化：回顾投递失败时，故障从「每日回顾没送到，N 分钟后重试」改为沿用 `finishReview` 现有的「日记 X 尚无成功写入回执（原因）；保留补写任务」；快照故障沿用原来的文案。照用。
+- 未手动验证：这一段没有界面，真实回顾流程留给发 rc 后在隔离机上验收。
