@@ -71,7 +71,7 @@
 
 **T1 —— 记录表和记录协议（Python 适配层）**
 
-- `src/memory/provider.py` 的 `MemoryPort` 建六张 Her World 自己的表，建表和写入都走 `service.db.transaction()`，跨语句读走 `exclusive()`，DDL 逐条执行（不用 `executescript()`）；不写进 Mnemosyne 的 `schema_migrations`。每张表都带 `workspace_id`：
+- `src/memory/provider.py` 的 `MemoryPort` 建七张 Her World 自己的表，建表和写入都走 `service.db.transaction()`，跨语句读走 `exclusive()`，DDL 逐条执行（不用 `executescript()`）；不写进 Mnemosyne 的 `schema_migrations`。每张表都带 `workspace_id`：
   - `pet_record`：`(workspace_id, record, key)` 唯一；`record` 取 `diary`（键是日期）、`self`（键固定 `self`）、`self-snapshot`（键是日期）；当前版本号、当前原始字节（BLOB）、`sha256`、`nonempty`（解码后去空白不为空）、最后写入的请求号、来源（`migrated`、`review`、`owner`、`console`、`restore`、`reupgrade`）、时间。
   - `pet_record_version`：每个版本一行，原始字节、散列、请求号、来源，只增不改。
   - `pet_record_request`：请求号 → 输入摘要和结果；同号同载荷重放返回原结果，同号不同载荷拒绝（语义参照 Core `mutate` 的请求摘要，`src/core/storage.ts:169-203`）。
