@@ -52,8 +52,9 @@ Her World（npm 包 `her-world`）是跑在 DSH 里的伙伴插件：同一个�
 本文件没注明出处的约定和规则都来自 dev-kit 项目模板（`~/Developer/dev-kit/`）；项目自己的在条目末尾注明出处（G7）。
 
 - 快测：`pnpm run build`，然后 `node --test <受影响的测试文件>`；改了 `arch/` 或模块依赖再跑 `pnpm run check:arch`。行为清单：`pnpm run build && pnpm run test:behavior-list`。
-- 测试按一个人用的项目定量（[决定](docs/decisions.md#test-scope-solo)）：合并前跑受影响快测和行为清单；[全量门禁](docs/development.md#全量验证与发布)由发布工作流跑；C4 只在改了持久格式时跑、只测主人装着的版本；同一提交已通过的检查不重跑。
-- 常规改动由 Claude 一层审查后合并；大改保留 Codex 只读审查加 Claude 核实两层。
+- 测试按一个人用的项目定量（[决定](docs/decisions.md#test-scope-solo)、[前期从简](docs/decisions.md#keep-it-simple)）：合并前跑受影响快测和行为清单；[全量门禁](docs/development.md#全量验证与发布)由发布工作流跑；改了持久格式时，最多对主人装着的那一个版本做一次 C4 直接换包，没通过就记下、不挡发布；不跑回退演练、恢复旧备份、旧包矩阵和真实副本检查；同一提交已通过的检查不重跑。
+- 前期测试阶段方案从简：只为主人日常会碰到的情况设计；崩溃窗口、降级回退、旧数据兼容写成已知限制，出问题再修；大改方案挑刺最多一轮（[决定](docs/decisions.md#keep-it-simple)）。
+- 常规改动由 Claude 一层审查后合并；大改保留 Codex 只读审查加 Claude 核实两层。挑刺和审查只采纳会让日常使用出错的意见。
 - 正式版只在阶段完成、主人测过测试版后发；试用发 `-rc.N` 测试版（npm `next`、GitHub 预发布），不方便时才打[本机测试包](docs/development.md#本机测试包)（[决定](docs/decisions.md#release-on-stage)）。触发发布前本机先跑 `pnpm run check:release` 和 `check:package`。
 - Codex 在 `codex/*` worktree 里不开沙箱运行（`codex exec --dangerously-bypass-approvals-and-sandbox`），自己跑检查、提交到本分支（主人 2026-11-30 决定）。提示词写明边界：不读 `~/.dsh` 等真实数据，不改全局依赖和运行时，不动主人在用的 DSH，不碰别的分支，不合并、不推送。
 - 沙箱里跑门禁或行为清单时，拒绝本机回环、拒绝 `/bin/ps`、Electron 退出 `SIGABRT`、`mkdtemp EPERM` 都记为环境失败，换到沙箱外复跑（[开发说明](docs/development.md#全量验证与发布)）。
