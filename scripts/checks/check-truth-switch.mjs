@@ -12,6 +12,8 @@ import {open} from './lib/c4-profile.mjs';
 import {launch, profileEnvironment} from './lib/c4-run.mjs';
 import {compactEntries} from './lib/c4-compaction.mjs';
 import {rawLog, talk} from './lib/c4-sessions.mjs';
+import {extractCandidateScripts} from './lib/c5-offline.mjs';
+import {exerciseRestore,runRestoreCases} from './lib/c5-restore.mjs';
 
 const executable = fileURLToPath(import.meta.url);
 const initial = new Map(Object.entries(truthSamples).map(([k,v])=>[k,Buffer.from(v)]));
@@ -108,8 +110,11 @@ async function exercise(p, state, input, crash) {
   const records=host.records.forWorkspace?.(p.workspace.id);
   if (records) {
     assert.ok(await records.awaitWriteReady() && records.ready,'C5_RECORDS_NOT_READY');
-    assert.equal(records.mode, ['hot','file'].includes(stage) ? 'file' : 'bank');
+    assert.equal(records.mode, ['hot','file','seed-person'].includes(stage) ? 'file' : 'bank');
   }
+  if (input.restore && !stages.includes(stage))
+    return exerciseRestore(p,state,stage,records,{oldRead,checkBankRecords,checkExports,evidence,writeRecord,
+      self,diary,snapshot,nextDiary,initial});
   if (!input.withoutBank) await evidence(p,state);
   switch(stage) {
     case 'hot':
@@ -250,6 +255,7 @@ async function matrix() {
     const app='/Applications/DeepSeek Harness.app/Contents';
     const candidate=pack(values.candidate,'candidate',false,output,env);
     packages.push(candidate);
+    const scripts=extractCandidateScripts(candidate,output,env);
     await using resources = new AsyncDisposableStack();
     const capture=await captureServer({reply:meta=>meta.reply});
     resources.defer(capture.close);
@@ -257,13 +263,14 @@ async function matrix() {
     resources.defer(probe.close);
     assert.equal((await probePort(probe.port)).code,'connected');
     for (const [i,tag] of tags.entries()) {
-      active={tag,stage:'pack'};
+      active={tag,stage:'pack',route:'直接换旧包'};
+      let baseline, deps;
       try {
         const official=tag==='v0.6.0';
-        const baseline=pack(official ? values['official-v060'] : tag,'baseline-'+i,!official,output,env);
+        baseline=pack(official ? values['official-v060'] : tag,'baseline-'+i,!official,output,env);
         assert.equal(baseline.version,tag.slice(1));
         packages.push(baseline);
-        const deps=prepareDependencies(output,env,baseline,candidate);
+        deps=prepareDependencies(output,env,baseline,candidate);
         for (const withoutBank of [false,true]) {
           await using profile = new AsyncDisposableStack();
           const dir=realpathSync(mkdtempSync(join(tmpdir(),'her-world-c5-profile-')));
@@ -271,7 +278,7 @@ async function matrix() {
           fixture(dir);
           let selected;
           for (const stage of withoutBank ? ['baseline','file','file-old'] : stages) {
-            active={tag,stage,withoutBank};
+            active={tag,stage,withoutBank,route:'直接换旧包'};
             const pkg=older.has(stage) ? baseline : candidate;
             if (pkg!==selected) install(dir,pkg,deps,env);
             selected=pkg;
@@ -281,6 +288,13 @@ async function matrix() {
         }
       } catch(error) {
         checks.push({...active,status:'失败',detail:error.message});
+      }
+      if (deps) {
+        await runRestoreCases({tag,baseline,candidate,app,scripts,env,deps,
+          run:(dir,pkg,stage,scenario,extra)=>runC5Stage({app,dir,pkg,stage,capture,probe,output,
+            label:[i,'restore',scenario,stage,extra?.repeat?'repeat':null].filter(x=>x!==null).join('-'),extra:{restore:true,...extra}}),
+          record:row=>checks.push({...row,route:'恢复旧备份'}),
+        });
       }
       save(result,{packages,checks,hosts:{'0.2.2-rc.5':'已运行','0.2.2-rc.1':'未适用'}});
     }
