@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
-import {closeSync,copyFileSync,mkdirSync,mkdtempSync,openSync,readFileSync,readdirSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
+import {closeSync,copyFileSync,mkdirSync,mkdtempSync,openSync,readFileSync,readdirSync,realpathSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {promisify} from 'node:util';
@@ -84,4 +84,19 @@ test('记录迁移检查点逐份读回，输出、stderr 和日志均无合成�
   const refusedResult=JSON.parse(refused.stdout);
   assert.equal(refusedResult.ok,false);
   assert.deepEqual(refusedResult.codes,['already-switched']);
+
+  const manifest=join(profile,'package.json'), outside=join(root,'outside-profile.json');
+  renameSync(manifest,outside);
+  const original=readFileSync(outside);
+  symlinkSync(outside,manifest);
+  try {
+    const rejected=await run(process.execPath,args,{timeout:20_000}).catch(error=>error);
+    assert.equal(rejected.code,1);
+    assert.equal(rejected.stderr,'');
+    assert.deepEqual(JSON.parse(rejected.stdout).codes,['outside-copy']);
+    assert.deepEqual(readFileSync(outside),original);
+  } finally {
+    rmSync(manifest);
+    renameSync(outside,manifest);
+  }
 });

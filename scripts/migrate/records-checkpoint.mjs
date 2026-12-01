@@ -56,8 +56,11 @@ function preflight(dir, installation) {
   const receipt=read(localPath(dir,join(installation,'installation.json'),false));
   requireCode(receipt.status==='installed' && receipt.packageInstalled===true && receipt.profileDir===profile,
     'invalid-installation');
-  for (const path of [workspace,profile,pkg,join(workspace,'storage'),join(dir,'tmp'),join(dir,'home'),join(dir,'agents')])
+  for (const path of [workspace,profile,dirname(pkg),pkg,join(workspace,'storage'),join(dir,'tmp'),
+    join(dir,'home'),join(dir,'agents')])
     localPath(dir,path,true);
+  localPath(dir,join(profile,'package.json'),false);
+  verifyTree(dir,pkg);
   requireCode(!existsSync(join(dir,'dsh/cordis.patch.yml')),'unexpected-profile-patch');
   const config=receipt.config;
   const core=join(workspace,'.chatpet/data/core');
