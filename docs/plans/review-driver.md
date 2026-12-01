@@ -115,8 +115,12 @@
   2. 消息**已入队、还没准入**（`steer` 成功、`flush` 在原生 `user/message` 之前抛错）→ 不重投，只出现一条同日回顾，准入后正常结算。
   3. 消息**已准入**（原生 `user/message` 已有、`flush` 抛错）→ 保留 `reviewWake`，轮次结束按原消息结算（现有行为，作为回归）。
 - 修法：
-  - `sayOwn` 的失败分支复用 `reconcile` 判断投递去向的同一套逻辑（`queued()` 和按原消息查原生日志，`runtime.js:145,249-284`），分成「已准入」「仍在队列」「确认没送入」三种；只有「确认没送入」才放回任务，并删掉同一消息的 `reviewWake`（和 `neverRan` 一致，`:217-243`）。版本比较只对带规划版本的任务做。
-  - 回顾的重试用 `pendingReviews[].retryAt`（`nextJob()` 已按到期时间和闹钟比较，`:318-322`），不再调用和闹钟共用的投递退避 `timer.failed()`（`alarmTimer.js:9`），也不再把放回的回顾写进 `state.review`（会覆盖下一次日程）。重试间隔沿用日记补救的 60 秒（`runtime.js:668`），次数沿用 `planningRepairAttempts`。
+  - `sayOwn` 的失败分支（`runtime.js:575-596`）改为直接调用 `reconcile(agent)`（`:249-284`），不另写一套判断。`reconcile` 已经覆盖全部去向：原生日志里有这条消息 → `confirmed()`（已准入）；还在队列（`queued()`，`:155`）**或会话仍在运行**（`agent.status === 'running'`，一轮可能已把消息取出、还没开始第一步）→ 保留 `delivering` 并 `watchStall`，之后由轮次事件结清：原生 `user/message` 到达走 `confirmed()`，轮次结束时消息不在队列走 `neverRan()`（`:1082-1088`）；两者都不是 → `neverRan()`，删掉同一消息的 `reviewWake` 再放回（`:217-243`）。具体做法：
+    - `agent` 提到 `try` 外；`messageId` 在调用 `expect` **之前**记下，这样 `expect` 落盘失败也算「没送入」，同一消息的 `reviewWake` 一并清掉。
+    - `messageId` 已有、`agent` 已有、`state.delivering?.messageId === messageId` → `await reconcile(agent)`；`delivering` 已不是这条（事件回调已经 `confirmed()` 或结清）→ 不放回，保留 `reviewWake`，`timer.arm()`。
+    - 还没拿到 `agent` 或 `messageId`（`home.open()` 或 `take()` 之前失败）→ 按「确认没送入」放回。
+    - 原来按规划版本判断的分支删掉：版本变化的处理已在 `neverRan` 里（`:223-229`，只对带 `planRevision` 的任务比较），问候的语义不变；修后问候在「仍在队列」时也不再重投（原来同样会重复，顺带修正，B2 测试加一条问候的回归）。
+  - 回顾「确认没送入」的放回（`sayOwn` 的放回闭包 `:711` 和 `neverRan` 的回顾分支 `:236-237` 两处，抽成同一个函数）在 Her World 配置下（注入了 `reviewDiaryStatus`）改用 `pendingReviews[].retryAt`（`nextJob()` 已按到期时间和闹钟比较，`:318-322`）：不再调用和闹钟共用的投递退避 `timer.failed()`（`alarmTimer.js:9`），也不再把放回的回顾写进 `state.review`（会覆盖下一次日程）。重试间隔沿用日记补救的 60 秒（`runtime.js:668`），次数沿用 `planningRepairAttempts` 并累加该日期的 `attempts`；次数用完就删 `retryAt`、写 `failure`，等下一次日程（和 `finishReview` 的技术失败分支 `:672-680` 同口径）。没注入 `reviewDiaryStatus` 时保持原行为（写回 `state.review` 加 `timer.failed()`）。
   - 规划闹钟走独立的 `send()`，语义不变（Codex 已模拟带版本的失败，修改前后一致）。
 - 故障家族：按[换家安全点复盘](../product.md#换家安全点的-g3-复盘)的检查点，先列出 `reviewWake` 从写下到结清的每一步和每一步的改写者，写进 `docs/product.md`「故障家族」，记为新的一族「回顾在途凭证与实际投递一致」，注明和换家安全点同属「在途凭证」，换家判断依赖它（`plugin.ts:888-897`）。
 
@@ -136,11 +140,10 @@
 - 新增 Core 记录 kind `review-compaction-request`，键是会话 ID，拥有者和唯一写入者 Memory，物理容器 Core records；登记 `arch/storage.json`（Core 容器、Memory 写入者、`原位例外`，写法同 `companion-compaction-material`，`arch/storage.json:20-29,45-52`），跑 `pnpm run check:arch`。值：
 
   ```json
-  {"version": 1, "sessionId": "…", "day": "2026-11-30", "messageId": "…回顾消息",
-   "requestedAt": "…", "afterSeq": 123}
+  {"version": 1, "sessionId": "…", "requestedAt": "…", "afterSeq": 123}
   ```
 
-  `afterSeq` 是请求时该会话最后一个事件的序号。旧版按 kind 精确查询（`src/core/storage.ts:169-181`），不读不删，降级期间原样保留。
+  `afterSeq` 是请求时该会话最后一个事件的序号，由 Memory 在回调里取 `ctx.agents.get(id)?.session.seq - 1`；拿不到会话就不写记录（没有会话也压不了）。不存回顾日期和消息 ID：现有接口 `afterReview()` 无参、`requestReviewCompaction(sessionId)` 只给会话 ID（`src/world/life/runtime.d.ts:28`、`src/core/native/conversation.ts:169-174`），这两个值只用于排查，不值得为它改 Core 接口。旧版按 kind 精确查询（`src/core/storage.ts:169-181`），不读不删，降级期间原样保留。
 - `src/memory/batch.ts`：
   - `requestReviewCompaction` 收到请求时写这条记录（同一会话新请求覆盖旧请求）；内存 `reviews` 集合（`:127-131`）删掉，`due` 判定（`:358-394`）改读记录，`isRunningLifeHome` 条件和「有待处理轮次才整理」的现有契约不变，所以不建零轮行，`M2A-17` 的「无待处理轮次时不建行」照旧成立。
   - **满足的判定**按宿主事件，不比时钟：该会话日志里在 `afterSeq` 之后有一组已提交的原生压缩（复用 `committedSummary` 的核对：同 `compactionId` 的成功 `compaction/end`、摘要和紧邻的替换检查点，`:103-120`）。Bank 摘要 `withheld` 也算满足——目标是生活会话已整理。
