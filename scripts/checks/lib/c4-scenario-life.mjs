@@ -141,6 +141,17 @@ function reviewPaths(p, day) {
   return {records, self:join(records,'self.md'), snapshot:join(records,'self.history',day+'.md'), diary:join(records,'diary',day+'.md')};
 }
 
+async function saveReviewSelf(p, file, text, requestId) {
+  const records = p.host.records.forWorkspace?.(p.workspace.id);
+  if (!records) return writeFileSync(file,text);
+  assert.ok(await records.awaitWriteReady(), 'RECORDS_NOT_READY');
+  const key = {record:'self',key:'self'};
+  const expected = (await records.read(key))?.version ?? '0';
+  const receipt = await records.write({...key,expected,requestId,bytes:Buffer.from(text),source:'console'});
+  assert.equal(receipt.status,'written');
+  assert.equal(receipt.exported,true);
+}
+
 // Start from the supported cut between expect() and steer(). The installed
 // candidate recovers that due job on the old home and makes the actual write.
 async function seedReview(p, old) {
@@ -150,7 +161,7 @@ async function seedReview(p, old) {
   due.setHours(23, 0, 0, 0);
   const day = formatLocalTime(due, life.timeZone).slice(0,10), at = due.toISOString();
   const files = reviewPaths(p, day);
-  writeFileSync(files.self, originalSelf);
+  await saveReviewSelf(p, files.self, originalSelf, 'c4-self-before-review');
   const {preferences} = await life.snapshot(ws);
   await life.settings(ws, preferences, {...preferences, review:'23:00', compactAfterReview:false});
   store.update(state => {
@@ -168,7 +179,10 @@ async function seedReview(p, old) {
     const {reviewWake, pendingReviews} = store.read();
     if (reviewWake?.day === day && !checkpoint) {
       checkpoint = {reviewWake, pendingReviews};
-      return {id:'c4-diary-write', name:'write', input:{file_path:files.diary, content:diaryText}};
+      const recordTool = typeof p.host.records.forWorkspace === 'function';
+      return recordTool
+        ? {id:'c4-diary-write', name:'pet_diary_write', input:{day,text:diaryText}}
+        : {id:'c4-diary-write', name:'write', input:{file_path:files.diary, content:diaryText}};
     }
     return {text:'SYNTHETIC_C4_REVIEW_DONE'};
   };
@@ -182,11 +196,11 @@ async function seedReview(p, old) {
   assert.equal(checkpoint.reviewWake.sessionId, old.id, 'REVIEW_USED_WRONG_HOME');
   assert.ok(checkpoint.pendingReviews.some(item => item.day === day), 'REVIEW_PENDING_DATE_MISSING');
   assert.equal(readFileSync(files.diary, 'utf8'), diaryText, 'NATIVE_DIARY_WRITE_MISSING');
-  writeFileSync(files.self, laterSelf);
+  await saveReviewSelf(p, files.self, laterSelf, 'c4-self-after-review');
   // Restore only the two fields actually sampled before the native write. All
   // tool events, diary bytes, snapshot and delivery journal stay as produced.
   store.update(state => Object.assign(state, checkpoint));
-  return {day, at, ...checkpoint};
+  return {day, at, recordTool:typeof p.host.records.forWorkspace === 'function', ...checkpoint};
 }
 
 export const diary = {
@@ -214,7 +228,13 @@ export const diary = {
     const {companionWritingScope} = await p.fromPackage('core/companion-foundation.js');
     const scope = companionWritingScope(p.ctx, p.host);
     assert.ok(scope, 'REVIEW_WRITING_SCOPE_UNAVAILABLE');
-    assert.equal(reviewDiaryStatus(p.host, scope, day, old.session, reviewWake.messageId), 'written', 'NATIVE_DIARY_WRITE_MISSING');
+    const records = p.host.records.forWorkspace?.(p.workspace.id);
+    if (records) {
+      assert.ok(await records.awaitWriteReady(), 'RECORDS_NOT_READY');
+      assert.equal(reviewDiaryStatus(records,p.host.workspace.storageId(),day,old.session,reviewWake.messageId),
+        'written','NATIVE_DIARY_WRITE_MISSING');
+    } else assert.equal(reviewDiaryStatus(p.host, scope, day, old.session, reviewWake.messageId),
+      receipt.recordTool ? 'existing' : 'written', 'NATIVE_DIARY_WRITE_MISSING');
     return {day, messageId:reviewWake.messageId, admissions:inputs.length, wake:wakesAt(store, at, 'review')[0],
       pendingDates:pendingDate.length, snapshotPreserved:true};
   },
