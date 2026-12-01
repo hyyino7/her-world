@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import {talk} from './c4-sessions.mjs';
 import {alarm, delivered, diary} from './c4-scenario-life.mjs';
-import {runMaterialRoundtrip} from './c4-compaction.mjs';
+import {runMaterialRoundtrip, runReviewCompactionRoundtrip} from './c4-compaction.mjs';
 import {extractDistillRoundtrip} from './c4-data.mjs';
 
 const cases = {'alarm-not-due':alarm, 'delivered-unsettled':delivered, 'diary-before-completion':diary,
-  'compaction-material':{run:runMaterialRoundtrip}, 'extract-distill':{run:extractDistillRoundtrip}};
+  'compaction-material':{run:runMaterialRoundtrip}, 'extract-distill':{run:extractDistillRoundtrip},
+  'review-compaction-no-old-replacement':{run:(phase,p,state)=>runReviewCompactionRoundtrip(phase,p,state,false)},
+  'review-compaction-old-replacement':{run:(phase,p,state)=>runReviewCompactionRoundtrip(phase,p,state,true)}};
 export const scenarioIds = Object.keys(cases);
 // Each case keeps one directory across all six cold installs. Roll back both
 // before settlement and after the candidate has actually committed a new home.
