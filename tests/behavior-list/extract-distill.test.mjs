@@ -118,6 +118,7 @@ test('EX-4 错引文、撤回、电视和生活信封都不能当证据', async 
   });
   await f.enable();
   const home = await f.home();
+  await until(()=>f.life.runtime,'记录就绪后 Life 启动',1200);
   await f.life.runtime.deliver();
   const delivered = () => f.sent.find(row => row.source.facts?.some(source => source.id===fact.id));
   await until(delivered,'Life 投递合成照料事实',1200);
@@ -166,7 +167,13 @@ test('EX-6 撤回独立条目时人物卡和原话继续有效', async t => {
   const f = await setup(t);
   const {b,factB,person} = await linkedRecords(f);
   const turn = await begin(f,'只撤回纸船事实。');
+  const day=formatLocalTime(new Date(),f.host.records.timeZone).slice(0,10);
+  assert.match(await f.tool(turn,'pet_self_write',{expected_version:'0',text:'这是独立的自述。'}),/已保存/);
+  assert.match(await f.tool(turn,'pet_diary_write',{day,text:'这是独立的日记。'}),/已保存/);
+  const paths=['self.md','diary/'+day+'.md'].map(name=>join(f.repo,'.chatpet',name));
+  const exports=paths.map(path=>readFileSync(path));
   await forget(f,turn,factB.memoryId,factB.revision);
+  assert.deepEqual(paths.map(path=>readFileSync(path)),exports);
   await assert.rejects(detail(f,factB.memoryId), {status:409});
   assert.equal((await detail(f,person.memoryId)).memory.id,person.memoryId);
   assert.ok(quoteFor(await browse(f,turn),b).ref);

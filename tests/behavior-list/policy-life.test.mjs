@@ -100,7 +100,7 @@ async function reviewFiles(t, now = new Date(2026,10,13,12).toISOString()) {
   return {f,home,diary,setCwd:value=>{cwd=value;},
     begin:day=>f.begin(home.id,createUserMessage({source:{kind:'dsh-world-life',purpose:'review',reviewDay:day},
       content:[{type:'text',text:'Synthetic review'}]})),
-    prepare:(turn,path)=>f.prepareTool(turn,'write',{file_path:path,content:'Fixture diary'}),
+    prepare:(turn,path,tool='read')=>f.prepareTool(turn,tool,{file_path:path,content:'Fixture diary'}),
   };
 }
 
@@ -110,16 +110,24 @@ test('回顾文件守卫按 cwd 解析，以原 token 复核软链并在主人�
   const self = await prepare(active,'.chatpet/self.md');
   assert.equal(self.check(),undefined);
   await self.finish();
+  for (const tool of ['write','edit']) {
+    const exported = await prepare(active,'.chatpet/self.md',tool);
+    assert.match(exported.check(),/不能直接改/);
+    await exported.finish();
+  }
   const denied = await prepare(active,'.chatpet/data/life/life.json');
   assert.match(denied.check(),/仅访问/);
   const owner = input('user');
   home.steer(owner);
   await f.step(active,[owner]);
-  assert.equal(denied.check(),undefined,'The ordinary owner turn retains DSH file permissions');
+  assert.match(denied.check(),/范围已变化/,'接管后不能复用旧回顾的读取令牌');
   await denied.finish();
   const allowed = await prepare(active,'.chatpet/data/life/life.json');
-  assert.equal(allowed.check(),undefined);
+  assert.equal(allowed.check(),undefined,'主人轮次可重新按原生权限读取');
   await allowed.finish();
+  const stillProtected = await prepare(active,'.chatpet/self.md','write');
+  assert.match(stillProtected.check(),/不能直接改/);
+  await stillProtected.finish();
   await f.end(active);
 
   active = await begin('2026-11-12');
@@ -146,7 +154,7 @@ test('回顾文件守卫按 cwd 解析，以原 token 复核软链并在主人�
 });
 
 test('历史补写在原生分发前出现已有日记时复核拒绝覆盖',async t=>{
-  const {f,diary,setCwd,prepare} = await reviewFiles(t,beforeReview);
+  const {f,diary} = await reviewFiles(t,beforeReview);
   const {home,message} = await nextReview(f,t), day = message.source.reviewDay;
   await f.end(await f.begin(home.id,message),'aborted');
   t.mock.timers.tick(24*3_600_000);
@@ -158,13 +166,10 @@ test('历史补写在原生分发前出现已有日记时复核拒绝覆盖',asy
   assert.ok(retry);
   const active = await f.begin(reopened.id,retry), filename = day+'.md';
   assert.equal(f.host.native.isAutonomous(reopened.id),true);
-  // Resolve in the current tool cwd so the Core guard must recheck its prepared path.
-  setCwd(diary);
-  const item = await prepare(active,filename);
-  assert.equal(item.check(),undefined);
-  writeFileSync(join(diary,filename),'An existing historical diary');
-  assert.match(item.check(),/历史日记已经存在/);
-  await item.finish();
+  const path=join(diary,filename);
+  writeFileSync(path,'An existing historical diary');
+  assert.match(await f.tool(active,'pet_diary_write',{day,text:'Must not replace the historical diary'}),/已经合上/);
+  assert.equal(readFileSync(path,'utf8'),'An existing historical diary');
   await f.end(active,'aborted');
 });
 
@@ -222,9 +227,12 @@ async function review(t,options={}){
   }));
   const {home,message}=await nextReview(f,t,options.compactAfterReview);
   const day=message.source.reviewDay;
-  if(options.memory)await prepareMemory(f,home.id);
+  if(f.service('petMemory'))await prepareMemory(f,home.id);
   const active=await f.begin(home.id,message);
-  await f.tool(active,'write',{file_path:join(f.repo,'.chatpet/diary',day+'.md'),content:'Synthetic review diary'});
+  const text='Synthetic review diary';
+  assert.match(await f.tool(active,'pet_diary_write',{day,text}),/已保存/);
+  assert.equal((await f.host.records.forWorkspace('world').read({record:'diary',key:day})).text,text);
+  assert.equal(readFileSync(join(f.repo,'.chatpet/diary',day+'.md'),'utf8'),text);
   await f.end(active,'completed',footer('Review'));
   return {f,calls,home};
 }
@@ -325,6 +333,14 @@ test('回顾压缩设置关闭、Memory 关闭、非 home 或无待处理轮次�
     assert.equal(f.host.workspace.runtime.store.get('memory-batch',home.id),undefined);
     assert.deepEqual(calls,[]);
   });
+  await t.test('有 Bank 且关闭 Memory 组件',async sub=>{
+    const {f,calls,home}=await review(sub,{memory:true,memoryComponent:false,compactAfterReview:true});
+    assert.equal(f.host.native.memoryFor(home.id),undefined);
+    assert.equal(f.host.records.forWorkspace('world').mode,'bank');
+    sub.mock.timers.tick(1000);
+    assert.equal(f.host.workspace.runtime.store.get('memory-batch',home.id),undefined);
+    assert.deepEqual(calls,[]);
+  });
   await t.test('无待处理轮次',async sub=>{
     const calls=[];
     const f=await fixture(sub,{policy:true,life:true,memory:true,economy:false,intervals:true,async compactNow(agent){calls.push(agent.id);return null;}});
@@ -412,7 +428,9 @@ test('Life 与回顾在同一 home 留下可跨重启查证的记忆',async t=>{
   assert.equal(review.home.id,home.id);
   const path=join(f.repo,'.chatpet/diary',review.message.source.reviewDay+'.md');
   const writing=await f.begin(home.id,review.message);
-  await f.tool(writing,'write',{file_path:path,content:'Synthetic diary after Life.'});
+  const day=review.message.source.reviewDay, text='Synthetic diary after Life.';
+  assert.match(await f.tool(writing,'pet_diary_write',{day,text}),/已保存/);
+  assert.equal((await f.host.records.forWorkspace('world').read({record:'diary',key:day})).text,text);
   await f.end(writing,'completed','Synthetic review recorded in Memory');
   const reviewSource=assertObservation(f,home.id,review.message.id,'virtual_action','fish');
   const reply=assertObservation(f,home.id,null,'model_interpretation','fish');
@@ -421,7 +439,9 @@ test('Life 与回顾在同一 home 留下可跨重启查证的记忆',async t=>{
   await f.restart();
   assert.equal((await f.home()).id,home.id);
   assert.equal(createSession.mock.callCount(),0);
-  assert.equal(readFileSync(path,'utf8'),'Synthetic diary after Life.');
+  assert.equal(readFileSync(path,'utf8'),text);
+  assert.ok(await f.host.records.forWorkspace('world').awaitWriteReady());
+  assert.equal((await f.host.records.forWorkspace('world').read({record:'diary',key:day})).text,text);
   await prepareMemory(f,home.id);
   assert.deepEqual(assertObservation(f,home.id,null,'model_interpretation','fish'),reply);
   const received=assertObservation(f,home.id,owner.id,'owner_statement','owner');

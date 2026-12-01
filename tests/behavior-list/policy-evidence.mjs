@@ -24,8 +24,12 @@ export function assertObservation(f,sessionId,messageId,origin,actorId,attributi
   return source;
 }
 export async function nextReview(f,t,compactAfterReview=false) {
-  const homeId=(await f.home()).id;
-  await ownerPlan(f,[],homeId);
+  const homeAtStart=await f.home();
+  // The synthetic host queues Life input without running it. Settle the
+  // arrival before advancing the clock and discarding the inbox on restart.
+  const greeting=()=>homeAtStart.inbox.nextStep.find(row=>row.source?.purpose==='first');
+  await until(greeting,'新家的第一句话到达原生 home');
+  await ownerPlan(f,[],homeAtStart.id,greeting());
   const preferences=(await f.life.snapshot('world')).preferences;
   await f.life.settings('world',preferences,{...preferences,review:'23:00',compactAfterReview});
   t.mock.timers.tick(61_000);
