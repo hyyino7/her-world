@@ -958,8 +958,14 @@ async function exerciseBasicCheckpoints({ctx,host,workspace,wire,open,send,port,
       await send(agent,'撤回区间外的一项之后继续。');
       assert.ok(checkpoint(),JSON.stringify(proof));
       await withdraw(inside);
+      const afterWithdrawal = wire.posts.length;
+      // A new pressure compaction may run in this turn. Give it distinct text so
+      // the assertion can identify the withdrawn checkpoint on the wire.
+      wire.setSummary(() => '这是撤回后新生成的合成摘要。');
       await send(agent,'撤回区间内的一项之后继续。');
       assert.ok(!checkpoint(),route);
+      for (const post of wire.posts.slice(afterWithdrawal).filter(row=>row.session===agent.id && row.compaction))
+        assert.ok(!JSON.stringify(post.body.messages).includes(text),route);
     } finally { await handle.dispose(); }
   }
 }
