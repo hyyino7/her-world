@@ -31,7 +31,10 @@ export function c5Offline(dir, app, scripts, env, baseline) {
   const setup=(args)=>cli(binary,join(scripts,'install-dsh.mjs'),[
     ...args,'--dsh-app',dirname(app),'--dsh-home',dshHome,'--profile','desktop',
   ],dir,configEnv);
-  const backup=(script,args)=>cli(process.execPath,script,[...args,'--installation',installation],dir,configEnv);
+  const bindings=JSON.stringify({registry:join(dir,'workspace/storage/workspace.json'),sessions:join(dir,'workspace/sessions')});
+  const backup=(script,args)=>cli(process.execPath,script,[
+    ...args,'--installation',installation,'--bindings',bindings,
+  ],dir,configEnv);
   return {
     repair() {
       setup(['repair-core-config','--apply']);
