@@ -85,6 +85,7 @@ export declare class MemoryRecords {
     loadDiaryIndex(): Promise<void>;
     diaryStatus(day: string): DiaryIndexEntry | null | undefined;
     private rememberDiary;
+    private refreshDiaryAfterUnknown;
     awaitWriteReady(): Promise<boolean>;
     file(key: RecordKey): string;
     readFile(key: RecordKey): RecordEntry | undefined;

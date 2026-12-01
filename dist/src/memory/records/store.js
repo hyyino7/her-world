@@ -135,6 +135,20 @@ export class MemoryRecords {
         if (this.mode !== 'bank' || !previous || Number(entry.version) >= Number(previous.version))
             this.diaryIndex.set(entry.key, entry.text === null ? null : entry);
     }
+    async refreshDiaryAfterUnknown(key) {
+        const previous = this.diaryIndex.get(key);
+        try {
+            const entry = await this.readBank({ record: 'diary', key });
+            this.assertCurrent();
+            if (entry)
+                this.rememberDiary(entry);
+        }
+        catch {
+            this.assertCurrent();
+            if (this.diaryIndex.get(key) === previous)
+                this.diaryIndex.set(key, null);
+        }
+    }
     async awaitWriteReady() {
         if (!this.starting)
             return true;
@@ -227,11 +241,13 @@ export class MemoryRecords {
             const status = error?.status;
             if (status && status >= 400 && status < 500)
                 throw error;
+            if (record === 'diary')
+                await this.refreshDiaryAfterUnknown(key);
             return { status: 'unknown' };
         }
         this.assertCurrent();
         const entry = saved.entry ? fromBank(saved.entry) : undefined;
-        if (entry && saved.status === 'written')
+        if (entry)
             this.rememberDiary(entry);
         if (!publish || !entry || (saved.status !== 'written' && saved.status !== 'existing'))
             return { status: saved.status, entry };

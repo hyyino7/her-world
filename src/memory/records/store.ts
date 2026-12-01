@@ -157,6 +157,18 @@ export class MemoryRecords {
       this.diaryIndex.set(entry.key, entry.text === null ? null : entry);
   }
 
+  private async refreshDiaryAfterUnknown(key: string) {
+    const previous = this.diaryIndex.get(key);
+    try {
+      const entry = await this.readBank({record:'diary', key});
+      this.assertCurrent();
+      if (entry) this.rememberDiary(entry);
+    } catch {
+      this.assertCurrent();
+      if (this.diaryIndex.get(key) === previous) this.diaryIndex.set(key, null);
+    }
+  }
+
   async awaitWriteReady(): Promise<boolean> {
     if (!this.starting) return true;
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -238,11 +250,12 @@ export class MemoryRecords {
       validate?.();
       const status = (error as {status?: number})?.status;
       if (status && status >= 400 && status < 500) throw error;
+      if (record === 'diary') await this.refreshDiaryAfterUnknown(key);
       return {status:'unknown'};
     }
     this.assertCurrent();
     const entry = saved.entry ? fromBank(saved.entry) : undefined;
-    if (entry && saved.status === 'written') this.rememberDiary(entry);
+    if (entry) this.rememberDiary(entry);
     if (!publish || !entry || (saved.status !== 'written' && saved.status !== 'existing')) return {status:saved.status, entry};
     let exported = false;
     try { await exportRecord(this, identity); exported = true; }

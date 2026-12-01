@@ -265,3 +265,40 @@ test('回顾整理请求写入失败后仍结清日记并按时响铃',async t=>
   t.mock.timers.tick(1);
   await until(()=>f.sent.some(message=>message.content[0].text.includes('Existing plan')),'整理请求失败后 Life 闹钟仍能触发');
 });
+
+test('TS-27 回顾提交后丢失 Bank 回执，在原消息内核对并结清', async t => {
+  for (const loseRead of [false,true]) await t.test(loseRead ? '首次重读也失败' : '重读成功', async t => {
+    const f = await setup(t,{memory:true}), review = await startReview(f,t);
+    const active = await f.begin(review.home.id,review.message), day = review.message.source.reviewDay;
+    const records = f.host.records.forWorkspace('world'), bank = records.bank;
+    const content = '合成日记已经入库。';
+    let committed = false;
+    records.bank = async (op,args,validate) => {
+      const result = await bank(op,args,validate);
+      if (op === 'record_write' && !committed) {
+        assert.equal(result.status,'written');
+        committed = true;
+        throw Error('synthetic lost write response');
+      }
+      if (committed && loseRead && op === 'record_read' && args.record === 'diary')
+        throw Error('synthetic lost read response');
+      return result;
+    };
+    try {
+      assert.equal(await f.tool(active,'pet_diary_write',{day,text:content}),
+        '这次写入结果未知，先读一下当前版本再决定。');
+      assert.ok(committed);
+      if (loseRead) {
+        assert.equal(records.diaryStatus(day),null);
+        assert.match(await f.tool(active,'pet_diary_write',{day,text:'不会覆盖已入库的内容'}),/已经有日记/);
+      }
+    } finally {
+      records.bank = bank;
+    }
+    await f.end(active);
+    assert.equal(raw(f).read().reviewWake,undefined);
+    assert.deepEqual(raw(f).read().pendingReviews,[]);
+    assert.deepEqual(sent(f).map(row => row.id),[review.message.id]);
+    assert.equal((await records.read({record:'diary',key:day})).text,content);
+  });
+});

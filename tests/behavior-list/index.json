@@ -281,6 +281,17 @@
       ]
     },
     {
+      "id": "TS-27",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/review-driver.test.mjs",
+      "name": "TS-27 回顾提交后丢失 Bank 回执，在原消息内核对并结清",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
       "id": "C6-1",
       "categories": [],
       "level": "L1",
