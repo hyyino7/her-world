@@ -173,8 +173,8 @@
 - `scripts/checks/lib/c4-compaction.mjs` 新增压缩请求场景，在 `scripts/checks/lib/c4-scenarios.mjs` 注册独立的 `run`（复用该文件已有的原 home、正常对话、阈值控制和原生日志检查，`c4-compaction.mjs:67,272,314`）：
   - `baseline` 建原 home；`candidate` 用真实回顾收尾留下请求；
   - `downgrade` 先正常聊一轮，再分两支：旧版没压、旧版已压；
-  - `settle` 第一次升回新版：没压的那支压一次、请求清掉；已压的那支不再压、请求清掉；
-  - `rollback` 旧版续聊；`reupgrade` 已结清的请求不复发。
+  - `settle` 第一次升回新版：共享 home 仍用原会话，旧版没压的支路整理一次，已压的支路沿用原替换，两支都清掉请求。0.6.0 的原 home 由新版 home 接替，Memory 按 D1 清掉旧请求，旧会话仅保留降级期间已有的替换。
+  - `rollback` 旧版续聊；`reupgrade` 新版复用上次升级的 home，已结清的请求不复发。
   - 每个阶段同时断言请求记录的去向，和按原会话、事务号统计的原生替换次数。
 - `scripts/checks/lib/c4-scenario-life.mjs` 的回顾场景照旧（`life.json` 格式不变）。
 
