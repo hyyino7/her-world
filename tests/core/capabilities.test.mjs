@@ -14,7 +14,7 @@ import {
 } from '../../dist/tests/behavior-list/entries.js';
 import * as consolePlugin from '../../dist/src/console/plugin.js';
 import {createCore} from '../../dist/src/core/index.js';
-import {value} from '../behavior-list/fixture.mjs';
+import {until, value} from '../behavior-list/fixture.mjs';
 
 const nativeUnavailable = ['unavailable', 'Native component is not available'];
 const operations = {
@@ -25,6 +25,8 @@ const operations = {
 const ready = ['ready', null];
 const pausedLife = ['disabled', 'Life is paused', operations.life];
 const stoppedMemory = ['degraded', 'Memory provider stopped; chat continues without recall on failure'];
+const bankOperations = ['observe', 'recall', 'correct', 'withdraw', 'validate'];
+const connectedMemory = ['ready', 'Shared Bank available for native observation and recall', bankOperations];
 const disabledMemory = ['disabled', 'Memory is off for the next turn in every conversation; retained Bank and native logs remain'];
 const closedDesktop = ['disabled', 'Desktop window is closed'];
 const unboundDesktop = ['unavailable', 'Bind a workspace to open the desktop'];
@@ -35,6 +37,7 @@ const rowOrder = [
   ['core.conversation', 'core'], ['memory.lifecycle', 'memory'], ['life.pursuits', 'life'],
   ['desktop.presentation', 'desktop'], ['desktop.body', 'desktop'], ['desktop.room', 'desktop'],
   ['voice.speech', 'voice'], ['console.operations', 'console'], ['emotion.expression', 'emotion'],
+  recordsRow, ['memory.withdrawals', 'memory'],
 ];
 function rows(order, statuses) {
   return order.flatMap(([id, owner]) => {
@@ -44,14 +47,16 @@ function rows(order, statuses) {
   });
 }
 
-// 以 ceb3529 的公开输出为基准。模块卸载造成的变化集中在缺席期望里。
+// 保留 ceb3529 的既有能力行，按 T3、T8、S5 核对新增的记忆库和记录状态。
 function expected({bound, desktopOpen, hear, missing}) {
   const desktop = desktopOpen ? ready : bound ? closedDesktop : unboundDesktop;
   const all = {
     'core.conversation': bound
       ? ['ready', 'Native DSH owns ordinary conversation execution', ['native-chat']]
       : ['unavailable', 'Bind a workspace to use the companion'],
-    'memory.lifecycle': stoppedMemory,
+    'memory.lifecycle': bound ? connectedMemory : stoppedMemory,
+    'memory.records': bound ? ['ready', null, ['read', 'write']] : unavailableRecord,
+    'memory.withdrawals': bound ? ['ready', '撤回补做就绪'] : unavailableRecord,
     'life.pursuits': bound ? pausedLife : ['unavailable', 'Bind a workspace to start Life', operations.life],
     'desktop.presentation': [...desktop, operations.presentation],
     'desktop.body': [...desktop, operations.body],
@@ -61,7 +66,7 @@ function expected({bound, desktopOpen, hear, missing}) {
     'emotion.expression': bound ? ['ready', null, ['express', 'recordPlayback']] : unavailableExpression,
   };
   const absent = {
-    petMemory: {'memory.lifecycle': disabledMemory},
+    petMemory: {'memory.lifecycle': bound ? [...disabledMemory, bankOperations] : disabledMemory},
     petLife: {'life.pursuits': null},
     petDesktop: {'desktop.presentation': null, 'desktop.body': null},
     petRoom: {'desktop.room': null},
@@ -166,6 +171,10 @@ async function pluginFixture(t) {
         workspace: {id: workspace.id, path: workspace.path, title: workspace.title}}));
       assert.equal(value(await host.services.workspace.initialize(request(), {expectedPreferencesRevision: saved.revision})).state, 'ready');
     },
+    async waitForBank() {
+      assert.equal(await host.records.forWorkspace(workspace.id).awaitWriteReady(), true, '记录初始化完成');
+      await until(() => host.native.memory.connection.eligibilityEpoch(), '撤回补做完成');
+    },
     setPresentation(open, recognition) {desktopOpen = open; hear = recognition;},
     async list() {return value(await host.services.core.listCapabilities(request(), {}));},
     async sourcePolicies() {
@@ -199,10 +208,13 @@ test('全部模块加载后登记现有会话策略，且每个授权面引用�
   }
 });
 
-test('能力输出逐行匹配旧版，覆盖单模块卸载和恢复', async t => {
+test('能力输出逐行匹配已登记的状态，覆盖单模块卸载和恢复', async t => {
   const f = await pluginFixture(t);
   for (const bound of [false, true]) {
-    if (bound) await f.bind();
+    if (bound) {
+      await f.bind();
+      await f.waitForBank();
+    }
     async function compare(missing, phase) {
       for (const desktopOpen of [false, true]) for (const hear of [false, true]) {
         f.setPresentation(desktopOpen, hear);
