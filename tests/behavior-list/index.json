@@ -347,6 +347,39 @@
       ]
     },
     {
+      "id": "TS-33",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/setup-config.test.mjs",
+      "name": "TS-33 setup 对实际离开的 Bank 逐项处置，读到尚未合并的 WAL",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-34",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/setup-config.test.mjs",
+      "name": "TS-34 setup 核对旧绑定、被覆盖的恢复来源和最终指定的搬迁来源",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
+      "id": "TS-35",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/setup-config.test.mjs",
+      "name": "TS-35 setup 换包前重读正式文件并阻止待导出的后续变化",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
       "id": "C6-1",
       "categories": [],
       "level": "L1",
