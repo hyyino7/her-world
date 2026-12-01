@@ -29,9 +29,8 @@ export class MemoryConnection {
   private transition: Promise<void> = Promise.resolve();
   private withdrawalReady = false;
   withdrawalError?: string;
-  private withdrawalMessages: string[] = [];
   constructor(readonly config: MemoryConfig,
-    private readonly resumeWithdrawals?: (scope: Readonly<MemoryScope>, assertConnection: () => void) => Promise<string[]>) {
+    private readonly resumeWithdrawals?: (scope: Readonly<MemoryScope>, assertConnection: () => void) => Promise<void>) {
     if (!isAbsolute(config.dataDir) || !isAbsolute(config.python)) throw new Error('Memory paths must be explicitly configured absolute paths');
     if (config.serviceEntry && !isAbsolute(config.serviceEntry)) throw new Error('Memory service entry must be an absolute trusted host path');
   }
@@ -54,10 +53,6 @@ export class MemoryConnection {
   private assertBank(bankId?: string): void {
     if (bankId !== undefined && this.host && this.scope && this.scope.bankId !== bankId)
       throw Object.assign(new Error('Memory workspace changed'), { code: 'STALE_BINDING' });
-  }
-  takeWithdrawalMessages(bankId: string) {
-    if (!this.eligibilityEpoch(bankId)) return [];
-    return this.withdrawalMessages.splice(0);
   }
   async start({ companionId, scopeId, bankId }: MemoryScope, workspacePath: string, useConfiguredDirectory: boolean): Promise<void> {
     const directory = memoryDirectory(this.config, workspacePath, useConfiguredDirectory);
@@ -88,9 +83,8 @@ export class MemoryConnection {
       if (!this.connected() || this.client !== client || this.scope !== scope) throw Error('Memory connection changed');
     };
     if (!this.resumeWithdrawals) { this.withdrawalReady = true; return; }
-    void this.resumeWithdrawals(scope, assertConnection).then(messages => {
+    void this.resumeWithdrawals(scope, assertConnection).then(() => {
       assertConnection();
-      this.withdrawalMessages = messages;
       this.withdrawalReady = true;
     }).catch(error => {
       if (this.client === client && this.scope === scope) this.withdrawalError = error instanceof Error ? error.message : String(error);
@@ -138,7 +132,6 @@ export class MemoryConnection {
   private async stop(): Promise<void> {
     this.withdrawalReady = false;
     this.withdrawalError = undefined;
-    this.withdrawalMessages = [];
     this.client = undefined;
     if (this.host && (await this.host.stop()).state !== 'stopped') throw new Error('Memory owned child remains unresolved');
     this.host = undefined;

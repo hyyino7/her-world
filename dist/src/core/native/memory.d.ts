@@ -22,6 +22,7 @@ export declare class NativeMemory {
     clear(sessionId: string): void;
     unavailable(error: unknown): void;
     constructor(runtime: CoreRuntime, config: MemoryConfig);
+    takeWithdrawalMessages(bankId: string): string[];
     context(sessionId: string): string;
     verifyRecall(sessionId: string, bankId: string): Promise<boolean>;
     private binding;

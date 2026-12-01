@@ -109,7 +109,7 @@ export class CoreRecords {
     const records = this.forWorkspace(workspaceId), binding = this.workspace.homeScope()!;
     const notices = await records.takeNoticeMessages().catch(() => []);
     records.assertCurrent();
-    return [...notices, ...(this.native.memory?.connection.takeWithdrawalMessages(binding.storageId) ?? [])];
+    return [...notices, ...(this.native.memory?.takeWithdrawalMessages(binding.storageId) ?? [])];
   }
   prepareSwap(workspaceId: string) {
     const status = this.workspace.status();

@@ -7,7 +7,7 @@ import { finalReply } from '../upstream/messages.js';
 import {sameHomeBinding} from '../home-binding.js';
 import { preferences } from '../preferences.js';
 import type {RecordBank} from '../../memory/records/store.js';
-import {replayWithdrawalLog} from '../../memory/withdrawal-log.js';
+import {replayWithdrawalLog, takeWithdrawalMessages} from '../../memory/withdrawal-log.js';
 import { browseMemory, searchArchiveDialogue, unavailableBrowse, type DialogueQuery, type MemoryBrowseQuery,
   type WrittenEpisode } from '../../memory/browse.js';
 
@@ -37,6 +37,9 @@ export class NativeMemory {
           'Memory workspace changed');
       });
     });
+  }
+  takeWithdrawalMessages(bankId: string): string[] {
+    return this.connection.eligibilityEpoch(bankId) ? takeWithdrawalMessages(this.runtime.store, bankId) : [];
   }
   context(sessionId: string): string {
     const saved=this.contextBySession.get(sessionId);if(!saved)return '';

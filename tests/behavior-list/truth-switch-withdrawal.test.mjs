@@ -20,6 +20,16 @@ async function withdraw(f, target, revision=target.revision) {
   try {return await f.tool(turn,'pet_memory_forget',{memory_id:target.memoryId,expected_version:revision});}
   finally {await f.end(turn);}
 }
+async function withdrawWithoutReceipt(f, target) {
+  const {connection}=f.host.native.memory;
+  const original=connection.call;
+  connection.call=async function(operation,args,...rest) {
+    if (operation==='withdraw_op') throw Error('合成请求未送达');
+    return original.call(this,operation,args,...rest);
+  };
+  try {await assert.rejects(withdraw(f,target),/合成请求未送达/);}
+  finally {connection.call=original;}
+}
 
 test('TS-36 撤回工具保留完成、接受和拒绝凭据，查询失败仍保留意图',async t=>{
   const f=await fixture(t,{policy:true,memory:true,life:false,economy:false});
@@ -58,6 +68,13 @@ function restoreBank(f, backup) {
   for (const suffix of ['','-wal','-shm','-journal']) rmSync(bankFile(f)+suffix,{force:true});
   copyDatabase(backup,bankFile(f));
 }
+function writeReplayFault(f, sql) {
+  const db=new DatabaseSync(bankFile(f));
+  try {db.exec(sql);}
+  finally {db.close();}
+}
+const replayFault=`CREATE TRIGGER replay_fault BEFORE INSERT ON source_revision_tombstones
+  BEGIN SELECT RAISE(ABORT, 'synthetic replay failure'); END`;
 async function readyForEligibility(f) {
   const records=f.host.records.forWorkspace('world');
   assert.ok(await records.awaitWriteReady());
@@ -65,6 +82,14 @@ async function readyForEligibility(f) {
   await until(()=>connection.eligibilityEpoch() || connection.withdrawalError,'等待撤回补做结清',2000);
   assert.equal(connection.withdrawalError,undefined);
   return connection;
+}
+
+async function consoleWithdrawalNotices(f) {
+  f.registry.list=()=>[f.workspace];
+  f.workspace.status=async ()=>'ok';
+  const {capabilities}=value(await f.settings('snapshot',{}));
+  return capabilities.find(row=>row.id==='memory.records').reason.split('\n')
+    .filter(line=>line.startsWith('恢复备份后') || line.startsWith('另有 '));
 }
 
 test('TS-37 恢复前身链和空散列墓碑，缺失条目和未确认意图各提示一次',async t=>{
@@ -80,14 +105,7 @@ test('TS-37 恢复前身链和空散列墓碑，缺失条目和未确认意图�
   const outside=await authored(f,'created-after','备份之后新增的条目');
   assert.equal((await withdraw(f,edited)).state,'settled');
   assert.equal((await withdraw(f,outside)).state,'settled');
-  const {connection}=f.host.native.memory;
-  const original=connection.call;
-  connection.call=async function(operation,args,...rest) {
-    if (operation==='withdraw_op') throw Error('合成请求未送达');
-    return original.call(this,operation,args,...rest);
-  };
-  await assert.rejects(withdraw(f,first),/合成请求未送达/);
-  connection.call=original;
+  await withdrawWithoutReceipt(f,first);
   const scope=logs(f)[0].scope;
   assert.ok(scope.ids.includes(first.memoryId) && scope.ids.includes(edited.memoryId));
   assert.ok(scope.tombstones.some(key=>key.hash===''));
@@ -103,15 +121,17 @@ test('TS-37 恢复前身链和空散列墓碑，缺失条目和未确认意图�
       'SELECT 1 FROM source_revision_tombstones WHERE root_source_id=? AND content_hash=?').get(root,hash));
   } finally {db.close();}
   assert.equal(logs(f).at(-1).state,'unresolved');
-  assert.deepEqual(await f.host.records.takeNoticeMessages('world'),[
+  await f.coldRestart();
+  await readyForEligibility(f);
+  assert.deepEqual(await consoleWithdrawalNotices(f),[
     '恢复备份后补做了 1 条撤回。',
     '另有 1 条在备份里找不到，无需处理。',
     '另有 1 条撤回在恢复前没确认是否生效，没有自动补做，需要的话请重新撤回。',
   ]);
-  assert.deepEqual(await f.host.records.takeNoticeMessages('world'),[]);
+  assert.deepEqual(await consoleWithdrawalNotices(f),[]);
   await f.coldRestart();
   await readyForEligibility(f);
-  assert.deepEqual(await f.host.records.takeNoticeMessages('world'),[]);
+  assert.deepEqual(await consoleWithdrawalNotices(f),[]);
 });
 
 test('TS-38 补做失败关闭所有资格入口，日记和普通聊天仍可用',async t=>{
@@ -125,11 +145,7 @@ test('TS-38 补做失败关闭所有资格入口，日记和普通聊天仍可�
   await withdraw(f,target);
   await f.coldRestart(()=>{
     restoreBank(f,backup);
-    const db=new DatabaseSync(bankFile(f));
-    try {
-      db.exec(`CREATE TRIGGER replay_fault BEFORE INSERT ON source_revision_tombstones
-        BEGIN SELECT RAISE(ABORT, 'synthetic replay failure'); END`);
-    } finally {db.close();}
+    writeReplayFault(f,replayFault);
   });
   const records=f.host.records.forWorkspace('world');
   assert.ok(await records.awaitWriteReady());
@@ -155,4 +171,32 @@ test('TS-38 补做失败关闭所有资格入口，日记和普通聊天仍可�
   const turn=await f.begin('owner-b',input('still-chat','普通合成聊天'));
   await f.end(turn,{text:'普通合成回复'});
   assert.equal(connection.eligibilityEpoch(),undefined);
+});
+
+test('TS-39 撤回意图转为未确认后另一条补做失败，下次成功启动仍提示一次',async t=>{
+  const f=await fixture(t,{policy:true,memory:true,life:false,economy:false,console:true});
+  await readyForEligibility(f);
+  const unconfirmed=await authored(f,'unconfirmed-source','合成未确认条目');
+  const target=await authored(f,'replay-source','合成补做条目');
+  const backup=join(f.root,'backup','bank.db');
+  await f.coldRestart(()=>copyDatabase(bankFile(f),backup));
+  await readyForEligibility(f);
+  await withdrawWithoutReceipt(f,unconfirmed);
+  assert.equal((await withdraw(f,target)).state,'settled');
+  assert.deepEqual(logs(f).map(row=>row.state),['intent','completed']);
+  await f.coldRestart(()=>{
+    restoreBank(f,backup);
+    writeReplayFault(f,replayFault);
+  });
+  const {connection}=f.host.native.memory;
+  await until(()=>connection.withdrawalError,'等待合成补做失败',2000);
+  assert.equal(logs(f)[0].state,'unresolved');
+  assert.equal(connection.eligibilityEpoch(),undefined);
+  await f.coldRestart(()=>writeReplayFault(f,'DROP TRIGGER replay_fault'));
+  await readyForEligibility(f);
+  assert.deepEqual(await consoleWithdrawalNotices(f),[
+    '恢复备份后补做了 1 条撤回。',
+    '另有 1 条撤回在恢复前没确认是否生效，没有自动补做，需要的话请重新撤回。',
+  ]);
+  assert.deepEqual(await consoleWithdrawalNotices(f),[]);
 });

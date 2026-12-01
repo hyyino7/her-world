@@ -59,14 +59,12 @@ export declare class MemoryConnection {
     private transition;
     private withdrawalReady;
     withdrawalError?: string;
-    private withdrawalMessages;
-    constructor(config: MemoryConfig, resumeWithdrawals?: ((scope: Readonly<MemoryScope>, assertConnection: () => void) => Promise<string[]>) | undefined);
+    constructor(config: MemoryConfig, resumeWithdrawals?: ((scope: Readonly<MemoryScope>, assertConnection: () => void) => Promise<void>) | undefined);
     private connected;
     get lifecycle(): 'ready' | 'stopped' | 'unresolved';
     eligibilityEpoch(bankId?: string): object | undefined;
     assertEligibility(bankId?: string): void;
     private assertBank;
-    takeWithdrawalMessages(bankId: string): string[];
     start({ companionId, scopeId, bankId }: MemoryScope, workspacePath: string, useConfiguredDirectory: boolean): Promise<void>;
     private open;
     call<T>(operation: string, args: Record<string, unknown>, expectedBankId?: string): Promise<T>;

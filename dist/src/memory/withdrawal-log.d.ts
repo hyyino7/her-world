@@ -26,11 +26,10 @@ export interface WithdrawalEntry {
     scope?: WithdrawalScope;
     requestedAt: string;
     settledAt?: string;
+    pendingNotice?: 'replayed' | 'missing' | 'unresolved';
 }
 export declare function requestWithdrawal(store: CoreStore, connection: MemoryConnection, bankId: string, opId: string, memoryId: unknown, expectedVersion: unknown, validate: () => void): Promise<string>;
-export declare function settleWithdrawalIntents(store: CoreStore, connection: MemoryConnection, bankId: string, validate: () => void): Promise<{
-    entries: WithdrawalEntry[];
-    unresolved: number;
-}>;
-export declare function replayWithdrawalLog(store: CoreStore, connection: MemoryConnection, scope: Readonly<MemoryScope>, validate: () => void): Promise<string[]>;
+export declare function settleWithdrawalIntents(store: CoreStore, connection: MemoryConnection, bankId: string, validate: () => void): Promise<void>;
+export declare function replayWithdrawalLog(store: CoreStore, connection: MemoryConnection, scope: Readonly<MemoryScope>, validate: () => void): Promise<void>;
+export declare function takeWithdrawalMessages(store: CoreStore, bankId: string): string[];
 export {};

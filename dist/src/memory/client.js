@@ -18,7 +18,6 @@ export class MemoryConnection {
     transition = Promise.resolve();
     withdrawalReady = false;
     withdrawalError;
-    withdrawalMessages = [];
     constructor(config, resumeWithdrawals) {
         this.config = config;
         this.resumeWithdrawals = resumeWithdrawals;
@@ -47,11 +46,6 @@ export class MemoryConnection {
     assertBank(bankId) {
         if (bankId !== undefined && this.host && this.scope && this.scope.bankId !== bankId)
             throw Object.assign(new Error('Memory workspace changed'), { code: 'STALE_BINDING' });
-    }
-    takeWithdrawalMessages(bankId) {
-        if (!this.eligibilityEpoch(bankId))
-            return [];
-        return this.withdrawalMessages.splice(0);
     }
     async start({ companionId, scopeId, bankId }, workspacePath, useConfiguredDirectory) {
         const directory = memoryDirectory(this.config, workspacePath, useConfiguredDirectory);
@@ -89,9 +83,8 @@ export class MemoryConnection {
             this.withdrawalReady = true;
             return;
         }
-        void this.resumeWithdrawals(scope, assertConnection).then(messages => {
+        void this.resumeWithdrawals(scope, assertConnection).then(() => {
             assertConnection();
-            this.withdrawalMessages = messages;
             this.withdrawalReady = true;
         }).catch(error => {
             if (this.client === client && this.scope === scope)
@@ -150,7 +143,6 @@ export class MemoryConnection {
     async stop() {
         this.withdrawalReady = false;
         this.withdrawalError = undefined;
-        this.withdrawalMessages = [];
         this.client = undefined;
         if (this.host && (await this.host.stop()).state !== 'stopped')
             throw new Error('Memory owned child remains unresolved');

@@ -3,7 +3,7 @@ import { canonical, check, digest, reject } from '../storage.js';
 import { finalReply } from '../upstream/messages.js';
 import { sameHomeBinding } from '../home-binding.js';
 import { preferences } from '../preferences.js';
-import { replayWithdrawalLog } from '../../memory/withdrawal-log.js';
+import { replayWithdrawalLog, takeWithdrawalMessages } from '../../memory/withdrawal-log.js';
 import { browseMemory, searchArchiveDialogue, unavailableBrowse } from '../../memory/browse.js';
 /** Core-owned durable acknowledgement/source join. Provider owns all decisions. */
 export class NativeMemory {
@@ -24,6 +24,9 @@ export class NativeMemory {
                 check(home && scope.bankId === home.storageId && sameHomeBinding(home, this.runtime.files?.homeScope()), 'Memory workspace changed');
             });
         });
+    }
+    takeWithdrawalMessages(bankId) {
+        return this.connection.eligibilityEpoch(bankId) ? takeWithdrawalMessages(this.runtime.store, bankId) : [];
     }
     context(sessionId) {
         const saved = this.contextBySession.get(sessionId);

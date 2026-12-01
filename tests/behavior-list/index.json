@@ -413,6 +413,17 @@
       ]
     },
     {
+      "id": "TS-39",
+      "categories": [],
+      "level": "L1",
+      "file": "tests/behavior-list/truth-switch-withdrawal.test.mjs",
+      "name": "TS-39 撤回意图转为未确认后另一条补做失败，下次成功启动仍提示一次",
+      "l1Stage": "阶段 3",
+      "families": [
+        "记忆库与导出一致"
+      ]
+    },
+    {
       "id": "C6-1",
       "categories": [],
       "level": "L1",
