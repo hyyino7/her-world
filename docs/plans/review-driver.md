@@ -1,7 +1,7 @@
 # 回顾驱动（独立个体阶段 3 第二单位）
 
 - 级别：大改（第一次接管 vendor 模块；改架构检查工具、构建和打包检查；之后改回顾的发起、快照和完成判定）
-- 状态：第一段和 B1 已确认、已验收；第二段已修订、已确认（拍板点 9–13），待执行
+- 状态：第一段和 B1 已验收。第二段 B2–B7 已实现并按审查返工，待复核和 C4 降级往返。
 
 依据：[产品阶段 3「回顾驱动」](../product.md#阶段-3记忆合一)、[架构 10.7 边界](../architecture.md#individual-boundary)、[10.8 拥有者](../architecture.md#individual-ownership)、[10.9 C6](../architecture.md#individual-checks)、[10.12 上游代码的边界](../architecture.md#1012-上游代码的边界)、[要改就先接管](../decisions.md#vendor-takeover)。
 
@@ -226,7 +226,8 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
 - 新工具能力：架构检查的 `--adopt`，只用在接管提交，写进决定和 `AGENTS.md`。
 - 新目录：`src/world/life/`，归第一层 `world` 模块；Core、Memory、Living 都允许依赖 `world`（`arch/layers.json:4-60`）。
 - B1 给运行时 `deps` 加一个可选钩子 `validatePlanChange`，不改层间接口。
-- 第二段：「回顾凭证」明确为 `life.json` 现有的三个回顾字段（拥有者 Living，`arch/storage.json` 的 `life` 一条已登记）；新增 Core kind `review-compaction-request`（拥有者 Memory，Core 容器，登记 `arch/storage.json`、architecture 第 4 节和 5.8.2）；运行时 `deps` 加可选钩子 `selfSnapshot`。
+- 第二段沿用 `life.json` 的三个回顾字段作为回顾凭证（拥有者 Living，已登记在 `arch/storage.json` 的 `life` 条目）。新增 Core kind `review-compaction-request`（拥有者 Memory，Core 容器，见 `arch/storage.json` 和 architecture 第 4 节、5.8.2）。`selfSnapshot` 是第二层通过 `LifeDeps` 注入第一层 Life 运行时的可选回调。
+- D2 新增 `CoreStore.deleteIf(kind, key, expected)`。Core 比对已保存的规范化值，匹配时删除，并返回是否删到记录。
 - 不新增词表、服务、事件、设置。
 
 ## 拍板记录
@@ -303,6 +304,20 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
 - `pnpm run build && pnpm run test:behavior-list` 通过，索引 11 项、行为清单 243 条。`pnpm run test:native-life` 通过，含真实宿主中的合成回顾、同日重投以及快照路径和内容核对，付费调用 0。
 - `pnpm pack --pack-destination .cache/review-driver-final-pack.iCOfyn` 与 `pnpm run check:package .cache/review-driver-final-pack.iCOfyn/her-world-0.13.0-rc.1.tgz` 通过。`git diff eb29100..HEAD --stat`、`git diff --check` 和允许范围、每提交阈值核对通过。
 - 待验：C4 两条实机往返（主人终端 `pnpm run check:downgrade`）、L3、隔离机上的真实模型及主人验收。
+- C6-4 在换绑前已中止原回顾，覆盖待办隔离和换回续做。C6-5 由夹具拼装压缩事件，覆盖 Memory 对宿主压缩证据的处理。
+
+### 第二段返工
+
+- `b60f0e7` 单独提交审查结论与 D1、D2 拍板。构建及六文件快测 88 项通过。
+- M1 `1f5b819` 已修。修前第一个用例派发 11 月 13 日（预期 14 日），第二个用例推进日程后缺少 15 日待办。修后验证按触发日期派发、闹钟按时、两日期都保留，六文件快测 90 项通过。
+- M2 `359a7aa` 已修。修前注入的 SQLite 写入异常从回顾轮次结束抛出。修后日记结清、故障可见、闹钟按时，六文件快测 91 项通过。额外合成探针验证装载及扫描的清理失败，以及无压缩服务的事务失败，均保留请求并在下一轮扫描处理成功。
+- M4 `0fa768e` 已修。修前装载时 `afterSeq` 留在 6（应为 0），扫描时等于日志长度的边界留在 6（应为 5）。修后校正并验证后续扫描保持整理一次，六文件快测 93 项通过。
+- D2 `e78bdbe` 已修。修前调用 `deleteIf` 报方法不存在。修后核对规范化比较、保留更新值、事务可回滚和返回值，六文件快测 93 项、SQLite 测试 3 项通过。
+- D1 `c761b06` 已修。修前换绑时请求保留，回到原绑定换家后旧请求仍遗留。修后两种情况分别保留和删除，旧会话 0 次整理，六文件快测 94 项通过。换家导致旧会话失去原生作用域时，使用宿主工作区成员关系及会话目录或持久化批次核对归属。证据不足时等下一轮核对。
+- M3 `944619c` 已修。修前合成探针检测到非共享分支在启动 Life 前打开 `lifeStore` 伪造回执。修后共享与非共享、旧版已整理与未整理的 4 种组合均通过升回及再次升回断言，六文件快测 94 项通过。探针验证脚本分支和断言。
+- 各提交构建及六文件快测均通过。修改 `batch.ts` 或 `storage.ts` 后架构检查均通过，两份基线新增与消失均为 0。没有匹配的 `dist/tests/core/*storage*.test.js`，M4 跑相邻的 SQLite 测试 2 项，D2 和 D1 各跑 3 项。
+- `pnpm run build && pnpm run test:behavior-list` 通过，索引 11 项、行为清单 244 条。`pnpm run test:native-life` 通过，覆盖隔离宿主的闹钟、原生历史和回顾，付费调用 0。B6 两个脚本的 `node --check` 均通过。
+- 待验为 C4 实包降级往返（主人在终端执行）、返工后的包检查、L3 和隔离机真实模型及主人验收。
 
 ## 审查结论
 
