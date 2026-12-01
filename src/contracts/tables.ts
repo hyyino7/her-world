@@ -35,7 +35,7 @@ export const COMPANION_TOOL_SOURCES = Object.freeze(['owner', 'life', 'review', 
 export interface CompanionToolSourceMap extends Record<typeof COMPANION_TOOL_SOURCES[number], true> {}
 export type CompanionToolSource = Extract<keyof CompanionToolSourceMap, string>;
 // Native logs also store these model-facing projections as user/message events.
-export const NATIVE_HISTORY_CONTEXT_SOURCES = Object.freeze(['runtime-context', 'chatpet-recall', 'compact-checkpoint'] as const);
+export const NATIVE_HISTORY_CONTEXT_SOURCES = Object.freeze(['runtime-context', 'chatpet-recall', 'chatpet-hint', 'compact-checkpoint'] as const);
 type BuiltinNativeSourceKind = typeof NATIVE_HISTORY_CONTEXT_SOURCES[number]
   | 'user' | 'dsh-world-life' | 'chatpet-room-tv';
 /** Extension kinds come from the producer's DSH MessageSourceMap declaration. */

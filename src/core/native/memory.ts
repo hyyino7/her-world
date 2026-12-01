@@ -1,8 +1,11 @@
 import type { CoreRuntime } from '../runtime.js';
+import {formatLocalTime} from '#dsh-world/timeContext';
+import {dayMs, relativeTime} from './recall.js';
 import type { EvidenceSource } from '../../contracts/common.js';
 import { MemoryConnection, type Dependencies, type MemoryConfig, type RecalledMemory } from '../../memory/client.js';
 import { canonical, check, digest, reject } from '../storage.js';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
+import type {AssistantMessage, UserMessage} from '@deepseek-ai/dsh-llm';
 import { finalReply } from '../upstream/messages.js';
 import {sameHomeBinding} from '../home-binding.js';
 import { preferences } from '../preferences.js';
@@ -15,6 +18,31 @@ import { browseMemory, searchArchiveDialogue, unavailableBrowse, type DialogueQu
  * This is an ephemeral scope snapshot, not another conversation execution. */
 export interface NativeMemoryBinding {
   workspaceId: string; path: string; storageId: string; preferencesRevision: number;
+}
+
+interface OpeningLine {text: string; at: string; dependencies: Dependencies}
+interface OpeningProjection {
+  people: OpeningLine[];
+  notes: OpeningLine[];
+  dialogue: (OpeningLine & {role: (UserMessage | AssistantMessage)['role']; occasion: string})[];
+}
+
+export function formatOpening(projection: OpeningProjection | undefined, ownerAt: number | undefined,
+  now: number, zone: string, name: string) {
+  const {people, notes, dialogue} = projection ?? {people: [], notes: [], dialogue: []};
+  const time = (at: string) => formatLocalTime(new Date(at), zone).slice(0, 16).replace('T', ' ');
+  const lines = ['【开场】'];
+  if (ownerAt !== undefined && now - ownerAt > dayMs) lines.push(`上次和主人说话是${relativeTime(ownerAt, now, zone)}。`);
+  if (people.length) lines.push('人物：', ...people.map(row => row.text));
+  if (notes.length) lines.push('我最近记下的：', ...notes.map(row => `- ${time(row.at)} ${row.text}`));
+  if (dialogue.length) lines.push(
+    `最近的对话（${time(dialogue[0].at)} 到 ${time(dialogue.at(-1)!.at)}，更早的不在这里）：`,
+    ...dialogue.map(row => `${time(row.at)} ${row.role === 'user' ? '主人' : name}（${row.occasion}）：${row.text}`));
+  lines.push('这里没有的，用回想和翻看工具去更早的记忆里找；没找到不代表没发生过。');
+  const rows = [...people, ...notes, ...dialogue];
+  const unique = (key: keyof Dependencies) => [...new Map(rows.flatMap(row => row.dependencies[key])
+    .map(dep => [JSON.stringify([dep.id, dep.revision]), dep])).values()];
+  return {text: lines.join('\n'), dependencies: {sources: unique('sources'), memories: unique('memories')}};
 }
 
 /** Core-owned durable acknowledgement/source join. Provider owns all decisions. */
@@ -47,16 +75,6 @@ export class NativeMemory {
       this.assertBinding(saved.binding);
       return this.connection.eligibilityEpoch(saved.binding.storageId) === saved.epoch ? saved.text : '';
     } catch {return '';}
-  }
-  async verifyRecall(sessionId: string, bankId: string) {
-    const epoch = this.connection.eligibilityEpoch(bankId);
-    if (!epoch) return false;
-    const saved = this.contextBySession.get(sessionId);
-    if (!saved) return true;
-    try { this.assertBinding(saved.binding); } catch { return false; }
-    if (saved.epoch !== epoch || saved.binding.storageId !== bankId) return false;
-    return await this.connection.validate(saved.dependencies, bankId) === 'eligible' &&
-      this.connection.eligibilityEpoch(bankId) === epoch && this.contextBySession.get(sessionId) === saved;
   }
   private binding(expected?: {workspaceId:string;path:string;storageId:string}): NativeMemoryBinding {
     const status=this.runtime.files?.status(),workspace=status?.state==='ready'?status.target:undefined;
@@ -296,6 +314,14 @@ export class NativeMemory {
     await this.connection.call('archive', { session_id: sessionId, sources },bankId);
     this.assertBinding(binding);
     this.runtime.store.put('memory-session', sessionId, { workspaceId: bankId, path, archived: true });
+  }
+  async opening(binding: NativeMemoryBinding) {
+    this.assertBinding(binding);
+    const {memoryOpeningNotes, memoryOpeningTurns} = this.runtime.files!.companionSettings();
+    const projection = await this.connection.call<OpeningProjection>('opening',
+      {notes: memoryOpeningNotes, turns: memoryOpeningTurns}, binding.storageId);
+    this.assertBinding(binding);
+    return projection;
   }
   async recall(sessionId: string, query: string, includeRecent: boolean, binding: NativeMemoryBinding): Promise<string[]> {
     this.assertBinding(binding);this.clear(sessionId);

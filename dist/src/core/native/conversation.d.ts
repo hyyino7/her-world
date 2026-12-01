@@ -61,6 +61,8 @@ export declare class CoreNative {
     private readonly reviewCompaction;
     resolveNativeScope?: (sessionId: string) => NativeScope | undefined;
     private readonly turns;
+    private readonly activityReads;
+    forgetActivity(sessionId: string): void;
     private readonly preparedFactInputs;
     nativeScopeFor(sessionId: string): NativeScope | undefined;
     isGuest(sessionId: string): boolean;
@@ -79,6 +81,10 @@ export declare class CoreNative {
     /** Called only by scoped native input/prompt adapters, never a model tool. */
     clearPreparedFacts(sessionId: string): void;
     observeFacts(sessionId: string, facts: readonly CompanionFact[], scope?: NativeScope): string[];
+    private workspaceDialogue;
+    lastOwnerDialogue(scope: NativeScope, exclude: readonly string[]): number | undefined;
+    activityContext(sessionId: string, scope: NativeScope, zone: string): string;
+    private markActivityRead;
     finishTurn(sessionId: string, turn: number, result: NativeRunResult): Promise<void>;
     private readonly active;
     private closing;

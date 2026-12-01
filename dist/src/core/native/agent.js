@@ -1,8 +1,8 @@
 import { checkCompanionComposition, companionPresetIds, recordedPreset } from '../companion-presets.js';
 import { nativeResult } from './result.js';
-import { registerWorldPrompt, retireLegacyPrompt, retireDynamicContext } from './prompt.js';
-import { WorldRecall } from './recall.js';
-import { NativeMemory } from './memory.js';
+import { registerWorldContext, registerWorldPrompt, retireLegacyPrompt, retireDynamicContext } from './prompt.js';
+import { dayMs, memoryHint, WorldRecall } from './recall.js';
+import { formatOpening, NativeMemory } from './memory.js';
 import { coldRecordStart, migrateRecords } from '../../memory/records/migrate.js';
 import { sameHomeBinding } from '../home-binding.js';
 import { formatLocalTime } from '#dsh-world/timeContext';
@@ -15,6 +15,7 @@ import { installCompanionFoundation } from '../companion-foundation.js';
 import { withdrawCompactionCheckpoints } from '../companion-sources.js';
 import { installSourceFileGuard } from '../life-review-files.js';
 import { installUsageListener } from '../usage/listener.js';
+import { readLedger } from '../usage/ledger.js';
 import { prepareLifeHistory, applyLifeHistory } from './history-maintenance.js';
 export const name = 'chatpet-agent';
 export const inject = ['petCore', 'petWorld', 'agents', 'systemPrompt', 'tools'];
@@ -287,8 +288,21 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         profiles.set(agent, { turn, text });
         return text;
     });
+    const stopActivity = registerWorldContext(ctx, 'chatpet.other-activity', 16, agent => {
+        const scope = nativeScopeFor(agent.id);
+        return scope && !scope.guest ? host.native.activityContext(agent.id, scope, host.records.timeZone) : '';
+    });
     const disposeFoundation = installCompanionFoundation(ctx, host, world);
     const scanned = new WeakMap();
+    const lastRequest = (scope, id) => {
+        try {
+            const row = readLedger(scope.path, db => db.prepare('SELECT MAX(started_at) AS at FROM calls WHERE session_id = ?').get(id));
+            return typeof row?.at === 'number' ? row.at : undefined;
+        }
+        catch (error) {
+            ctx.logger('chatpet-usage').warn('读取上次模型请求时间失败', error);
+        }
+    };
     const onRequest = async ({ agent, turn, step }, next) => {
         const bound = !!nativeScopeFor(agent.id);
         if (scanned.get(agent) !== bound) {
@@ -308,8 +322,17 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         if (companionPresetIds.some(id => id === preset))
             await withdrawCompactionCheckpoints(host, agent, turn, step, () => !!nativeScopeFor(agent.id));
         const admitted = nativeScopeFor(agent.id), memory = admitted && host.native.memoryFor(agent.id);
-        const verified = memory && admitted ? await memory.verifyRecall(agent.id, admitted.storageId) : false;
-        recall.request(agent.session, turn, step, verified && !!admitted && sameNativeScope(agent.id, admitted), host.native.measureOff.has('recall'));
+        await recall.request(agent.session, turn, step, admitted?.storageId, async (items) => {
+            if (!memory || !admitted)
+                return {};
+            try {
+                return await memory.connection.validateEach(items, admitted.storageId);
+            }
+            catch (error) {
+                memory.unavailable(error);
+                return {};
+            }
+        }, () => !!admitted && sameNativeScope(agent.id, admitted) && host.native.memoryFor(agent.id) === memory);
         return next();
     };
     ctx.on('agent/request', onRequest);
@@ -509,8 +532,9 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         const memory = first ? host.native.memoryFor(payload.agent.id) : undefined;
         const deferred = memory && NativeMemory.deferStatements(memory, scope.storageId, firstInputs);
         const canContinue = () => !payload.signal.aborted && currentTurn(payload.agent.id, saved);
-        let text = '';
-        let checkMemory;
+        let binding;
+        const finishEntry = host.native.usageEvidence.beginStep(payload.agent.id, stepInputs ?? [], payload.signal);
+        let entered = false;
         try {
             if (saved.background) {
                 if (first ? !canContinue() : !currentTurn(payload.agent.id, saved))
@@ -523,77 +547,76 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
             }
             if (memory)
                 try {
-                    const binding = await memory.prepare(payload.agent.id, saved.scope);
+                    binding = await memory.prepare(payload.agent.id, saved.scope);
                     if (!canContinue())
                         return { kind: 'reject' };
                     await syncArchives();
                     if (!canContinue())
                         return { kind: 'reject' };
                     host.native.useTranscript(payload.agent.id, [...payload.agent.session.surface.nodes], payload.agent.session.snapshotEvents());
-                    const query = payload.messages.flatMap(message => message.content.flatMap(part => part.type === 'text' ? [part.text] : [])).join('\n');
-                    await memory.recall(payload.agent.id, query, true, binding);
-                    if (!canContinue())
-                        return { kind: 'reject' };
-                    memory.assertBinding(binding);
-                    const recalled = memory.context(payload.agent.id);
-                    if (deferred) {
-                        try {
-                            await memory.capture(deferred.sourceIds, binding);
-                        }
-                        catch (error) {
-                            const code = error instanceof Rejection ? error.detail.code
-                                : error && typeof error === 'object' && 'code' in error ? error.code : undefined;
-                            if (code === 'STALE_BINDING')
-                                throw error;
-                            memory.unavailable(error);
-                            ctx.logger('chatpet-memory').warn('Conversation retained; Memory write pending', error);
-                        }
-                        memory.assertBinding(binding);
-                    }
-                    text = recalled;
-                    checkMemory = () => { memory.assertBinding(binding); memory.connection.assertEligibility(binding.storageId); };
                 }
                 catch (error) {
-                    memory.clear(payload.agent.id);
+                    binding = undefined;
                     memory.unavailable(error);
                     ctx.logger('chatpet-memory').warn('Memory unavailable; native chat continues', error);
                 }
-            else if (first)
-                host.native.memory?.clear(payload.agent.id);
+            if (first ? !canContinue() : payload.signal.aborted)
+                return { kind: 'reject' };
+            const decision = await next();
+            if (decision.kind !== 'enter')
+                return decision;
+            if (!canContinue())
+                return { kind: 'reject' };
+            if (!first) {
+                entered = true;
+                return decision;
+            }
+            const { agent } = payload, { session } = agent;
+            const injections = [];
+            const companionOpening = !scope.guest && (companion || host.native.companionPorts.get('isRunningLifeHome')?.(agent.id) ||
+                saved.binding && host.workspace.readCompanionHome(saved.binding)?.sessionId === agent.id);
+            if (companionOpening) {
+                const now = Date.now();
+                const { memoryIdleRefreshHours } = host.workspace.companionSettings();
+                if (recall.refresh(session, scope.storageId, lastRequest(scope, agent.id), memoryIdleRefreshHours * dayMs / 24, now)) {
+                    let projection;
+                    if (memory && binding)
+                        try {
+                            projection = await memory.opening(binding);
+                            memory.assertBinding(binding);
+                        }
+                        catch (error) {
+                            memory.unavailable(error);
+                        }
+                    if (!canContinue())
+                        return { kind: 'reject' };
+                    const ownerAt = host.native.lastOwnerDialogue(scope, firstInputs);
+                    const { text, dependencies } = formatOpening(projection, ownerAt, now, host.records.timeZone, host.workspace.runtime.identity().displayName);
+                    injections.push(recall.prepare(session, scope.storageId, text, dependencies));
+                }
+                if (stepInputs?.some(({ selection }) => selection.branch.toolSource === 'owner'))
+                    injections.push(memoryHint());
+            }
+            if (memory && binding && deferred)
+                try {
+                    await memory.capture(deferred.sourceIds, binding);
+                }
+                catch (error) {
+                    const code = error instanceof Rejection ? error.detail.code
+                        : error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+                    if (code === 'STALE_BINDING')
+                        return { kind: 'reject' };
+                    memory.unavailable(error);
+                    ctx.logger('chatpet-memory').warn('Conversation retained; Memory write pending', error);
+                }
+            if (!canContinue())
+                return { kind: 'reject' };
+            entered = true;
+            return { ...decision, ...(host.native.measureOff.has('series') ? {} : { startsRequestSeries: true }),
+                messages: [...injections, ...decision.messages] };
         }
         finally {
             deferred?.release();
-        }
-        if (first ? !canContinue() : payload.signal.aborted)
-            return { kind: 'reject' };
-        const finishEntry = host.native.usageEvidence.beginStep(payload.agent.id, stepInputs ?? [], payload.signal);
-        let entered = false;
-        try {
-            let decision = await next();
-            if (decision.kind !== 'enter')
-                return decision;
-            if (payload.signal.aborted || !currentTurn(payload.agent.id, saved))
-                return { kind: 'reject' };
-            if (first) {
-                if (checkMemory)
-                    try {
-                        checkMemory();
-                    }
-                    catch (error) {
-                        text = '';
-                        checkMemory = undefined;
-                        host.native.memory?.clear(payload.agent.id);
-                        host.native.memory?.unavailable(error);
-                    }
-                // An empty replacement explicitly retires the prior recall after toggle or failure.
-                recall.refresh(payload.agent.session, saved.scope.storageId, true);
-                const message = recall.prepare(payload.agent.session, text, !!checkMemory);
-                decision = { ...decision, ...(host.native.measureOff.has('series') ? {} : { startsRequestSeries: true }), messages: message ? [message, ...decision.messages] : decision.messages };
-            }
-            entered = true;
-            return decision;
-        }
-        finally {
             finishEntry?.(entered);
         }
     };
@@ -638,6 +661,7 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
     }, { global: true });
     ctx.on('agent/disposed', ({ agent }) => {
         host.native.usageEvidence.end(agent.id);
+        host.native.forgetActivity(agent.id);
         void host.native.end(agent.id).catch(() => { });
         host.native.memory?.clear(agent.id);
         agents.delete(agent.id);
@@ -661,6 +685,9 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         await archiveTail;
         disposePrompt();
         disposeFoundation();
+        stopActivity();
+        for (const id of agents.keys())
+            host.native.forgetActivity(id);
         stopSourceInbox();
         stopReviewFiles();
         for (const agent of [...lifePolicies.keys()])

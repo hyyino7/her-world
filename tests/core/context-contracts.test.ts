@@ -104,7 +104,7 @@ test('请求内退休旧环境与召回且落盘原文、系统提示、计划�
   const first:Call=await f.input('Continue resting.');
   const original:SessionEvent[]=JSON.parse(readFileSync(f.logFile(first.agent.id),'utf8')).events;
   const oldSnapshot=original.find(event=>sectionNames(event).includes('chatpet.environment'));
-  const oldRecall=original.find(event=>event.type==='user/message' && event.data.source.kind==='chatpet-recall');
+  const oldRecall=original.find(event=>event.type==='user/message' && event.data.source.kind==='chatpet-recall' && event.data.source.form==='recall');
   assert.ok(oldSnapshot && oldRecall);
   assert.ok(first.sections.some(row=>row.name==='chatpet.environment' && row.text.includes(originalPlan.plan.id)));
   await f.body.act(f.id,'water','native-water','desktop');

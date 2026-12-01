@@ -89,6 +89,9 @@ export declare class PetPlatform {
         memorySummaryTurns: number;
         memorySummaryIdleMinutes: number;
         memorySummaryMinimumMinutes: number;
+        memoryIdleRefreshHours: number;
+        memoryOpeningTurns: number;
+        memoryOpeningNotes: number;
         memoryRecallCount: number;
         memoryRecallBlockChars: number;
         offlineBodyHours: number;
@@ -119,6 +122,9 @@ export declare class PetPlatform {
         memorySummaryTurns: number;
         memorySummaryIdleMinutes: number;
         memorySummaryMinimumMinutes: number;
+        memoryIdleRefreshHours: number;
+        memoryOpeningTurns: number;
+        memoryOpeningNotes: number;
         memoryRecallCount: number;
         memoryRecallBlockChars: number;
         offlineBodyHours: number;

@@ -967,6 +967,61 @@ class MemoryPort:
             return [{"id": row["id"], "text": row["content"], "time": row["metadata"]["pet_episode_time"],
                      "dependencies": self.memory_dependencies(row)} for row in self.authored_rows(conn, EPISODE)]
 
+    @staticmethod
+    def person_directory(row: dict) -> tuple[str, str, str]:
+        meta = row["metadata"]
+        name = meta["pet_person_key"]
+        return name, row["content"], f"id={row['id']} version={meta.get('pet_version', row['version'])}"
+
+    def opening(self, scope: dict, *, notes: int, turns: int) -> dict:
+        self.authorize(scope)
+        if any(type(limit) is not int or not 0 <= limit <= 100 for limit in (notes, turns)):
+            raise ValueError("invalid opening limits")
+        result = {"notes": [], "people": [], "dialogue": []}
+        with self.service.db.exclusive() as conn:
+            def project(row, text):
+                dependencies = self.memory_dependencies(row)
+                if self.validate(scope, **dependencies)["decision"] == "eligible":
+                    return {"text": text, "at": row["created_at"], "dependencies": dependencies}
+            if notes:
+                authored = sorted((row for kind in (FACT, PROMISE, EPISODE) for row in self.authored_rows(conn, kind)),
+                                  key=lambda row: (row["created_at"], row["id"]), reverse=True)
+                for row in authored:
+                    item = project(row, row["content"])
+                    if item:
+                        result["notes"].append(item)
+                    if len(result["notes"]) == notes:
+                        break
+                result["notes"].reverse()
+            for row in sorted(self.authored_rows(conn, PERSON), key=lambda row: row["metadata"]["pet_person_key"]):
+                name, directory, reference = self.person_directory(row)
+                item = project(row, f"{name}｜目录：{directory}｜{reference}")
+                if item:
+                    result["people"].append({**item, "name": name})
+            if turns:
+                recent = [item for kind in ("user_statement", "agent_inference")
+                          for item in self.recent_dialogue(scope, kind, turns)]
+                seen = set()
+                for item in recent:
+                    row = self.service.get_memory(item["id"])
+                    for dep in row["metadata"].get("pet_sources", []):
+                        source = self.source(dep["id"])
+                        if dep["id"] in seen or not self.raw_dialogue(source):
+                            continue
+                        meta = source["metadata"]
+                        occasion = meta.get("pet_occasion")
+                        if occasion not in ("当面", "Room", "桌宠", "生活"):
+                            continue
+                        dependencies = {"sources": [dep], "memories": []}
+                        if self.validate(scope, **dependencies)["decision"] != "eligible":
+                            continue
+                        seen.add(dep["id"])
+                        result["dialogue"].append({"text": source["content"], "at": source["occurred_at"] or source["recorded_at"],
+                            "role": "user" if source["kind"] == "user_statement" else "assistant",
+                            "occasion": occasion, "dependencies": dependencies})
+                result["dialogue"].sort(key=lambda row: row["at"])
+        return result
+
     def written_people(self, scope: dict, *, name: str | None = None) -> list[str]:
         self.authorize(scope)
         with self.service.db.exclusive() as conn:
@@ -977,13 +1032,12 @@ class MemoryPort:
                 return re.sub(r"\s*(?:（[^）]*）|\([^)]*\))$", "", key)
             lines = []
             for row in sorted(cards, key=lambda card: card["metadata"]["pet_person_key"]):
-                key = row["metadata"]["pet_person_key"]
+                key, content, reference = self.person_directory(row)
                 if name and name not in key:
                     continue
                 decision = self.validate(scope, **self.memory_dependencies(row))["decision"]
-                directory = row["content"] if decision == "eligible" else ""
-                version = row["metadata"].get("pet_version", row["version"])
-                lines.append(f"{key}｜目录：{directory}｜id={row['id']} version={version}")
+                directory = content if decision == "eligible" else ""
+                lines.append(f"{key}｜目录：{directory}｜{reference}")
                 if decision == "ineligible":
                     lines.append("  需要看看：依据的原话已经撤回或改过")
                 elif decision == "unknown":
@@ -1222,6 +1276,28 @@ class MemoryPort:
                 for op in self.service.withdrawal_status()
                 if self.service.get_memory(op["memory_id"]).get("metadata", {}).get("pet_scope") == scope]
 
+    def recent_context(self, memory_type, metadata: dict, limit: int) -> list[dict]:
+        return [{"id": memory.id} for memory in self.service.search(SearchQuery(
+            query="", types=[memory_type], metadata_match=metadata,
+            limit=min(50, max(1, limit)), order_by="created_at",
+            mode="any", spatiotemporal_rerank=False))]
+
+    def recent_dialogue(self, scope: dict, kind: str, limit: int) -> list[dict]:
+        # The upstream search clamps to 50. This chronological channel has the
+        # same scope and ordering and also supports the configured 100 turns.
+        with self.service.db.exclusive() as conn:
+            rows = conn.execute("""
+                SELECT id FROM memories WHERE bank_id='personal' AND type='episodic'
+                AND status IN ('active', 'candidate')
+                AND json_extract(metadata_json, '$.pet_scope.companionId') = ?
+                AND json_extract(metadata_json, '$.pet_scope.scopeId') = ?
+                AND json_extract(metadata_json, '$.pet_scope.workspaceId') = ?
+                AND json_extract(metadata_json, '$.pet_context') = 1
+                AND json_extract(metadata_json, '$.source_kind') = ?
+                ORDER BY created_at DESC, rowid DESC LIMIT ?
+            """, (scope["companionId"], scope["scopeId"], scope["workspaceId"], kind, limit))
+            return [dict(row) for row in rows]
+
     def recall(self, scope: dict, *, query: str, limit: int = 8, include_recent: bool = False, exclude_sources: list[str] | None = None, exclude_memories: list[str] | None = None, include_legacy_summaries: bool = False) -> dict:
         self.authorize(scope)
         records = []
@@ -1243,11 +1319,9 @@ class MemoryPort:
             # query. Reuse the provider's native search directly, keeping the
             # original pipeline for topic/fact retrieval. Metadata repair must
             # not turn an old message into the newest conversational event.
-            recent = [[{"id": memory.id} for memory in self.service.search(SearchQuery(
-                query="", types=[memory_type], metadata_match=metadata,
-                limit=min(50, max(1, limit)), order_by="created_at",
-                mode="any", spatiotemporal_rerank=False))]
-                for memory_type, metadata in selections]
+            recent = [self.recent_context(memory_type, metadata, limit) if i not in (2, 3)
+                      else self.recent_dialogue(scope, metadata["source_kind"], min(50, max(1, limit)))
+                      for i, (memory_type, metadata) in enumerate(selections)]
             current_summary_rounds = max(current_summary_rounds, len(recent[0]))
             channels = [recent[4], recent[0], self.latest_archive(limit), recent[2], recent[3], *channels, recent[1]]
         if include_legacy_summaries:
