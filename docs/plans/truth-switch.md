@@ -278,28 +278,20 @@
 
 ## 执行结果
 
-- 分支 `codex/truth-switch`，起点 `3292d66`。T1–T8 原提交已保留，七张记录表按逐项定义创建。已完成 T7 旧 home 例外和 T9 首批，第一段尚未完成。
-- T1：`1bc5559` 在记忆库建立独立记录表和事务协议；`f40723d` 验证记录版本、原字节与记忆隔离。
-- T2：`99242e4` 为文件模式共用安全写盘和版本比较；`944e8e2` 连接记忆库提交并串行发布导出；`a30330c` 接入自述保存和 Core 卸载排空。
-- T3：`64e6947` 识别冷启动并为迁移期间的写入限时排队；`239a54f` 冷启动逐项迁移并核对原字节导出。
-- T4：`e162849` 将自述、日记和检索切到记录服务读取。
-- T5：`e4a954c` 让生活线等待本工作区记录索引就绪；`d941f44` 按原回顾轮的记录回执结算日记；`0f0412e` 等同日首份自述快照发布后组装回顾。
-- T6：`48b3515` 在启动和卸载时核对导出账本；`adeeaec` 导入降级改动并保留冲突草稿。
-- T7：`0d2716c` 登记日记和自述的原生写入工具；`8a892fb` 保护原生写入和编辑的三个导出路径；`43857ca` 回顾按新工具和定稿提示处理记录；`97854ce` 为未换家的旧 home 回顾轮开放日记工具。
-- T8：`be7e27f` 在 Console 恢复自述上一版并显示记录状态。桌宠客户端由构建生成，能力排序从与 Life 冲突的 `3` 改为 `12`。
-- T9：`5c909a3` 验证日记工具和两种自述存储模式。
-- 执行取舍：用 DSH `appReady` 识别旧版首次热换包，记录启动接常驻 Core 适配器。原生文件守卫沿用执行令牌，复核 `fs/write-intent`、`fs/edit-intent` 的最终目标，由工具清理 R8 消失的 4 项。C6 夹具先结清入家问候，重启等原 home 就绪再推进时钟。
-- T9 已有驱动：`C6-1` 用新工具写入后中断，重启结清原日期；`C6-2` 保持输入未刷盘时的落盘保护和一次补投；`C6-3` 核对凌晨仍归前一日；`C6-4` 核对换回后只在原工作区原 home 续做。写入处比对记录服务和导出。
-- T9 已有驱动：`C6-5` 保住重启一次结清整理请求；`C6-6` 重投沿用首份同日自述快照；`C6-7` 整理失败仍结清日记并保留闹钟。`REC-2` 经记录服务写入，核对当面原话和日记摘录。
-- T9 已提交：`B07` 新工具跨日补写并保住旧页；`C1-PRESET-17` 经新工具验证今天、待补和已合日期，同时核对原生拒写；`C1-PRESET-20` 验证旧 home 原日期补投、拒绝其他日期和自述、主人轮次收回权限、下次唤醒换家。
-- T9 已提交：`2A1A-14` 卸载 Body、`2A1A-15` 卸载 Economy 后用新工具写原日期并核对记录和导出；`2A1A-16` 暂停后保住原轮取消和授权复核；`2A1A-17` 经记录服务保存日记后验证三入口卸载；`REC-1` 保留无 Bank 并登记真实 Bank 的重启和过期保存场景。
-- T9 未提交：策略候选中 `M2A-16` 的新工具、记录及导出检查通过，`M2A-17` 的压缩关闭和无待处理分支通过，Memory 关闭分支在回顾入队前失败。`M2A-19` 前台文件工具 schema、`M2A-22` 新工具跨重启、`M2A-28` 原生拒写及令牌路径均定向通过，候选未入提交。`M2A-30` 的 Bank 关闭提炼跨入口自述待补。
-- 停点：`tests/behavior-list/policy-life.test.mjs:148,322` 的历史补写和 Memory 关闭回顾，先尝试使用当时队列里的问候，再加记录和 Life 就绪等待，两轮仍在 `tests/behavior-list/policy-evidence.mjs:26–35` 报「回顾到达原生 home」超时。两条均未进入日记工具。
-- 定位：同一合成复现中，无 Bank 推进时钟前已 running 但未收到 `first`，重启后仍有 `greeting` 且无回顾入队。有 Bank 的对照收到 `first` 和 `review`。Life 按 `src/world/life/runtime.js:319–329` 先处理问候。建议像 `tests/behavior-list/review-driver.test.mjs:27–33` 一样等待并结清实际问候，再推进回顾时钟。
-- 环境：`mise install` 通过；已存在的本地环境用 `uv venv --clear --managed-python` 重建；`uv pip install --python .venv/bin/python -r vendor/mnemosyne/requirements-test.lock`、`pnpm install --frozen-lockfile --ignore-scripts`、起点 `pnpm run build` 通过。
-- T7 例外和 T9 首批提交后 `pnpm run build`、`.venv/bin/python tests/memory/memory_provider_test.py`（各 39 项）、`pnpm run check:arch`（无新增）均通过。
-- 两次提交后 `node --test tests/behavior-list/records-move.test.mjs tests/behavior-list/review-driver.test.mjs`（11、12 项）、`node --test tests/life/life-review-runtime.test.mjs dist/tests/life/life-review-files.test.js`（各 27 项）通过。`C1-PRESET-20` 定向 3 项通过，T9 首批定向 9 项、`node --test tests/behavior-list/index.test.mjs` 11 项通过。
-- 未完成：`TS-*`、T6 表逐行证据、C11 导出核对、Life 和原生宿主回归适配、C4 驱动适配、C5 实现及矩阵、正式文档。未运行 `node --test tests/behavior-list/truth-switch.test.mjs`、`pnpm run build && pnpm run test:behavior-list`、`pnpm run test:native-life`、`pnpm run check:truth-switch`、`pnpm pack --pack-destination <本次临时目录>` 和 `pnpm run check:package <本次 .tgz>`。
-- 未验证：第二段全部、C4、真实副本、L3、主人验收。测试使用合成数据，无付费调用。
+- 分支 `codex/truth-switch`，本轮从 `70e05bf` 接手。保留 T1–T8 和 T9 首批。两条回顾失败已修，T9 验收被完整行为清单的 6 条失败挡住。
+- 根因是旧夹具从未消费原生问候。原驱动先写主人计划，再推进时钟并重启。假宿主只把 `first` 放入内存收件箱，重启重建收件箱（`tests/behavior-list/fixture.mjs:78,88–89,333`）。
+- 对照 `ab1e4d4` 与 `70e05bf`。旧版无记录就绪门，问候先记计划版本 0，主人计划升至 1，重启丢弃旧凭证。当前在无 Bank、有 Bank 但关闭 Memory 组件两种配置下，问候可以晚到，写下版本 1；重启按同版本恢复问候并启动一分钟退避，问候排在到期回顾之前。强制旧版晚发得到同一超时（`src/world/life/runtime.js:215–247,276–309,319–329,560–577`）。
+- 现行记录就绪登记随 Core 适配器，无 Bank 从文件构建索引，有 Bank 即使关闭 Memory 组件仍打开记录库；工具独立登记（`src/core/native/agent.ts:70–100,291–335`、`src/memory/records/store.ts:125–145`、`src/memory/plugin.ts:25–30`）。只换新工具先复现了两个超时。随后夹具等待并结清真实 `first`，两条通过（`tests/behavior-list/policy-evidence.mjs:26–39`）。
+- `dce67c9` 完成回顾与记忆撤回的驱动；`65d8bbc` 修复另一个真实宿主时序，显式开启 Life 复用记录服务的等待，记录就绪后打开 home（`src/living/plan/plugin.ts:293–309`）。
+- `1b44812`、`fb20d4f`、`6c8c44b` 登记 TS-1 至 TS-24，含跨入口自述、T6 表逐行、C11、C6 原消息、初始化恢复。Room 合成夹具在冻结定时器前等待已配置的 Bank；`node --test tests/room-migration/drills.test.mjs` 18 通过。
+- `99926e9` 完成 Life 快测、原生回顾与 C4 驱动适配；`a026d79` 增加 C5 及合成副本；`81a4ae3` 更新架构、决定、开发说明和产品文档。
+- `node --test tests/behavior-list/truth-switch.test.mjs tests/behavior-list/records-move.test.mjs tests/behavior-list/review-driver.test.mjs` 35 通过，随后单独通过 TS-24 的行为清单执行。索引校验 11 通过。Life、工具声明与存储架构定向快测 48 通过。
+- `pnpm run build`、`pnpm run check:arch` 通过（新增违规 0）。`.venv/bin/python tests/memory/memory_provider_test.py` 39 通过。`pnpm run test:native-life` 在 rc.5 通过主流程、历史维护和原生回顾，核对撤回前后导出字节。
+- `pnpm run check:truth-switch --candidate <候选.tgz> --official-v060 <0.6.0 正式原包>` 52 通过、0 失败。v0.12.0、v0.13.0-rc.1、v0.13.0-rc.2、0.6.0 正式原包各 13 项。宿主 rc.1 未适用。报告位于 `/private/var/folders/3y/j8zdfcfs23n4dy7fxyhhc_ph0000gn/T/her-world-c5-ObSEFL/result.json`。
+- C4 定向调用 `runProfile(..., 'diary-before-completion')`，新写法分别往返 rc.2 和 0.6.0 正式原包，旧写法以 rc.2 候选往返 0.6.0 正式原包。三次各六阶段、每阶段四条回执全过。全套 C4 留在第二段。
+- `pnpm pack --pack-destination <临时目录>`、`pnpm run check:package <候选.tgz>` 通过，包内 1013 项。包检查首轮与构建清理重叠，构建结束复跑通过。文档链接校验 15 项及 `git diff --check` 通过。
+- `pnpm run build && pnpm run test:behavior-list` 构建、索引通过，行为清单 262 通过、6 失败；完整运行载入的是登记 TS-24 之前的索引。失败为 SEQ-19/20/21（等待主人闹钟入队）、M2A-02（电视文件工具拒绝消息）、M2A-26、C2-PRESET-2。
+- 停止条件触发。M2A-26 的夹具在 `tests/regressions/audit-r6-memory-scope.test.mjs:159–170` 传入空 `records`，现行 Core 启动需要 `forWorkspace`。C2-PRESET-2 调用的 `scripts/measure/companion-requests.mjs:6–9,78` 未登记两个新工具。两处均在允许修改之外。
+- 待验证为完整清单绿灯、第二段、恢复旧备份的 C5、全套 C4、L3、真实副本和主人验收。所有本轮运行均用合成数据和假模型。
 
 ## 审查结论
