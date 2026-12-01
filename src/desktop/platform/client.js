@@ -17531,7 +17531,7 @@ registerCompanion({
         error&&h('p',{role:'alert'},error),notice&&h('p',{role:'status'},notice));
     }
     // Drafts live in SettingsPage so changing tabs never discards new file edits.
-    function FoundationEditor({workspaceId, request, value, onChange, endpoint = 'foundation'}) {
+    function FoundationEditor({workspaceId, request, value, onChange, endpoint = 'foundation', memoryConfigured}) {
       const self = endpoint === 'self', title = self ? '我是谁' : '基础说明';
       const [error,setError]=useState(''),[busy,setBusy]=useState(false),[attempt,retry]=useState(0),[notice,setNotice]=useState('');
       const lifetime=useRef(null);
@@ -17561,7 +17561,8 @@ registerCompanion({
             self&&h('button',{type:'button',className:'cp-save',disabled:busy||readOnly||!value.base.canRestore,onClick:()=>save(true)},'恢复上一版')),
           readOnly&&h('p',{role:'status'},'记忆库暂时不可用，现在只能查看，内容可能不是最新的。'),
           self&&!readOnly&&!value.base.canRestore&&h('p',{className:'cp-muted'},value.base.mode==='file'
-            ?'没有配置记忆库时不保留旧版本。':'还没有更早的版本。'),
+            ?(memoryConfigured?'重启 DSH、迁入记忆库后才开始保留旧版本。':'没有配置记忆库时不保留旧版本。')
+            :'还没有更早的版本。'),
           h('p',{className:'cp-muted'},self ? '可以留空。伙伴会在「当面」或「生活」对话中逐渐更新自述。' : '保存在 .chatpet/COMPANION.md。可以留空，空白时不会加载另一套预设说明。')):
           h('p',{role:'status'},error?'未能读取'+title+'。':'正在读取'+title+'…'),
         notice&&h('p',{role:'status'},notice),error&&h('p',{role:'alert'},error),error&&!value&&h('button',{type:'button',className:'cp-save',onClick:()=>{setError('');retry(n=>n+1);}},'重试读取'));
@@ -17963,7 +17964,8 @@ registerCompanion({
                 h(React.Fragment, null, preview('角色设定 · SOUL.md', view.profile.identity), preview('用户资料 · USER.md', view.profile.user),
                   h('p', { className: 'cp-muted' }, '人设与用户资料约 ' + view.profile.estimatedTokens + ' tokens。单轮总用量见 DSH 会话。'))) : sourceAbsent()),
             h(FoundationEditor,{key:'foundation-'+(workspaceId||'unbound'),workspaceId,request,value:document.foundation,onChange:editDocument('foundation')}),
-            h(FoundationEditor,{key:'self-'+(workspaceId||'unbound'),workspaceId,request,endpoint:'self',value:document.self,onChange:editDocument('self')}),
+            h(FoundationEditor,{key:'self-'+(workspaceId||'unbound'),workspaceId,request,endpoint:'self',
+              value:document.self,onChange:editDocument('self'),memoryConfigured:Boolean(snapshot.memory?.provider)}),
             workspaceId && h(CompanionArchive,{key:'records-'+workspaceId,workspaceId,request,companionName:snapshot.identity.displayName}));
         }
         if (active === 'desktop') {
