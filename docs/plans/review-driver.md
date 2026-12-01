@@ -116,12 +116,14 @@
   3. 消息**已准入**（原生 `user/message` 已有、`flush` 抛错）→ 保留 `reviewWake`，轮次结束按原消息结算（现有行为，作为回归）。
 - 修法：
   - `sayOwn` 的失败分支（`runtime.js:575-596`）改为直接调用 `reconcile(agent)`（`:249-284`），不另写一套判断。`reconcile` 已经覆盖全部去向：原生日志里有这条消息 → `confirmed()`（已准入）；还在队列（`queued()`，`:155`）**或会话仍在运行**（`agent.status === 'running'`，一轮可能已把消息取出、还没开始第一步）→ 保留 `delivering` 并 `watchStall`，之后由轮次事件结清：原生 `user/message` 到达走 `confirmed()`，轮次结束时消息不在队列走 `neverRan()`（`:1082-1088`）；两者都不是 → `neverRan()`，删掉同一消息的 `reviewWake` 再放回（`:217-243`）。具体做法：
-    - `agent` 提到 `try` 外；`messageId` 在调用 `expect` **之前**记下，这样 `expect` 落盘失败也算「没送入」，同一消息的 `reviewWake` 一并清掉。
-    - `messageId` 已有、`agent` 已有、`state.delivering?.messageId === messageId` → `await reconcile(agent)`；`delivering` 已不是这条（事件回调已经 `confirmed()` 或结清）→ 不放回，保留 `reviewWake`，`timer.arm()`。
-    - 还没拿到 `agent` 或 `messageId`（`home.open()` 或 `take()` 之前失败）→ 按「确认没送入」放回。
+    - 失败点按「消息是否已交给 `say()`」一分为二，用局部标记 `steering`（`expect()` 正常返回之后、调用 `say()` 之前置真）区分；`agent` 和 `messageId` 提到 `try` 外。
+    - **`steering` 为假**（`home.open()`、`take()`、建消息或 `expect()` 中途失败，包括 `expect()` 里登记回执之前 `prunePlanningRecovery()` 的写盘 `:287` 和登记之后的落盘 `:304`）：消息从没送出，一律「确认没送入」——内存里的 `delivering` 若是这条就 `settle()`，同一消息的 `reviewWake` 删掉，按下一条的放回规则放回，`record(() => store.write(state))`。不调 `reconcile`。
+    - **`steering` 为真且 `state.delivering?.messageId === messageId`**：`await reconcile(agent)`，由它分「已准入 / 仍在队列或会话在运行 / 没送入」。
+    - **`steering` 为真且 `delivering` 已不是这条**：事件回调已经 `confirmed()` 或 `neverRan()` 结清过，不再放回，保留 `reviewWake`（若还在），`timer.arm()`。
     - 原来按规划版本判断的分支删掉：版本变化的处理已在 `neverRan` 里（`:223-229`，只对带 `planRevision` 的任务比较），问候的语义不变；修后问候在「仍在队列」时也不再重投（原来同样会重复，顺带修正，B2 测试加一条问候的回归）。
   - 回顾「确认没送入」的放回（`sayOwn` 的放回闭包 `:711` 和 `neverRan` 的回顾分支 `:236-237` 两处，抽成同一个函数）在 Her World 配置下（注入了 `reviewDiaryStatus`）改用 `pendingReviews[].retryAt`（`nextJob()` 已按到期时间和闹钟比较，`:318-322`）：不再调用和闹钟共用的投递退避 `timer.failed()`（`alarmTimer.js:9`），也不再把放回的回顾写进 `state.review`（会覆盖下一次日程）。重试间隔沿用日记补救的 60 秒（`runtime.js:668`），次数沿用 `planningRepairAttempts` 并累加该日期的 `attempts`；次数用完就删 `retryAt`、写 `failure`，等下一次日程（和 `finishReview` 的技术失败分支 `:672-680` 同口径）。没注入 `reviewDiaryStatus` 时保持原行为（写回 `state.review` 加 `timer.failed()`）。
   - 规划闹钟走独立的 `send()`，语义不变（Codex 已模拟带版本的失败，修改前后一致）。
+- 不变量（B2 测试和实现都按它判断）：**交给过 `say()` 的消息不重投；没交给 `say()` 的消息不留 `delivering` 和 `reviewWake`。** 失败路径里遇到方案没写到的细节，按这条取舍，写进执行结果后继续，不用停下。
 - 故障家族：按[换家安全点复盘](../product.md#换家安全点的-g3-复盘)的检查点，先列出 `reviewWake` 从写下到结清的每一步和每一步的改写者，写进 `docs/product.md`「故障家族」，记为新的一族「回顾在途凭证与实际投递一致」，注明和换家安全点同属「在途凭证」，换家判断依赖它（`plugin.ts:888-897`）。
 
 **提交 B3 —— 自述快照同一天只写一次**
