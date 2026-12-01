@@ -1,7 +1,6 @@
 import { createRequire } from 'node:module';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { companionPresets } from '../../core/companion-presets.js';
-import { closedDiaryRefusal } from '../../world/reflection.js';
 import { formatLocalTime } from '#dsh-world/timeContext';
 import { homeSpend } from '../../core/usage/totals.js';
 import { fail, object, requiredText } from '../../core/tables/console.js';
@@ -74,18 +73,6 @@ export class CompanionLife {
                 return;
             return this.runtime;
         };
-        ctx.effect(() => ctx.tools.guard(({ name, arguments: args, agent }) => {
-            if ((name !== 'write' && name !== 'edit') || !alarmHost(agent) || !this.binding)
-                return;
-            const bound = this.binding, state = bound.home.readRaw();
-            const today = formatLocalTime(new Date(), this.timeZone).slice(0, 10);
-            const open = new Set([today]);
-            if (state.review && state.review.day < today)
-                open.add(state.review.day);
-            if (state.reviewWake)
-                open.add(state.reviewWake.day);
-            return closedDiaryRefusal(name, args, bound.library.paths.diaryDir, agent?.session.header.cwd ?? bound.path, open, today, new Set(state.pendingReviews?.map(item => item.day)));
-        }));
         ctx.effect(() => ctx.tools.guard(({ name, agent }) => {
             if ((name !== 'plan_next' && name !== 'cancel_alarm') || !agent
                 || host.workspace.currentPreset(agent.session) !== companionPresets.life.id)
@@ -399,8 +386,7 @@ export class CompanionLife {
             reviewDiaryStatus: (day, session, messageId) => {
                 if (!active() || !member(session.id))
                     throw Error('Review workspace or home changed');
-                return reviewDiaryStatus(host, { id: bound.id, directory: bound.library.paths.directory, timeZone: this.timeZone,
-                    sessionIds: this.current().sessionIds, isHome: id => this.isHome(id) }, day, session, messageId, host.records.forWorkspace(bound.id), bound.scope.storageId);
+                return reviewDiaryStatus(host.records.forWorkspace(bound.id), bound.scope.storageId, day, session, messageId);
             },
             afterReview: () => {
                 if (!active() || !this.preferences.compactAfterReview || !this.running())

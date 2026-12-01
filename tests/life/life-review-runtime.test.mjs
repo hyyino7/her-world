@@ -1,4 +1,4 @@
-import {closedDiaryRefusal} from '../../dist/src/world/life/diary.js';
+import {closedDiaryRefusal,diaryPermission} from '../../dist/src/world/life/diary.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {existsSync,linkSync,lstatSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,symlinkSync,unlinkSync} from 'node:fs';
@@ -8,6 +8,7 @@ import {createLifeRuntime} from '../../dist/src/world/life/runtime.js';
 import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
 import {greetingText, wakeText} from '../../dist/src/world/life/alarm.js';
 import {readAlarmMessages} from '../../dist/src/world/life/messages.js';
+import {MemoryRecords,diaryRequestPrefix} from '../../dist/src/memory/records/store.js';
 import {reviewDiaryStatus} from '../../dist/src/living/plan/review-completion.js';
 import {reviewSnapshot} from '../../dist/src/living/plan/review-snapshot.js';
 import {REVIEW_ALARM_FILE} from '../../dist/src/living/plan/review.js';
@@ -33,7 +34,7 @@ async function fixture(t,{reviewTime='23:00',scheduledAt=`2026-11-15T${reviewTim
   const store=createLifeStore(directory,'UTC');
   store.update(state=>Object.assign(state,{homeSessionId:'home',planRevision:1,currentPlan:{id:'retained'},review:{day:'2026-11-15',at:scheduledAt}}));
   let unknown=false;
-  let now=Date.parse(scheduledAt),serial=0,turn=0,runtime,completed=0;
+  let now=Date.parse(scheduledAt),serial=0,turn=0,runtime,recordStore,completed=0;
   const handles=new Map(),handlers=new Map(),events=[],sent=[],guards=[];
   const session={id:'home',header:{agentPreset:'standard',cwd:root},get seq(){return events.length;},eventAt:seq=>events[seq],snapshotEvents:()=>events};
   const agent={id:'home',session,status:'idle',inbox:{nextStep:[],nextTurn:[]},ctx:{tools:{register:()=>()=>{},guard(fn){guards.push(fn);return()=>{const index=guards.indexOf(fn);if(index>=0)guards.splice(index,1);};}}},
@@ -44,13 +45,14 @@ async function fixture(t,{reviewTime='23:00',scheduledAt=`2026-11-15T${reviewTim
   const scope={id:'world',directory:records,timeZone:'UTC',sessionIds:['home'],isHome:id=>id==='home'};
   const emit=async(type,data)=>{const event={type,data,seq:events.length,time:now};events.push(event);for(const handler of handlers.get('session/event')??[])await handler(session,event);};
   const start=async()=>{
+    recordStore=new MemoryRecords(host,scope,()=>{});await recordStore.loadDiaryIndex();
     runtime=createLifeRuntime({ctx,store,config:{agentPreset:'standard',worldId:'world'},
       options:{worldDir:directory,roomDir:root,diaryDir:join(records,'diary'),selfFile:join(records,'self.md'),timeZone:'UTC',schedule:()=>({wake:'',review:reviewTime}),alarmFile:REVIEW_ALARM_FILE},
       clock:()=>new Date(now),timers:{set(fn,ms){const id=++serial;handles.set(id,{at:now+ms,fn});return id;},clear:id=>handles.delete(id)},
       hasCurrentPlan:()=>true,requirePlanningDecision:true,planningRepairAttempts:()=>1,inWorkspace:id=>id==='home',notifier:{outlets:[]},
       host:{workspace:async()=>({id:'world',sessionIds:['home']}),resolveAgent:async()=>agent,isArchived:()=>false,rename:async()=>{},origin:()=>''},
       selfSnapshot:day=>reviewSnapshot(host,scope,day),
-      reviewDiaryStatus:(day,session,id)=>{if(unknown)throw Error('Unreadable native record');return reviewDiaryStatus(host,scope,day,session,id);},afterReview:()=>{completed++;}});
+      reviewDiaryStatus:(day,session,id)=>{if(unknown)throw Error('Unreadable native record');return reviewDiaryStatus(recordStore,'world',day,session,id);},afterReview:()=>{completed++;}});
     await runtime.start();return runtime;
   };
   const advance=async ms=>{
@@ -62,15 +64,25 @@ async function fixture(t,{reviewTime='23:00',scheduledAt=`2026-11-15T${reviewTim
   const admit=async()=>{const message=agent.inbox.nextStep.shift();assert.ok(message);agent.status='running';await emit('turn/start',{turn:++turn});await emit('user/message',message);return message;};
   const end=async(kind='completed')=>{agent.status='idle';await emit('turn/end',{turn,reason:{kind}});};
   const write=async(day,{error=false,content='A first-person diary.'}={})=>{
-    const file=join(records,'diary',day+'.md'),callId='write-'+events.length;
-    await emit('tool/call',{turn,name:'write',callId,arguments:JSON.stringify({file_path:file,content})});
-    const denial=guards.map(guard=>guard({name:'write',arguments:{file_path:file,content},agent})).find(Boolean);
-    error ||= Boolean(denial);
-    if(!error)writeFileSync(file,content);
-    await emit('tool/result',{turn,message:{role:'tool',toolCallId:callId,isError:error,content:[{type:'text',text:error?'Write denied':'Written'}]}});
+    const request = 'tool-'+events.length, args = {day,text:content};
+    await emit('tool/call',{turn,name:'pet_diary_write',callId:request,arguments:JSON.stringify(args)});
+    const today = new Date(now).toISOString().slice(0,10);
+    const {open,backfill} = runtime.diaryWindow(today);
+    const permission = diaryPermission(day,open,today,backfill);
+    if (!error) {
+      const requestId=diaryRequestPrefix('world',session.id,turn)+JSON.stringify(request)+']';
+      const receipt=await recordStore.write({record:'diary',key:day,bytes:Buffer.from(content),requestId,source:'owner',
+        openDays:permission==='open'?[day]:[],missingDays:permission==='backfill'?[day]:[]});
+      error=receipt.status!=='written';
+    }
+    await emit('tool/result',{turn,message:{role:'tool',toolCallId:request,isError:error,content:[{type:'text',text:error?'Write denied':'Written'}]}});
+  };
+  const existing=async(day,content)=>{
+    const receipt=await recordStore.write({record:'diary',key:day,bytes:Buffer.from(content),requestId:'legacy-'+day,source:'migrated'});
+    assert.equal(receipt.status,'written');
   };
   await start();t.after(()=>runtime.stop());
-  return{store,sent,records,agent,emit,advance,admit,end,write,start,owner:async()=>{agent.status='running';await emit('turn/start',{turn:++turn});await emit('user/message',{id:'owner-'+turn,role:'user',source:{kind:'user'},content:[{type:'text',text:'Backfill the missed diary.'}]});},status:day=>reviewDiaryStatus(host,scope,day,session,sent.at(-1)?.id??''),get runtime(){return runtime;},get completed(){return completed;},
+  return{store,sent,records,agent,emit,advance,admit,end,write,existing,start,owner:async()=>{agent.status='running';await emit('turn/start',{turn:++turn});await emit('user/message',{id:'owner-'+turn,role:'user',source:{kind:'user'},content:[{type:'text',text:'Backfill the missed diary.'}]});},status:day=>reviewDiaryStatus(recordStore,'world',day,session,sent.at(-1)?.id??''),get runtime(){return runtime;},get completed(){return completed;},
     set flush(fn){ctx.sessions.flush=fn;},
     set reviewTime(value){reviewTime=value;runtime.reschedule();},set unknown(value){unknown=value;},
     set now(value){now=value;},get now(){return now;}};
@@ -310,7 +322,7 @@ test('owner cancellation waits for next daily opportunity; backlog dates run sep
   await f.advance(60_000);assert.equal(f.sent.length,1);
   f.runtime.stop();f.now=Date.parse('2026-11-16T23:00:00Z');await f.start();await f.advance(0);
   const retry=await f.admit();assert.equal(retry.source.reviewDay,'2026-11-15');
-  const old=join(f.records,'diary/2026-11-15.md');writeFileSync(old,'Written by the companion in another owner turn.');
+  const old=join(f.records,'diary/2026-11-15.md');await f.existing('2026-11-15','Written by the companion in another owner turn.');
   await f.end();assert.equal(readFileSync(old,'utf8'),'Written by the companion in another owner turn.');
   await f.advance(60_000);const today=await f.admit();assert.equal(today.source.reviewDay,'2026-11-16');
   await f.write('2026-11-16');await f.end();assert.deepEqual(f.store.read().pendingReviews,[]);
@@ -345,7 +357,7 @@ test('legacy delivered review with no diary becomes a dated pending task after r
 
 test('a refusal with a preexisting record is reconciled as existing, never a verified new write',async t=>{
   const f=await fixture(t);await f.advance(0);await f.admit();
-  writeFileSync(join(f.records,'diary/2026-11-15.md'),'Original old diary');
+  await f.existing('2026-11-15','Original old diary');
   await f.write('2026-11-15',{error:true});assert.equal(f.status('2026-11-15'),'existing');await f.end();
   assert.equal(readFileSync(join(f.records,'diary/2026-11-15.md'),'utf8'),'Original old diary');
 });
@@ -358,7 +370,7 @@ test('owner input ends autonomous review access without immediately reviving the
   await f.advance(60_000);assert.equal(f.sent.length,1);
 });
 
-test('ordinary owner turn can create a pending historical diary through the actual World guard, then cannot overwrite it',async t=>{
+test('ordinary owner turn can create a pending historical diary through the record service, then cannot overwrite it',async t=>{
   const f=await fixture(t);f.runtime.stop();f.now=Date.parse('2026-11-16T01:00:00Z');
   f.store.update(state=>{state.review={day:'2026-11-16',at:'2026-11-16T23:00:00Z'};state.pendingReviews=[{day:'2026-11-15',at:'2026-11-15T23:00:00Z',attempts:0}];});
   await f.start();await f.owner();

@@ -13,7 +13,6 @@ import { budgetText, cancelReply, greetingText, checkReply, earlyStopText, nextL
 import { summarizeSince } from "./activity.js";
 import { createAlarmTimer, realTimers } from "./alarmTimer.js";
 import { createEarlyStopWatch } from "./earlyStop.js";
-import { closedDiaryRefusal } from "./diary.js";
 import { createHome, markHomeArrival } from "./home.js";
 import { createJournal } from "./journal.js";
 import { stepCost } from "./pricing.js";
@@ -1027,12 +1026,6 @@ export function createLifeRuntime(deps) {
         faults, logger: ctx.logger,
         inWorld: agent => !stopped && includes(agent.session),
         isHome: agent => agent.id === state.homeSessionId,
-        guard: ({ name, arguments: args, agent }) => {
-            refreshState();
-            const today = formatLocalTime(clock(), timeZone).slice(0, 10);
-            const backfill = new Set(deps.reviewDiaryStatus ? state.pendingReviews?.map(item => item.day) : []);
-            return closedDiaryRefusal(name, args, options.diaryDir, agent?.session.header.cwd ?? options.roomDir, openDiaryDays(today), today, backfill);
-        },
         tools: agent => [
             ...lifeTools({
                 planNext: (input, note, validate) => planNext(input, note, planChangeGuard(agent, validate)),
