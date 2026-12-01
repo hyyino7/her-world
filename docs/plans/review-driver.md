@@ -288,15 +288,17 @@ A1 约 34 个文件、2813 行以上的复制内容，超过 15 个文件、600 
 - `pnpm run test:native-life` 本次跳过，main 的 `agent-preset/not-found` 夹具缺口仍使原生 home 创建和闹钟接线待验。L3、真实模型和主人验收未做。架构措辞及 `worldSwitch.js` 与副本 `alarm.js` 的一致性按原分工留待 Claude。临时产品文案无。
 - 合并前单独修复原生夹具：Life 和 Room 共用「当面」「生活」预设的挂载、解析和宿主模块加载；Life 初始化临时宿主配置，回顾场景改用「当面」采集原话，并核对纠正和撤回保留独立原话。`pnpm run test:native-life` 通过（含闹钟、原生历史和回顾）；`node scripts/checks/check-native-room.mjs` 通过，`pnpm run test:native-room` 的拍照需独立 Electron 窗口进程，待验。`node --test tests/behavior-list/attention-sequence.test.mjs` 21 项通过。
 
-**第二段 B2–B7 在 B2 停止。**
+**第二段完成 B2，在 B3 开工核对时停止。**
 
-- 起点 `18637d0`，分支 `codex/review-driver`。B2 的运行时、构建副本、测试和故障家族留在工作区。B2–B7 均未提交。
-- 修前 `pnpm run build` 通过，`node --test tests/life/life-review-runtime.test.mjs` 13 通过、5 失败。未入队和 `expect()` 写盘失败均留下 `reviewWake`，已入队和仍运行的回顾均丢失 `delivering`，已入队问候投递 3 次（预期 1 次）。已准入回顾原样通过。
-- B2 草稿按 `steering` 决定是否对账，确认未准入的回顾按 `retryAt` 补投。打开 home 失败时若原日程已到期，先推进该日程再保留日期补投，防止过期日程反复触发。
-- 草稿的 `pnpm run build` 通过。 `node --test tests/life/life-review-runtime.test.mjs tests/behavior-list/attention-sequence.test.mjs dist/tests/memory/memory-batch.test.js dist/tests/life/life-review-files.test.js` 47 通过、0 失败。
-- `node --test --test-name-pattern='C1 启动时未准入' tests/behavior-list/companion-preset.test.mjs` 中闹钟通过，回顾在第 216 行失败。B2 要求用 `pendingReviews[].retryAt` 补投，保留下一次 `state.review`；B5 要求原样通过的 `C1-PRESET-20` 断言 `state.review` 等于原待补日期（期待 11 月 14 日，实得 11 月 15 日）。
-- `src/living/plan/plugin.ts:325–330,437–445` 的启动恢复也用 `state.review === job.review` 判断补投是否仍归旧 home。切换到 `retryAt` 后该条件会失效。恢复条件和现有行为测试需要一起对齐，测试文件在允许修改范围之外。
-- `git diff --check` 通过，`git diff 18637d0..HEAD --stat` 仅有本方案的结果记录。B5 凌晨日期未测。全量行为清单、架构、原生 Life、打包、C4 场景与实机往返、L3、主人验收均待验证。临时产品文案无。
+- 起点 `c1aa708`，分支 `codex/review-driver`。B2 `7b4da0d`「回顾投递失败后按原会话确认并独立补投」。B3–B7 未改动、未提交。
+- B2 修前记录沿用 `9940722`：`pnpm run build` 通过，`node --test tests/life/life-review-runtime.test.mjs` 13 通过、5 失败。未入队、`expect()` 写盘失败均遗留 `reviewWake`，已入队、仍运行的回顾均丢失 `delivering`，已入队问候投递 3 次（预期 1 次）。已准入回顾原样通过。
+- B2 失败去向补充：打开 home 失败也会先推进已到期的日程，再按原日期独立补投。首轮复测的旧 home 回顾误投到新 home，原因是 `lookBack()` 过早清除 `retryAt`。改为在打开旧 home 之后由 `take()` 清除。
+- B2 修后 `pnpm run build` 通过，`node --test tests/life/life-review-runtime.test.mjs tests/behavior-list/attention-sequence.test.mjs dist/tests/memory/memory-batch.test.js dist/tests/life/life-review-files.test.js` 47 通过、0 失败。
+- `node --test --test-name-pattern='C1 启动时未准入' tests/behavior-list/companion-preset.test.mjs` 修后 3 通过、0 失败（闹钟和回顾子例均通过）。
+- B3 停止原因：本方案第 40 行要求取第一次成功投递时的自述，第 134–140 行却要求 `take()` 直接建立最终路径，重试遇已有目标原样返回。`src/world/life/runtime.js:569–577,724–736` 显示快照写在消息构造、`expect()` 和 `say()` 之前。
+- `node --input-type=module --test-name-pattern='B3 快照时点'` 用合成夹具探测 1 通过：首次 `expect()` 失败，发送数为 0、`reviewWake` 已清，最终快照却已写出；两次尝试间修改自述，随后第一次准入。按 B3 的不覆盖规则会沿用失败那次的内容。需明确快照以首次生成还是首次成功投递为准，以及采用后者时未准入的快照如何处理。
+- `git diff --check` 通过；`git diff c1aa708..HEAD --stat` 显示 B2 的 7 个文件及本结果记录。
+- 凌晨日期未运行，尚未判断是否复现。架构检查、完整行为清单、原生 Life、打包和包检查、C4 场景及实机往返、L3、主人验收均未验证。临时产品文案无。
 
 ## 审查结论
 
