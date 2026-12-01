@@ -6,6 +6,25 @@ import test from 'node:test';
 import {CoreStore} from '../../src/core/storage.js';
 import {EconomyStore} from '../../src/living/economy/store.js';
 
+test('CoreStore conditionally deletes the canonical record within the current transaction', t => {
+  const root = mkdtempSync(join(tmpdir(), 'sqlite-delete-if-'));
+  const store = new CoreStore(root);
+  t.after(() => { store.close(); rmSync(root, {recursive:true, force:true}); });
+  store.put('fixture', 'key', {b:2, a:1});
+  store.put('other', 'key', {a:1, b:2});
+  assert.equal(store.deleteIf('fixture', 'key', {a:1}), false);
+  assert.throws(() => store.transaction(() => {
+    assert.equal(store.deleteIf('fixture', 'key', {a:1, b:2}), true);
+    throw Error('roll back deletion');
+  }), /roll back deletion/);
+  assert.deepEqual(store.get('fixture', 'key'), {a:1, b:2});
+  store.put('fixture', 'key', {a:3, b:2});
+  assert.equal(store.deleteIf('fixture', 'key', {a:1, b:2}), false);
+  assert.equal(store.deleteIf('fixture', 'key', {b:2, a:3}), true);
+  assert.equal(store.deleteIf('fixture', 'key', {a:3, b:2}), false);
+  assert.deepEqual(store.get('other', 'key'), {a:1, b:2});
+});
+
 for (const kind of ['core', 'economy'] as const) test(`${kind} metadata and lease use the same SQLite contract`, t => {
   const root = mkdtempSync(join(tmpdir(), 'sqlite-meta-'));
   t.after(() => rmSync(root, {recursive:true, force:true}));

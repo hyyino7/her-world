@@ -177,6 +177,9 @@ export class CoreStore {
   put(kind: string, key: string, value: unknown): void {
     this.db.prepare('INSERT INTO records(kind,id,value) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET value=excluded.value').run(kind, key, canonical(value));
   }
+  deleteIf(kind: string, key: string, expected: unknown): boolean {
+    return this.db.prepare('DELETE FROM records WHERE kind=? AND id=? AND value=?').run(kind, key, canonical(expected)).changes > 0;
+  }
   all<T>(kind: string): T[] {
     return this.db.prepare('SELECT value FROM records WHERE kind=? ORDER BY seq').all(kind).map(r => JSON.parse(r.value as string) as T);
   }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { canonical, digest } from '../core/storage.js';
+import { digest } from '../core/storage.js';
 import { COMPANION_TEMPLATE, companionSummaryText, freezeCompactionPrefix, readCompanionTemplate } from '../core/companion-compaction.js';
 import { checkpointSummary, readCompactionSources } from '../core/companion-sources.js';
 import { companionPresets } from '../core/companion-presets.js';
@@ -119,11 +119,7 @@ export function installMemoryBatch(ctx, host) {
             reportStorageFault('Could not save review compaction request', error);
         }
     });
-    const deleteRequest = (request) => {
-        // Use Core's existing transaction connection and preserve any newer request for this session.
-        store.db.prepare('DELETE FROM records WHERE kind=? AND id=? AND value=?')
-            .run(reviewRequestKind, request.sessionId, canonical(request));
-    };
+    const deleteRequest = (request) => store.deleteIf(reviewRequestKind, request.sessionId, request);
     function clearSatisfiedRequests() {
         const status = host.workspace.status();
         if (status.state !== 'ready' || !status.target)
