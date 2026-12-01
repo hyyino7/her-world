@@ -56,7 +56,7 @@ function preflight(dir, installation) {
   const receipt=read(localPath(dir,join(installation,'installation.json'),false));
   requireCode(receipt.status==='installed' && receipt.packageInstalled===true && receipt.profileDir===profile,
     'invalid-installation');
-  for (const path of [workspace,profile,pkg,join(dir,'dsh/storages'),join(dir,'tmp'),join(dir,'home'),join(dir,'agents')])
+  for (const path of [workspace,profile,pkg,join(workspace,'storage'),join(dir,'tmp'),join(dir,'home'),join(dir,'agents')])
     localPath(dir,path,true);
   requireCode(!existsSync(join(dir,'dsh/cordis.patch.yml')),'unexpected-profile-patch');
   const config=receipt.config;
@@ -64,9 +64,9 @@ function preflight(dir, installation) {
   requireCode(config?.dataDir===core && config.memory && within(workspace,config.memory.dataDir),'outside-copy');
   requireCode(receipt.actualPaths?.coreDataDir===core && receipt.actualPaths?.memoryDataDir===config.memory.dataDir,
     'invalid-installation');
-  for (const path of [join(workspace,'.chatpet'),join(dir,'dsh/storages'),join(dir,'agents')])
+  for (const path of [join(workspace,'.chatpet'),join(workspace,'storage'),join(dir,'agents')])
     verifyTree(dir,path);
-  for (const path of [join(dir,'dsh/sessions'),join(dir,'dsh/attachments')]) if (existsSync(path)) verifyTree(dir,path);
+  for (const path of [join(workspace,'sessions'),join(dir,'dsh/attachments')]) if (existsSync(path)) verifyTree(dir,path);
   assertStopped(core,'core');
   const binding=inspectRepoBinding(config);
   requireCode(binding.state==='ready' && binding.root===workspace &&
@@ -75,8 +75,8 @@ function preflight(dir, installation) {
   const bank=boundMemoryDirectory(config,binding);
   requireCode(bank && within(workspace,bank),'outside-copy');
   assertStopped(bank,'memory');
-  checkSessions(join(dir,'dsh/sessions'));
-  const registry=read(localPath(dir,join(dir,'dsh/storages/workspace.json'),false));
+  checkSessions(join(workspace,'sessions'));
+  const registry=read(localPath(dir,join(workspace,'storage/workspace.json'),false));
   const entries=registry.tables?.workspaces;
   requireCode(entries?.[binding.target.id]?.path===workspace &&
     Object.values(entries).every(row=>within(dir,row.path) && Array.isArray(row.sessionIds) &&
@@ -136,6 +136,9 @@ function assertBefore(dir, bank, storageId) {
 }
 
 async function worker() {
+  // The fixture's model tracer wraps fetch when the host mounts. Keep the
+  // receipt transport independent of the model adapter.
+  const sendReceipt=globalThis.fetch.bind(globalThis);
   const root=realpathSync(process.cwd()), dir=dirname(root);
   let input;
   const counts=emptyCounts();
@@ -184,13 +187,13 @@ async function worker() {
     }
   } catch(error) {
     code=error.checkpointCode ?? code;
-    if (input) await fetch(input.baseURL+'/receipt',{method:'POST',
+    if (input) await sendReceipt(input.baseURL+'/receipt',{method:'POST',
       body:JSON.stringify(result(false,counts,[code]))}).catch(()=>undefined);
     process.exitCode=1;
     return;
   }
   const ok=counts.mismatched===0 && counts.unreadable===0;
-  await fetch(input.baseURL+'/receipt',{method:'POST',
+  await sendReceipt(input.baseURL+'/receipt',{method:'POST',
     body:JSON.stringify(result(ok,counts,ok?[]:['record-readback-failed']))}).catch(()=>undefined);
 }
 function receiptServer() {
@@ -272,7 +275,11 @@ async function checkpoint() {
         counts.migrated=checked.counts.migrated;
         counts.exported=checked.counts.exported;
       }
-      if (!checked.ok || exit.code!==0) return result(false,counts,[code]);
+      if (!checked.ok || exit.code!==0) {
+        const reported=checked.codes?.[0];
+        const safeCodes=new Set(['already-switched','record-readback-failed','migration-incomplete','export-pending','host-load-failed','candidate-check-failed','previous-read-failed']);
+        return result(false,counts,[safeCodes.has(reported)?reported:code]);
+      }
       const current=inventory(p.workspace,emptyCounts());
       for (const [path,file] of old) if (current.get(path)?.sha256!==file.sha256) counts.mismatched++;
       counts.mismatched+=[...current.keys()].filter(path=>!old.has(path)).length;
