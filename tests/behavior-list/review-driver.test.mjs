@@ -19,12 +19,14 @@ const sent = f => f.sent.filter(row=>row.source?.purpose==='review');
 const diary = (f, day=date, root=f.repo) => join(companionRecordPaths(root).diaryDir,`${day}.md`);
 
 async function queuedReview(f) {
+  assert.ok(await f.host.records.forWorkspace('world').awaitWriteReady());
   const home = await f.home();
   await until(()=>reviews(home)[0],'回顾到达原生 home');
   return {home,message:reviews(home)[0]};
 }
 
 async function startReview(f,t,{time='23:00',compactAfterReview=false}={}) {
+  assert.ok(await f.host.records.forWorkspace('world').awaitWriteReady());
   await f.enable();
   const home = await f.home();
   const greeting = () => home.inbox.nextStep.find(message => message.source?.purpose === 'first');

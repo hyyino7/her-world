@@ -8,3 +8,4 @@ export declare function syncRecordDirectory(path: string, expected: Stats): void
 export declare function publishRecord(file: string, contents: Buffer | ((fd: number) => void), checkPath: () => unknown, link?: typeof linkSync, partial?: string): void;
 export declare function clearSnapshotPartial(target: string, day: string): string;
 export declare function exportRecord(records: MemoryRecords, key: RecordKey): Promise<void>;
+export declare function reconcileRecordExports(records: MemoryRecords): Promise<string[]>;

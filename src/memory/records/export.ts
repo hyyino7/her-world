@@ -2,7 +2,8 @@ import {closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSy
   renameSync, unlinkSync, writeFileSync, type Stats} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {dirname, join} from 'node:path';
-import {recordPath, type MemoryRecords, type RecordKey} from './store.js';
+import {fileRecordKeys} from './migrate.js';
+import {readRecordFile, recordPath, sha256, type BankRecord, type ExportReceipt, type MemoryRecords, type RecordKey} from './store.js';
 
 export const fileStat = (file: string) => lstatSync(file, {throwIfNoEntry:false});
 export const sameInode = (left: Stats | undefined, right: Stats) => left?.dev === right.dev && left.ino === right.ino;
@@ -87,4 +88,41 @@ export async function exportRecord(records: MemoryRecords, key: RecordKey) {
   });
   publishing.set(file, pending);
   try { await pending; } finally { if (publishing.get(file) === pending) publishing.delete(file); }
+}
+
+async function confirmBytes(records: MemoryRecords, current: BankRecord, ledger?: ExportReceipt) {
+  const confirmation = {record:current.record, key:current.key, version:current.version, sha256:current.sha256};
+  if (!ledger && !await records.call<boolean>('record_export_begin', confirmation)) return;
+  if (ledger?.confirmed_version !== current.version || ledger.confirmed_sha256 !== current.sha256 ||
+      ledger.target_version === current.version) await records.call('record_export_confirm', confirmation);
+}
+
+export async function reconcileRecordExports(records: MemoryRecords) {
+  const index = await records.bankIndex();
+  const stored = new Map(index.records.map(row => [recordPath(row), row]));
+  const receipts = new Map(index.exports.map(row => [row.path, row]));
+  const keys = new Map(fileRecordKeys(records).map(key => [recordPath(key), key]));
+  for (const row of [...index.records, ...index.exports]) keys.set(recordPath(row), row);
+  const issues: string[] = [];
+  for (const [path, key] of keys) {
+    let bytes: Buffer | undefined;
+    try { bytes = readRecordFile(() => records.file(key)); }
+    catch (error) {
+      records.assertCurrent();
+      const tooLarge = (error as {code?: string})?.code === 'RECORD_OVERSIZE';
+      issues.push(tooLarge ? `${path} 超过 2 MiB，没有迁入，保持原样。` : `${path} 不是普通文件，没有处理。`);
+      continue;
+    }
+    const current = stored.get(path), ledger = receipts.get(path);
+    if (ledger && !current) {
+      issues.push(`${path} 的导出记录和记忆库对不上，没有处理。`);
+      continue;
+    }
+    if (!current) continue;
+    const actual = bytes && sha256(bytes);
+    if (actual === current.sha256) await confirmBytes(records, current, ledger);
+    else if (!bytes && !ledger?.confirmed_version ||
+        bytes && (actual === ledger?.confirmed_sha256 || actual === ledger?.target_sha256)) await exportRecord(records, key);
+  }
+  return issues;
 }

@@ -1,7 +1,8 @@
 import { closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { recordPath } from './store.js';
+import { fileRecordKeys } from './migrate.js';
+import { readRecordFile, recordPath, sha256 } from './store.js';
 export const fileStat = (file) => lstatSync(file, { throwIfNoEntry: false });
 export const sameInode = (left, right) => left?.dev === right.dev && left.ino === right.ino;
 export function syncRecordDirectory(path, expected) {
@@ -103,5 +104,48 @@ export async function exportRecord(records, key) {
         if (publishing.get(file) === pending)
             publishing.delete(file);
     }
+}
+async function confirmBytes(records, current, ledger) {
+    const confirmation = { record: current.record, key: current.key, version: current.version, sha256: current.sha256 };
+    if (!ledger && !await records.call('record_export_begin', confirmation))
+        return;
+    if (ledger?.confirmed_version !== current.version || ledger.confirmed_sha256 !== current.sha256 ||
+        ledger.target_version === current.version)
+        await records.call('record_export_confirm', confirmation);
+}
+export async function reconcileRecordExports(records) {
+    const index = await records.bankIndex();
+    const stored = new Map(index.records.map(row => [recordPath(row), row]));
+    const receipts = new Map(index.exports.map(row => [row.path, row]));
+    const keys = new Map(fileRecordKeys(records).map(key => [recordPath(key), key]));
+    for (const row of [...index.records, ...index.exports])
+        keys.set(recordPath(row), row);
+    const issues = [];
+    for (const [path, key] of keys) {
+        let bytes;
+        try {
+            bytes = readRecordFile(() => records.file(key));
+        }
+        catch (error) {
+            records.assertCurrent();
+            const tooLarge = error?.code === 'RECORD_OVERSIZE';
+            issues.push(tooLarge ? `${path} 超过 2 MiB，没有迁入，保持原样。` : `${path} 不是普通文件，没有处理。`);
+            continue;
+        }
+        const current = stored.get(path), ledger = receipts.get(path);
+        if (ledger && !current) {
+            issues.push(`${path} 的导出记录和记忆库对不上，没有处理。`);
+            continue;
+        }
+        if (!current)
+            continue;
+        const actual = bytes && sha256(bytes);
+        if (actual === current.sha256)
+            await confirmBytes(records, current, ledger);
+        else if (!bytes && !ledger?.confirmed_version ||
+            bytes && (actual === ledger?.confirmed_sha256 || actual === ledger?.target_sha256))
+            await exportRecord(records, key);
+    }
+    return issues;
 }
 //# sourceMappingURL=export.js.map

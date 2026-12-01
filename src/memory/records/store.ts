@@ -3,7 +3,7 @@ import {closeSync, constants, fstatSync, linkSync, openSync, readFileSync, readd
 import {join} from 'node:path';
 import type {PetCoreHost} from '../../core/index.js';
 import {companionWritingFile, type CompanionWritingScope} from './companion-writing.js';
-import {clearSnapshotPartial, exportRecord, fileStat, publishRecord, sameInode} from './export.js';
+import {clearSnapshotPartial, exportRecord, fileStat, publishRecord, reconcileRecordExports, sameInode} from './export.js';
 
 export const RECORD_BYTES = 2 * 1024 * 1024;
 export const RECORD_TEXT_ERROR = '这一份不是有效的文字，只能按原样导出。';
@@ -250,9 +250,11 @@ export class MemoryRecords {
     this.seal();
     await this.starting;
     await Promise.allSettled(this.pending);
-    if (this.mode !== 'bank') return;
-    const {exports} = await this.bankIndex();
-    for (const entry of exports) if (entry.target_version !== null) await exportRecord(this, entry);
+    await this.reconcile();
+  }
+
+  async reconcile() {
+    if (this.mode === 'bank') this.progressMessage = (await reconcileRecordExports(this)).join('\n') || undefined;
   }
 
   seal() { this.sealed = true; }

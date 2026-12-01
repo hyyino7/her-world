@@ -71,6 +71,7 @@ export function apply(ctx: Context, host: PetCoreHost = ctx.petCore, world: PetW
         records.mode = 'readonly';
         records.bank = await recordMemory.openRecordBank(binding, records.assertCurrent);
         await migrateRecords(records, coldRecords);
+        await records.reconcile();
       }
       await records.loadDiaryIndex();
     } catch (error) {

@@ -92,6 +92,7 @@ export declare class MemoryRecords {
     snapshotFile(day: string, link?: typeof linkSync): string | undefined;
     snapshot(day: string, validate: () => void): Promise<string | undefined>;
     close(): Promise<void>;
+    reconcile(): Promise<void>;
     seal(): void;
     private writeFile;
 }
