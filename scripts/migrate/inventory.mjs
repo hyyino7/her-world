@@ -12,7 +12,7 @@ import { inventoryPlan } from './inventory-plan.mjs';
 export const storage = json(new URL('../../arch/storage.json', import.meta.url));
 
 const quote = name => '"' + name.replaceAll('"', '""') + '"';
-function sqliteMetadata(file, core) {
+function sqliteMetadata(file, core, bankStorageId) {
   // Even read-only SQLite can create SHM files. Only open a disposable copy,
   // including WAL, so inventory never checkpoints or changes the source tree.
   const scratch = mkdtempSync(join(tmpdir(), 'companion-inventory-'));
@@ -27,6 +27,17 @@ function sqliteMetadata(file, core) {
         const kinds = storage.entries.flatMap(row => row.selector?.kind ? [row.selector.kind] : []);
         result.kinds = kinds.map(kind => ({kind, rows:db.prepare('SELECT count(*) AS n FROM records WHERE kind=?').get(kind).n}));
         result.unknownKinds = db.prepare(`SELECT count(DISTINCT kind) AS n FROM records WHERE kind NOT IN (${kinds.map(() => '?').join(',')})`).get(...kinds).n;
+      }
+      if (bankStorageId && result.tables.some(table => table.name === 'pet_record_migration' && table.rows > 0)) {
+        const columns = db.prepare('PRAGMA table_info(pet_record_migration)').all().map(column => column.name);
+        // A migration with no legacy files does not create the archive directory.
+        // Only check whether a copy was recorded, without returning manifest values.
+        result.archiveExpected = !['workspace_id', 'manifest'].every(column => columns.includes(column)) || Boolean(db.prepare(`
+          SELECT 1 FROM pet_record_migration WHERE workspace_id = ? AND CASE
+            WHEN NOT json_valid(manifest) THEN 1
+            WHEN json_type(manifest, '$.files') = 'array' THEN json_array_length(manifest, '$.files') > 0
+            ELSE 1 END LIMIT 1
+        `).get(bankStorageId));
       }
       return result;
     } finally { db.close(); }
@@ -45,6 +56,8 @@ function logicalPath(context, root, path) {
 }
 export function inventory(installation) {
   const context = inventoryPlan(installation), files = [], directories = [], logical = new Map();
+  const bank = join(context.plan.memoryDirectory ?? join(context.plan.repo, '.chatpet/data/memory'), 'data/memory.db');
+  let archiveExpected = false;
   checked('writer-running', () => {
     assertStopped(context.plan.coreDirectory, 'core');
     assertStopped(join(context.plan.repo, '.chatpet/data/economy'), 'economy');
@@ -66,7 +79,9 @@ export function inventory(installation) {
       for (const child of readdirSync(path).sort()) visit(root, join(path, child));
     } else {
       const core = path === join(context.plan.coreDirectory, 'core.sqlite');
-      const metadata = /\.(?:sqlite|db)$/.test(path) ? sqliteMetadata(path, core) : {};
+      const {archiveExpected: recordedCopy, ...metadata} = /\.(?:sqlite|db)$/.test(path)
+        ? sqliteMetadata(path, core, path === bank ? context.plan.storageId : undefined) : {};
+      archiveExpected ||= recordedCopy === true;
       files.push({path:name, bytes:stat.size, ...metadata});
     }
   }
@@ -76,6 +91,11 @@ export function inventory(installation) {
     if (entry.paths.every(path => path.startsWith('localStorage:'))) return {id:entry.id, state:'browser-check-required'};
     const matches = [...logical].filter(([,path]) => entry.paths.some(pattern => path === pattern.replace(/\/\*\*$/, '') || matchesGlob(path, pattern)));
     const paths = matches.map(([path]) => path);
+    if (entry.id === 'records-migration') {
+      const archive = lstatSync(join(context.plan.repo, entry.container.replace(/\/$/, '')), {throwIfNoEntry:false});
+      const state = archive?.isDirectory() ? 'present' : archive || archiveExpected ? 'missing' : 'not-created';
+      return {id:entry.id, state, paths};
+    }
     const containers = (entry.locations ?? [entry]).map(location => location.container.split('#')[0]).filter(path => !/[*?[\]{}()]/.test(path));
     if (entry.lazy && !matches.some(([,path]) => containers.includes(path)))
       return {id:entry.id, state:'not-created', paths};
