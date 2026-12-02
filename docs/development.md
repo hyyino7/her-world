@@ -113,7 +113,7 @@ pnpm run verify
 
 这是 PR 与发布共用的检查。先查环境、类型和架构棘轮并构建一次，再递归收集 `dist/tests/**/*.test.js`、`tests/**/*.test.mjs`，各入口执行一次，随后跑 Python Memory 测试、校验发布元数据，并生成和检查一份归档（`scripts/checks/verify.mjs:13–25`）。测试使用可丢弃数据且不调用付费模型。Memory 进程测试需要本机回环，沙箱拒绝监听时记为环境失败并在允许回环的环境复跑（`src/memory/main.py:17`、`tests/memory/memory-process.test.mjs:72–83`）。
 
-PR CI 和发布工作流各自执行全量检查（`.github/workflows/ci.yml:13–16`、`.github/workflows/release.yml:49–53`）。日常和合并前只做相关快测；本机不跑全量检查，由发布工作流在发布时跑，不过就不发布。发布入口和冻结候选的方式见[发布与更新说明](github-updates.md#publication)。
+PR CI 和发布工作流各自执行全量检查（`.github/workflows/ci.yml:13–16`、`.github/workflows/release.yml:49–53`）。日常和合并前只做相关快测；触发发布前在本机跑一次 `pnpm run verify`，全过再触发，发布工作流会再跑一遍，不过就不发布（取舍见源码检出里 `docs/decisions.md` 的「单位之间从简的做法转为常设」）。发布入口和冻结候选的方式见[发布与更新说明](github-updates.md#publication)。
 
 <a id="本机测试包"></a>
 
@@ -131,7 +131,7 @@ pnpm run check:downgrade --baseline v0.10.0 --candidate HEAD
 pnpm run check:downgrade
 ```
 
-`--baseline` 可重复，默认取主人日常机器和隔离机实际装着的版本，现在是本地标签 `v0.10.0` 和 `v0.10.1`，主人升级后改成新的版本（取舍见源码检出里 `docs/decisions.md` 的「测试按一个人用的项目定量」）。要测更老的版本时用 `--baseline v0.9.0`、`--baseline v0.6.0` 显式加上。`--candidate` 接受本地 git 引用或已冻结的 `.tgz`，默认 `HEAD`。git 输入按指定提交执行 `git archive` 和 `pnpm pack`。每条基准线独占一个临时 HOME、DSH_HOME 和工作区。包管理器通过本地 tgz 离线安装，按每个包自己的声明从已恢复的开发环境准备 `@snowluma/sdk`、`ws`，宿主提供 DSH peers。默认宿主是 `/Applications/DeepSeek Harness.app`。运行另一份已安装的宿主时传 `--host "/绝对路径/DeepSeek Harness.app"`。每条命令只验证选中的宿主。发布只要求 rc.5 的报告；本机没有 rc.1 宿主，主人决定不跑 rc.1。
+`--baseline` 可重复。脚本内置的默认值还是本地标签 `v0.10.0` 和 `v0.10.1`，已经过期；主人现在装的是 `v0.13.0`，要跑时显式传 `--baseline <主人装着的版本标签>`（取舍见源码检出里 `docs/decisions.md` 的「测试按一个人用的项目定量」）。要测更老的版本时用 `--baseline v0.9.0`、`--baseline v0.6.0` 显式加上。`--candidate` 接受本地 git 引用或已冻结的 `.tgz`，默认 `HEAD`。git 输入按指定提交执行 `git archive` 和 `pnpm pack`。每条基准线独占一个临时 HOME、DSH_HOME 和工作区。包管理器通过本地 tgz 离线安装，按每个包自己的声明从已恢复的开发环境准备 `@snowluma/sdk`、`ws`，宿主提供 DSH peers。默认宿主是 `/Applications/DeepSeek Harness.app`。运行另一份已安装的宿主时传 `--host "/绝对路径/DeepSeek Harness.app"`。每条命令只验证选中的宿主。发布只要求 rc.5 的报告；本机没有 rc.1 宿主，主人决定不跑 rc.1。
 
 rc.5 的原生附件库首次保存电视帧时会逐级打开父目录并执行 `fsync`，因此 C4 仅为合成 `DSH_HOME` 的每一级祖先目录节点增加 `literal` 只读权限，根目录 `/` 已由共用策略放行。
 
