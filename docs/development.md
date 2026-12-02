@@ -174,7 +174,7 @@ pnpm run check:truth-switch --candidate HEAD --official-v060 "/绝对路径/her-
 
 ### 记录迁移的隔离副本检查点
 
-平时不跑程序检查点（取舍见源码检出里 `docs/decisions.md` 的「前期测试阶段从简」）。阶段 3–5 的统一测试版发布后由主人在隔离机用真实副本实测：备份、升级后冷启动迁移，再核对「我是谁」、翻日记、搜索、新写入和「恢复上一版」。
+平时不跑程序检查点（取舍见源码检出里 `docs/decisions.md` 的「前期测试阶段从简」）。测试版由主人直接在日常机器上实测（取舍见源码检出里 `docs/decisions.md` 的「测试版直接在主人日常机器上测」）：备份、升级后冷启动迁移，再核对「我是谁」、翻日记、搜索、新写入和「恢复上一版」。
 
 后续需要运行程序检查点时，使用主人提供的副本。按隔离宿主布局准备 `workspace/.chatpet`、`workspace/storage`、`workspace/sessions`（有会话时）和 `dsh/profiles/desktop`，再配好副本内的原生工作区和 Core 绑定。隔离安装目录内放已完成的 `installation.json`、当前候选的 `candidate.tgz` 和实际发布的上一版 `previous.tgz`。副本的当前安装使用同一候选归档，记录尚处于切换前阶段。
 
