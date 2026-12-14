@@ -9,7 +9,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import test from 'node:test';
 import {Context} from '@deepseek-ai/cordis';
 import {createAssistantMessage} from '@deepseek-ai/dsh-llm';
-import Sessions from '@deepseek-ai/dsh-session';
+import Sessions from '@deepseek-ai/dsh-session-store';
 import {renderContextSections} from '@deepseek-ai/dsh-system-prompt';
 import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
 import {presentFact} from '../../dist/src/core/interaction-presentation.js';
@@ -20,6 +20,7 @@ import {behaviorPlugin, corePlugin, economyPlugin} from '../../dist/tests/behavi
 import {cordisFixture, eventually, submitPlan} from '../behavior-list/entries-lifecycle.test.mjs';
 import {value} from '../behavior-list/fixture.mjs';
 import {policyHost} from '../behavior-list/policy-host.mjs';
+import {installSessionServices} from '../../dist/tests/support/session.js';
 
 const zones = {body: 'body', life: 'plan', economy: 'economy'};
 const services = {body: 'petBehavior', life: 'petLife', economy: 'petEconomy'};
@@ -312,7 +313,7 @@ async function bindingFixture(t) {
   t.mock.timers.enable({apis:['Date'],now:new Date(2026,10,15,22,59)});
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'her-world-binding-')));
   const repo = join(root, 'workspace'), effects = [], workspaces = new Map();
-  const {ctx:{root:ctx}} = await policyHost(repo, effects);
+  const {ctx:{[Context.root]:ctx}} = await policyHost(repo, effects);
   t.after(async () => {
     try {
       await ctx.fiber.dispose();
@@ -320,6 +321,7 @@ async function bindingFixture(t) {
     }
     finally { rmSync(root, {recursive:true,force:true}); }
   });
+  await installSessionServices(ctx);
   await ctx.plugin(Sessions);
   await ctx.plugin({apply(scope) {
     scope.provide('agents', {get:() => undefined,list:() => []});
@@ -939,7 +941,7 @@ test('Economy 原生文件守卫保护钱包目录和独立采用证据', async 
     const gate = await f.ctx.waterfall('tools/pre-execute',exec,async () => ({kind:'allow'}));
     assert.equal(gate.kind,'allow');
     const denial = f.ctx.tools.checkGuards(exec);
-    if (denied) assert.match(denial,/经济账本由程序结算/);
+    if (denied) assert.match(denial.reason,/经济账本由程序结算/);
     else assert.equal(denial,undefined);
     f.ctx.emit('tools/result',exec);
   }

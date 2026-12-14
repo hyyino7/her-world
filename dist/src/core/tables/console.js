@@ -1,3 +1,4 @@
+import { Context } from '@deepseek-ai/cordis';
 import { RegistrationTable, serviceIsolation } from './registry.js';
 export function fail(code) { throw { code }; }
 export function object(value, keys) {
@@ -43,7 +44,7 @@ export class ConsoleTable {
         if (!entry?.lease.isCurrent())
             return;
         const provider = entry.value.scope;
-        if (provider && (provider.root !== scope?.root || provider.fiber.state !== 2 /* FiberState.ACTIVE */))
+        if (provider && (provider[Context.root] !== scope?.[Context.root] || provider.fiber.state !== 2 /* FiberState.ACTIVE */))
             return;
         return entry;
     }

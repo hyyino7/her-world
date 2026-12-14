@@ -4,11 +4,15 @@ import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {Context} from '@deepseek-ai/cordis';
 import LlmRuntime, {LlmAdapter, createSystemMessage, createUserMessage} from '@deepseek-ai/dsh-llm';
-import {Session, SESSION_FORMAT_VERSION} from '@deepseek-ai/dsh-session';
+import {Session} from '@deepseek-ai/dsh-session-store';
+import {SESSION_FORMAT_VERSION} from '@deepseek-ai/dsh-session';
 import {renderPrompt, renderContextSections, joinContextSections} from '@deepseek-ai/dsh-system-prompt';
 import {companionPresets} from '../../dist/src/core/companion-presets.js';
 import {fixture, signal} from './fixture.mjs';
 import {footer, prepareMemory} from './policy-evidence.mjs';
+import {createSession} from '../../dist/tests/support/session.js';
+import {ToolStep} from '@deepseek-ai/dsh-tools/pipeline';
+import {projectToolSchema} from '@deepseek-ai/dsh-tools';
 
 const oldId = 'old-standard';
 const cat = '我的猫叫合成橘子47';
@@ -76,8 +80,8 @@ async function bankFact(f, text) {
 async function firstFaceRequest(t, f, query, requestSignal = signal(), browse = false) {
   const id = await f.create('new-face');
   const agent = f.agent(id);
-  const session = agent.session = Session.create(id, undefined, {
-    ...agent.session.header, version:SESSION_FORMAT_VERSION, createdAt:Date.now(), isSeeded:false,
+  const session = agent.session = createSession(id, [], {
+    ...agent.session.header, createdAt:Date.now(), isSeeded:false,
   });
   assert.equal(f.host.workspace.currentPreset(session), companionPresets.face.id);
   assert.deepEqual(session.deriveMessages(), []);
@@ -110,7 +114,7 @@ async function firstFaceRequest(t, f, query, requestSignal = signal(), browse = 
     () => ({kind:'enter', messages:[question]}));
   if (decision.kind === 'reject') return {kind:decision.kind, received};
   assert.equal(decision.kind, 'enter', '新当面会话首步未准入');
-  const toolSet = await agent.ctx.tools.resolve({agent, signal:payload.signal});
+  const toolSet = ToolStep.capture(agent.ctx.tools, agent);
   try {
     const promptContext = {agent, scope:agent, toolSet, signal:payload.signal};
     const prompt = await f.middleware('system-prompt/assemble', [{}, promptContext],
@@ -124,7 +128,7 @@ async function firstFaceRequest(t, f, query, requestSignal = signal(), browse = 
       content:[{type:'text', text:joinContextSections(sections)}]}), {surfaceOp:'append'});
     for (const message of decision.messages) session.append('user/message', message, {surfaceOp:'append'});
     const options = {...call.config, sessionId:id, messages:session.deriveMessages(), signal:payload.signal,
-      tools:agent.ctx.tools.schemas(agent, toolSet)};
+      tools:toolSet.declarations.map(tool=>projectToolSchema(tool,true))};
     const stream = await f.middleware('llm/stream', [options], () => call.stream(options));
     for await (const chunk of stream) assert.equal(chunk.type, 'finish', '本地脚本适配器应完成请求');
     assert.ok(received?.some(m => m.id === question.id), '模型适配器没有收到本步真实问题');
@@ -132,7 +136,6 @@ async function firstFaceRequest(t, f, query, requestSignal = signal(), browse = 
     assert.equal(automaticQueries.length, 0);
     if (browse) browsed = await f.tool({agent, turn, toolSet}, 'pet_memory_browse', {what:'原话', speaker:'主人'});
   } finally {
-    toolSet.dispose();
   }
   const openings = calls.mock.calls.filter(c => c.arguments[0] === 'opening');
   assert.equal(openings.length, 1, '首步应只调用一次 Memory opening：' + (memory.lastError ?? ''));
@@ -198,7 +201,6 @@ test('未完成的旧轮留有 queued 主人补充，新当面首步补采并召
   // 首步和正常轮末都会 prepare。第二步的主人补充已入队，在轮末前重启。
   await f.emit('agent/inbox/inserted', {agent:turn.agent, message:last});
   await f.step(turn, [last]);
-  turn.toolSet.dispose();
   assert.equal(workFor(f, last)?.state, 'queued', '升级前应有真正的待采集来源');
   await upgrade();
   assert.equal(workFor(f, last)?.state, 'queued', '新会话首步之前旧来源应仍在队列');
@@ -235,7 +237,6 @@ test('新当面首步暂缓本轮问题，另一会话可补采旧待办，取�
     const old = owner(cat);
     await f.emit('agent/inbox/inserted', {agent:turn.agent, message:old});
     await f.step(turn, [old]);
-    turn.toolSet.dispose();
     await upgrade();
     const memory = f.service('petMemory');
     const other = await f.create('other-face');

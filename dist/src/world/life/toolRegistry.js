@@ -1,5 +1,6 @@
 import { errorText } from "#dsh-world/faults";
-import { registerScopedTool } from "#dsh-world/worldScope";
+import { OutsideWorldError } from "#dsh-world/worldScope";
+import { registerConditionalTool } from "../../core/conditional-tool.js";
 const ALARM_TOOLS = ['plan_next', 'check_alarm', 'cancel_alarm'];
 const HOME_TOOLS = ['reach_out', 'keep_photo', 'list_photos', 'forget_photo'];
 /** Disposes in reverse; a disposer whose agent scope is already gone may throw and is skipped. */
@@ -19,12 +20,20 @@ function undo(list) {
 export function createToolRegistry(deps) {
     const alarm = new Map();
     const home = new Map();
+    /** Hidden and refused once the session leaves her world. */
+    function registerInWorld(agent, tool) {
+        return registerConditionalTool(agent.ctx, { ...tool, execute: (args, exec) => {
+                if (!deps.inWorld(agent))
+                    throw new OutsideWorldError();
+                return tool.execute(args, exec);
+            } }, () => deps.inWorld(agent));
+    }
     function register(agent, tools, names) {
         const done = [];
         try {
             for (const tool of tools)
                 if (names.includes(tool.name))
-                    done.push(registerScopedTool(agent, tool, () => deps.inWorld(agent)));
+                    done.push(registerInWorld(agent, tool));
         }
         catch (error) {
             undo(done);

@@ -334,7 +334,7 @@ test('C1 运行中的 home 切到当面后撤销生活段、唤醒和上游世�
   await f.emit('agent/created',{agent:other});
   assert.deepEqual({
     lifePrompt:(await prompt()).includes('当前的自主规划投递会话'), lifeInput:admission(),
-    alarmDefinitions:other.ctx.tools.definitions().filter(tool=>tool.name==='plan_next').length,
+    alarmDefinitions:other.ctx.tools.getAll().filter(tool=>tool.name==='plan_next').length,
   },{lifePrompt:false,lifeInput:'rejected',alarmDefinitions:1});
 });
 

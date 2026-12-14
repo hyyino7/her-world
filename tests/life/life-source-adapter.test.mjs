@@ -4,7 +4,8 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
-import {Session,SessionId} from '@deepseek-ai/dsh-session';
+import {createSession} from '../../dist/tests/support/session.js';
+import {SessionId} from '@deepseek-ai/dsh-session';
 import {emptyHomeState,homeView} from '#feiyu-home';
 import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
 import {applyLifeHistory,prepareLifeHistory} from '../../dist/src/core/native/history-maintenance.js';
@@ -104,7 +105,7 @@ test('a saved Life fact batch that fails live admission still projects without c
   });
   assert.equal(table.admit({sessionId:home.id,message:old}).kind,'rejected');
   const before=readFileSync(path,'utf8');
-  const session=Session.create(SessionId('history-old-facts'));
+  const session=createSession('history-old-facts');
   session.append('turn/start',{turn:1});
   session.append('user/message',old,{surfaceOp:'append'});
   session.append('tool/call',{turn:1,step:1,callId:'old-state',name:'room_state',arguments:'{}'});

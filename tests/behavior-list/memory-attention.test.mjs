@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Session, SessionId} from '@deepseek-ai/dsh-session';
+import {createSession} from '../../dist/tests/support/session.js';
+import {SessionId} from '@deepseek-ai/dsh-session';
 import {WorldRecall} from '../../dist/src/core/native/recall.js';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
 import {appendUsage, usageDay} from '../../dist/src/core/usage/ledger.js';
@@ -103,7 +104,7 @@ test('MA-B5 撤回 Bank 原话后冷读开场只遮住依赖失效的块', async
   await f.end(removal);
   await f.restart();
   await prepareMemory(f, 'owner-b');
-  const session = Session.create(SessionId('persisted-opening'));
+  const session = createSession('persisted-opening');
   const append = message => session.append('user/message', message, {surfaceOp:'append'}).seq;
   const stale = append(before);
   const recall = new WorldRecall();

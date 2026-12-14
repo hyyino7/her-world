@@ -27,7 +27,7 @@ const versionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(-[\da-z-
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const prepareDeviceRuntime = options => checkedSetup('device-runtime-invalid', () => planDeviceRuntime(options));
 let app, home, profile, profileDir, configPath, dir, installedRoot, installedReceipt;
-let require, bundleYaml, yamlDocument, entryListSchema, applyEntryPatches, values;
+let require, yamlDocument, entryYaml, applyEntryPatches, values;
 const arg = (key, fallback) => values[key.slice(2)] ?? fallback;
 
 function usage() {
@@ -67,9 +67,10 @@ async function main() {
   dir = resolve(arg('--output-dir', join(profileDir, 'chatpet-installation')));
   installedRoot = join(profileDir, 'node_modules/her-world');
   installedReceipt = join(dir, 'installation.json');
-  bundleYaml = require('js-yaml');
   yamlDocument = require('yaml');
-  ({entryListSchema, applyEntryPatches} = await import(require.resolve('@deepseek-ai/cordis-plugin-include')));
+  const include = await import(require.resolve('@deepseek-ai/cordis-plugin-include'));
+  applyEntryPatches = include.applyEntryPatches;
+  entryYaml = {parse: include.parseEntryYaml, stringify: include.stringifyEntryYaml};
   if (repairing || values.apply) assertDshClosed();
   const lock = join(profileDir, '.her-world-setup.lock');
   if (values.apply) {
@@ -107,7 +108,7 @@ function readJson(file, reason) {
   });
 }
 
-const patches = text => readPatchList(text, bundleYaml, entryListSchema);
+const patches = text => readPatchList(text, entryYaml.parse);
 
 function readBundle(root, name) {
   const manifest = readJson(join(root, 'package.json'), 'bundle-invalid');
@@ -303,7 +304,7 @@ function prepareAttempt(installation) {
 
 function preparePatch(state, config) {
   const text = state.patch?.bytes.toString('utf8');
-  const next = patchWithCoreOverride(text, state.profilePatches, state.override, config, bundleYaml, entryListSchema, yamlDocument);
+  const next = patchWithCoreOverride(text, state.profilePatches, state.override, config, entryYaml, yamlDocument);
   const effective = resolveCoreEntry(state.bundlePatches, patches(next), state.homePatches, applyEntryPatches);
   requireSetup(isDeepStrictEqual(coreConfiguration(effective.config), config), 'core-readback-conflict');
   return next === text ? state.patch : {bytes: Buffer.from(next), mode: 0o600};

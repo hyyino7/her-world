@@ -17,6 +17,7 @@ import { installSourceFileGuard } from '../life-review-files.js';
 import { installUsageListener } from '../usage/listener.js';
 import { readLedger } from '../usage/ledger.js';
 import { prepareLifeHistory, applyLifeHistory } from './history-maintenance.js';
+import { registerConditionalTool } from '../conditional-tool.js';
 const faceQuietMs = 5 * 60_000;
 export const name = 'chatpet-agent';
 export const inject = ['petCore', 'petWorld', 'agents', 'systemPrompt', 'tools'];
@@ -375,11 +376,9 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
     ctx.on('agent/request', onRequest);
     const tools = ctx.tools;
     for (const tool of host.native.tools()) {
-        tools.register(tool, {
-            when: context => {
-                const scope = context.agent && nativeScopeFor(context.agent.id);
-                return Boolean(scope && !scope.guest && (!tool.name.startsWith('pet_memory_') || host.native.memoryFor(context.agent.id)));
-            },
+        registerConditionalTool(ctx, tool, context => {
+            const scope = context.agent && nativeScopeFor(context.agent.id);
+            return Boolean(scope && !scope.guest && (!tool.name.startsWith('pet_memory_') || host.native.memoryFor(context.agent.id)));
         });
         ctx.effect(() => host.native.toolTable.register({ name: tool.name, sources: tool.sources }).revoke);
     }
@@ -444,11 +443,11 @@ export function apply(ctx, host = ctx.petCore, world = ctx.petWorld) {
         return RECORDS_UNKNOWN;
     });
     for (const tool of recordTools) {
-        tools.register(tool, { when: ({ agent }) => {
-                const scope = agent && nativeScopeFor(agent.id);
-                return Boolean(agent && scope && !scope.guest && !host.native.companionPorts.get('watchingTelevision')?.(agent.id) &&
-                    (writingPreset(agent) || (tool.name === 'pet_diary_write' && legacyReview(agent))));
-            } });
+        registerConditionalTool(ctx, tool, ({ agent }) => {
+            const scope = agent && nativeScopeFor(agent.id);
+            return Boolean(agent && scope && !scope.guest && !host.native.companionPorts.get('watchingTelevision')?.(agent.id) &&
+                (writingPreset(agent) || (tool.name === 'pet_diary_write' && legacyReview(agent))));
+        });
         ctx.effect(() => host.native.toolTable.register({ name: tool.name, sources: tool.sources }).revoke);
     }
     // Background allowances stay on autonomous input only. DSH enforces native

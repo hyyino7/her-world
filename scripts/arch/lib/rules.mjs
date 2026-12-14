@@ -20,6 +20,9 @@ export function resolveImport(file,name,imports) {
   return name.startsWith('.')?posix.normalize(posix.join(posix.dirname(file),name)):undefined;
 }
 const contextPath = path => /^(?:(?:this\.)?ctx|scope|context)$/.test(path);
+/** `ctx[Context.root]` / `ctx[Context.isolate]`: Cordis symbol keys can never name a service. */
+const contextSymbol = node => ts.isElementAccessExpression(node) && ts.isPropertyAccessExpression(node.argumentExpression)
+  && node.argumentExpression.expression.getText() === 'Context' && ['root','isolate'].includes(node.argumentExpression.name.text);
 export function scanRules(project,layers,imports) {
   const reports=[],edges=[];
   const services=Object.fromEntries(Object.entries(layers.modules).flatMap(([id,m])=>m.services.map(s=>[s,id])));
@@ -84,7 +87,7 @@ export function scanRules(project,layers,imports) {
       }
       if(ts.isPropertyAccessExpression(node)||ts.isElementAccessExpression(node)) {
         const bases=project.pathsOf(node.expression);
-        if(bases.some(contextPath)) {
+        if(bases.some(contextPath) && !contextSymbol(node)) {
           const {values:names,complete}=ts.isPropertyAccessExpression(node)?{values:[node.name.text],complete:true}:project.stringResult(node.argumentExpression);
           if(!complete)add('R2',node,'?',{reason:'无法静态判定计算属性'});
           else if(names.some(n=>n.startsWith('pet')))service(node,names);

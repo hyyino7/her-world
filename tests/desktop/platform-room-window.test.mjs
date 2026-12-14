@@ -14,7 +14,7 @@ test('both desk pet Room entries use the current window registration',async t=>{
   const companionPorts=new CompanionPorts();
   const scope=new Context();
   const context={
-    root:scope.root, fiber:scope.fiber, [Context.isolate]:scope[Context.isolate],
+    [Context.root]:scope[Context.root], fiber:scope.fiber, [Context.isolate]:scope[Context.isolate],
     logger:console,connection:{broadcast(){}},webServer:{},on:()=>()=>{},petDesktop:{},
     get(name){assert.notEqual(name,'petRoom');},
     petCore:{native:{companionPorts},workspace:{

@@ -1,4 +1,4 @@
-import { type Context } from '@deepseek-ai/cordis';
+import { Context } from '@deepseek-ai/cordis';
 import type { ContractError } from '../../contracts/common.js';
 import type { RegistrationLease } from '../../contracts/tables.js';
 import type { WorkspaceTarget } from '../preferences.js';

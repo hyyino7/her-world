@@ -30,7 +30,7 @@ test('quiet waiting stays awake; explicit sleep reaches bed, survives gentle tou
   let life:CompanionLife;
   const ctx={get:(name:string)=>name==='petBehavior'?body:name==='petLife'?life:name==='workspaceRegistry'?{get:()=>target}:undefined,
     on(name:string,fn:Function){const set=listeners.get(name)??new Set();listeners.set(name,set);set.add(fn);return()=>set.delete(fn);},
-    emit(name:string,...args:unknown[]){for(const fn of listeners.get(name)??[])fn(...args);},tools:{register:()=>()=>{}},effect:()=>()=>{},logger:()=>({warn(){}})} as unknown as Context;
+    emit(name:string,...args:unknown[]){for(const fn of listeners.get(name)??[])fn(...args);},tools:{include:()=>()=>{},register:()=>()=>{}},effect:()=>()=>{},logger:()=>({warn(){}})} as unknown as Context;
   const body=new CompanionBehavior(ctx,host,{plan:()=>life});
   life=new CompanionLife(ctx,host,'standard',{body:()=>body});
   (life as any).startRuntime=async()=>{};

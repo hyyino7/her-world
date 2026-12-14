@@ -45,12 +45,12 @@ async function fixture(t:TestContext) {
   const lifetime = new Context();
   const ctx={[Context.isolate]:lifetime[Context.isolate],fiber:lifetime.fiber,effect:lifetime.effect.bind(lifetime),
     on,get:(name:string)=>services.get(name),emit:(name:string,...args:any[])=>{void emit(name,...args);},
-    logger:()=>({warn:(...args:unknown[])=>warnings.push(args)}),agents:{get:(id:string)=>agents.get(id)},tools:{register:()=>()=>{},guard:()=>()=>{}},
+    logger:()=>({warn:(...args:unknown[])=>warnings.push(args)}),agents:{get:(id:string)=>agents.get(id)},tools:{include:()=>()=>{},register:()=>()=>{},guard:()=>()=>{}},
     sessions:{flush:async(session:any)=>{flushes.push(session.id);return persist;}},
     systemPrompt:{context:(section:any)=>{contexts.add(section);return()=>contexts.delete(section);},section:(section:any)=>{sections.add(section);return()=>sections.delete(section);},
       assemble:async(context:any)=>middleware('system-prompt/assemble',[{},context],()=>[...sections.values(),...contexts.values()].map(row=>row.text(context)).filter(Boolean).join('\n\n'))},
   } as unknown as Context;
-  Object.assign(ctx,{root:ctx});
+  Object.assign(ctx,{[Context.root]:ctx});
   services.set('workspaceRegistry',registry);services.set('agents',ctx.agents);
   const world=createWorldService(host,()=>registry);
   const behavior=new CompanionBehavior(ctx,host,{plan:()=>services.get('petLife')});

@@ -42,7 +42,7 @@ async function fixture(t:TestContext,needs:Record<string,number>={}) {
   let life:CompanionLife,behavior:CompanionBehavior;
   const emit=(name:string,...args:any[])=>{for(const handler of handlers.get(name)??[])handler(...args);};
   const logger=Object.assign(()=>({warn(){},error(){},info(){}}),{warn(){},error(){}});
-  const ctx={logger,tools:{register:()=>()=>{}},effect:()=>()=>{},
+  const ctx={logger,tools:{include:()=>()=>{},register:()=>()=>{}},effect:()=>()=>{},
     on(name:string,handler:(...args:any[])=>unknown){const list=handlers.get(name)??new Set();list.add(handler);handlers.set(name,list);return()=>list.delete(handler);},
     emit,
     get(name:string){

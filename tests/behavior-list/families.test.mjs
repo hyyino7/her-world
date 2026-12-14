@@ -8,6 +8,7 @@ import {setTimeout as pause} from 'node:timers/promises';
 import {fixture,ownerPlan,until} from './fixture.mjs';
 import {cordisFixture,eventually,meal,submitPlan} from './entries-lifecycle.test.mjs';
 import {readHearControlSource} from '../../dist/tests/behavior-list/entries.js';
+import {Context} from '@deepseek-ai/cordis';
 
 async function cursor(f,expected){await until(async()=>{await f.body.snapshot('world');return (await f.life.readPlan('world')).plan?.cursor===expected;},'计划自动推进到 '+expected);}
 
@@ -105,7 +106,7 @@ test('语音插件关闭取消识别并拒绝晚到音频和结果',async t=>{
   assert.ok(from>=0&&to>from);
   let grant,finishRecording,intervals=0;
   const input={isConnected:true,value:'',selectionStart:0,selectionEnd:0,focus(){},blur(){},setSelectionRange(){}};
-  const voiceTable=f.host.native.voiceTable, scope=f.agent('home').ctx.root;
+  const voiceTable=f.host.native.voiceTable, scope=f.agent('home').ctx[Context.root];
   const factory=vm.runInNewContext(source.slice(from,to)+'\ncreateHearControl',{
     AbortController,document:{activeElement:null},window:{setInterval(){intervals++;return 1;},clearInterval(){intervals=0;}},canRecord:()=>true,
     startRecording:()=>new Promise(resolve=>{grant=()=>resolve({elapsedMs:()=>500,cancel(){},stop:()=>new Promise(ok=>{finishRecording=ok;})});}),

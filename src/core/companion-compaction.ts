@@ -252,7 +252,7 @@ export class CompanionCompactionEngine extends BasicCompactionEngine {
     const finish = assembler.finish;
     if (finish.kind === 'error' || finish.kind === 'aborted') {
       const {failure} = finish;
-      throw new LlmError(failure.message, failure.code, {
+      throw new LlmError(failure.message, failure.code as ConstructorParameters<typeof LlmError>[1], {
         cause: failure,
         ...(failure.status === undefined ? {} : {status: failure.status}),
         ...(failure.providerRetryAfterMs === undefined ? {} : {providerRetryAfterMs: failure.providerRetryAfterMs}),

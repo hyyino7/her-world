@@ -24,7 +24,7 @@ async function fixture(sleeping=false) {
     mountLivingArea(scope,host,'plan',()=>({bodyClockState:()=>undefined,running:()=>life}) as unknown as CompanionLife,
       ()=>{},()=>{});
   });
-  const ctx={root:lifetime,[Context.isolate]:lifetime[Context.isolate],
+  const ctx={[Context.root]:lifetime,[Context.isolate]:lifetime[Context.isolate],
     on:(name:string,handler:Function)=>{listeners.set(name,[...(listeners.get(name)??[]),handler]);return()=>{};},logger:()=>({warn(){}}),
     get:(name:string)=>{
       if(name==='petBehavior')return {restState:()=>({sleeping,pending:false})};

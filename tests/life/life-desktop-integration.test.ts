@@ -40,7 +40,7 @@ async function fixture(t:TestContext,enabled:boolean,sleeping=false) {
   const controller={async create(){nativeOpens++;throw Error('Fixture native session provider is unavailable');},cancel(){}};
   const logger=Object.assign(()=>({warn(...args:unknown[]){warnings.push(args);},info(){},error(){},debug(){}}),{warn(){},error(){}});
   const lifetime = new Context();
-  const context = (scope:Context) => ({root:scope.root,[Context.isolate]:scope[Context.isolate],get(name:string){
+  const context = (scope:Context) => ({[Context.root]:scope[Context.root],[Context.isolate]:scope[Context.isolate],get(name:string){
     if(name==='petBehavior')return body;
     if(name==='workspaceRegistry')return {get:()=>target,archivedSessionIds:[]};
     if(name==='sessionController')return controller;
@@ -51,7 +51,7 @@ async function fixture(t:TestContext,enabled:boolean,sleeping=false) {
       yield {type:'block-end',index:0,block:{type:'text',text:'A fixture thought.'}};
       yield {type:'finish',reason:{kind:'stop'}};}};
   },on(name:string,fn:(...args:any[])=>unknown){const list=events.get(name)??new Set();list.add(fn);events.set(name,list);return()=>{list.delete(fn);};},
-    emit,logger,tools:{register:()=>()=>{}},effect:()=>()=>{}} as unknown as Context);
+    emit,logger,tools:{include:()=>()=>{},register:()=>()=>{}},effect:()=>()=>{}} as unknown as Context);
   t.after(async()=>{await lifetime.fiber.dispose();t.mock.timers.reset();rmSync(root,{recursive:true,force:true});});
   await lifetime.plugin(scope => {
     mountLivingArea(scope,host,'body',()=>body as unknown as CompanionBehavior,()=>{},()=>{});

@@ -7,19 +7,17 @@ import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyEntryPatches, entryListSchema } from '@deepseek-ai/cordis-plugin-include';
+import { applyEntryPatches, parseEntryYaml, stringifyEntryYaml } from '@deepseek-ai/cordis-plugin-include';
 import { copyDatabase } from '../../scripts/lib/repo-storage.mjs';
 import { MemoryConnection } from '../../dist/src/memory/client.js';
 import { sha256 } from '../../dist/src/memory/records/export-check.js';
 import { apply as applyCore } from '../../dist/src/core/plugin.js';
 
 const include = import.meta.resolve('@deepseek-ai/cordis-plugin-include');
-const requireInclude = createRequire(include);
-const yaml = requireInclude('js-yaml');
 const installer = fileURLToPath(new URL('../../scripts/install-dsh.mjs', import.meta.url));
 const value = result => { assert.equal(result.ok, true, JSON.stringify(result.error)); return result.value; };
 const rows = [{ insert: [{ id: '00-Core', name: 'her-world/00-Core' }] }];
-const dump = data => yaml.dump(data, { schema: entryListSchema });
+const dump = data => stringifyEntryYaml(data);
 const writeJson = (path, value) => writeFileSync(path, JSON.stringify(value));
 
 export function profileFixture(t) {
@@ -38,7 +36,6 @@ export function profileFixture(t) {
   mkdirSync(join(appModules, '@deepseek-ai/dsh-home-paths'), { recursive: true });
   writeFileSync(join(appModules, '@deepseek-ai/dsh-home-paths/index.js'), 'exports.resolveDshHome = (path) => path ?? process.env.DSH_HOME;\n');
   symlinkSync(fileURLToPath(new URL('..', include)), join(appModules, '@deepseek-ai/cordis-plugin-include'), 'dir');
-  symlinkSync(dirname(requireInclude.resolve('js-yaml/package.json')), join(appModules, 'js-yaml'), 'dir');
   symlinkSync(dirname(createRequire(import.meta.url).resolve('yaml/package.json')), join(appModules, 'yaml'), 'dir');
   mkdirSync(profileDir, { recursive: true });
   writeFileSync(manifest, '{}');
@@ -138,8 +135,8 @@ export function profileFixture(t) {
       writeJson(manifest, {dependencies:{'her-world':spec},dsh:{profile:{bundles:enabled ? ['her-world'] : []}}});
     },
     coreConfig() {
-      const patches = [bundlePatch, patchPath].flatMap(path => yaml.load(readFileSync(path, 'utf8'), { schema: entryListSchema }));
-      const composed = applyEntryPatches([], patches, message => assert.fail(message));
+      const patches = [bundlePatch, patchPath].flatMap(path => parseEntryYaml(readFileSync(path, 'utf8')));
+      const {data: composed} = applyEntryPatches([], patches, message => assert.fail(message));
       return composed.find(entry => entry.name === 'her-world/00-Core').config ?? {};
     },
   };
@@ -154,7 +151,7 @@ async function withCore(config, check) {
     get(name) { return this[name]; },
     effect(register) { const dispose = register(); if (typeof dispose === 'function') disposers.push(dispose); },
     logger: () => ({ warn: noop }), on: registration, emit: noop,
-    tools: { register: registration, guard: registration },
+    tools: { register: registration, include: registration, guard: registration },
   };
   try {
     await applyCore(ctx, config);
@@ -168,7 +165,7 @@ if (import.meta.main) test('换包后 Core 配置仍在', async t => {
   const f = profileFixture(t);
   f.checked(['--apply', '--no-backup', '--version', '0.2.0']);
   assert.deepEqual(f.calls().find(call => call.args)?.args, ['plugin', '--profile', 'fixture', 'add', 'her-world@0.2.0', '--ignore-scripts']);
-  assert.equal(yaml.load(readFileSync(f.bundlePatch, 'utf8'), {schema: entryListSchema})[0].insert[0].config, undefined);
+  assert.equal(parseEntryYaml(readFileSync(f.bundlePatch, 'utf8'))[0].insert[0].config, undefined);
   const initial = f.coreConfig();
   const workspace = { id: 'setup-test', path: join(f.home, 'workspace'), title: 'Synthetic workspace' };
   mkdirSync(workspace.path);

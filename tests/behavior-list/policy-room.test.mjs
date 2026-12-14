@@ -114,7 +114,7 @@ test('3C 电视接管期间相册 schema 和旧工具均不可用，电视请求
   const f=await setup(t);
   const chat=await privateChat(f,'Open the album.');
   const name='pet_list_photos';
-  const old=chat.agent.ctx.tools.executable(name,chat.agent,chat.active.toolSet);
+  const old=chat.active.toolSet.declarations.find(tool=>tool.name===name);
   assert.ok(old);
   await f.end(chat.active);
   await chat.pending;

@@ -29,7 +29,7 @@ function fixture(t:TestContext,enabled?:boolean) {
     pausePlanned:async()=>{row.status='paused';return structuredClone(row);},
     resumePlanned:async()=>{resumes++;order.push('resume');row.status='running';return structuredClone(row);}};
   const ctx={get:(name:string)=>name==='workspaceRegistry'?{get:()=>target}:name==='petBehavior'?body:undefined,
-    tools:{register:()=>()=>{}},on:()=>()=>{},effect:()=>()=>{},emit:()=>{},logger:{warn(){}}} as unknown as Context;
+    tools:{include:()=>()=>{},register:()=>()=>{}},on:()=>()=>{},effect:()=>()=>{},emit:()=>{},logger:{warn(){}}} as unknown as Context;
   life=new CompanionLife(ctx,host,'standard',{body:()=>body as unknown as CompanionBehavior});
   (life as any).startRuntime=async()=>{order.push('native-start');throw Error('scripted native home unavailable');};
   t.after(()=>life.close());

@@ -16,6 +16,7 @@ import { consoleFoodOperationId, legacyWalletDigest, normalizeWalletRequest, wal
 import { installEconomyAccessGuard } from './access.js';
 import { readLifeControl } from '../plan/control-file.js';
 import { bodyCheckpointDirectory, ECONOMY_ADOPTION_FILE, economyAdoptionPath, economyFile, inspectEconomyAdoption } from './adoption.js';
+import { registerConditionalTool } from '../../core/conditional-tool.js';
 const inventoryFiles = ['data/economy/', 'data/economy/economy.sqlite', 'data/economy/storage.json', ECONOMY_ADOPTION_FILE];
 const access = { mode: 'bounded', detail: '余额与物品由程序结算。原生文件工具防误改；同一系统账户的命令和其他插件仍可访问文件。' };
 export const economyStateToolDeclaration = {
@@ -632,7 +633,7 @@ export function apply(ctx) {
                 return JSON.stringify(args.section ? economyPage(state, args.section, args.offset, args.limit) :
                     (args.view ?? (host.native.isAutonomous(exec.agent.id) ? 'overview' : 'full')) === 'overview' ? economyOverview(state) : state);
             } });
-        ctx.tools.register(stateTool, { when: ({ agent }) => !!scope(agent) });
+        registerConditionalTool(ctx, stateTool, ({ agent }) => !!scope(agent));
         ctx.effect(() => host.native.toolTable.register(economyStateToolDeclaration).revoke);
         registerWorldContext(ctx, 'chatpet.economy', 35, agent => {
             const id = scope(agent);

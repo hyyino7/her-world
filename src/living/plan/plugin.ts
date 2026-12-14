@@ -40,6 +40,7 @@ import {recordGardenPause, type GardenClock, type GardenPause} from '../economy/
 import {lifeDirectories, readLifeControl, readLifeSettings, safeLifeFile} from './control-file.js';
 import {InFlight, LivingView, mountLivingArea, sameHomeBinding, settleCleanup, withLivingCaller, type AreaReference, type CommandAdmission, type LivingPorts} from '../index.js';
 import {lookupLifeOutlet} from '../outlets.js';
+import {registerConditionalTool} from '../../core/conditional-tool.js';
 
 type Runtime = ReturnType<typeof createLifeRuntime>;
 type AlarmHost = Pick<Runtime, 'planNext'|'cancelAlarm'|'checkAlarm'>;
@@ -108,14 +109,14 @@ export class CompanionLife {
       cancelAlarm:validate=>runtime!.cancelAlarm(()=>{current!();validate?.();checkFresh?.();}),
     }).filter(tool=>tool.name !== 'reach_out');
     for (const [index,tool] of alarmTools().entries()) {
-      ctx.tools.register({...tool,execute:(args,execution)=>{
+      registerConditionalTool(ctx,{...tool,execute:(args,execution)=>{
         const runtime=alarmHost(execution.agent);
         const validate=()=>{if (!runtime || alarmHost(execution.agent)!==runtime) throw Error('会话已离开生活工作区');};
         validate();
         const checkFresh = tool.name === 'check_alarm' ? undefined : this.prepareAlarmChange(execution.agent,true);
         const execute = () => alarmTools(runtime,validate,checkFresh)[index].execute(args,execution);
         return tool.name === 'check_alarm' ? execute() : this.ownerAlarm.run(this.binding!.scope,execute);
-      }},{when:({agent})=>!!alarmHost(agent)});
+      }},({agent})=>!!alarmHost(agent));
     }
     for(const dispose of registerPlanTools(ctx,host,this))ctx.effect(()=>dispose);
     registerWorldPrompt(ctx, 'chatpet.life', 34, agent => {

@@ -1,4 +1,4 @@
-import {FiberState, type Context, type Fiber} from '@deepseek-ai/cordis';
+import {Context, FiberState, type Fiber} from '@deepseek-ai/cordis';
 import type {PetCoreHost} from '../core/index.js';
 import {RegistrationTable} from '../core/tables/registry.js';
 import {LivingWorld, serviceLabel} from './index.js';
@@ -18,8 +18,8 @@ const services = {desktop: 'petDesktop'};
 const outlets = new WeakMap<Context, WeakMap<PetCoreHost, Slots>>();
 
 export function registerLifeOutlet<K extends Slot>(ctx: Context, host: PetCoreHost, slot: K, callbacks: LifeOutlets[K]) {
-  let hosts = outlets.get(ctx.root);
-  if (!hosts) outlets.set(ctx.root, hosts = new WeakMap());
+  let hosts = outlets.get(ctx[Context.root]);
+  if (!hosts) outlets.set(ctx[Context.root], hosts = new WeakMap());
   let slots = hosts.get(host);
   if (!slots) hosts.set(host, slots = {desktop: new Map()});
   const tables: OutletTables<LifeOutlets[K]> = slots[slot];
@@ -36,7 +36,7 @@ export function registerLifeOutlet<K extends Slot>(ctx: Context, host: PetCoreHo
 }
 
 export function lookupLifeOutlet<K extends Slot>(ctx: Context, host: PetCoreHost, slot: K): LifeOutlets[K] | undefined {
-  const tables: OutletTables<LifeOutlets[K]> | undefined = outlets.get(ctx.root)?.get(host)?.[slot];
+  const tables: OutletTables<LifeOutlets[K]> | undefined = outlets.get(ctx[Context.root])?.get(host)?.[slot];
   const entry = tables?.get(serviceLabel(ctx, services[slot]))?.get(slot);
   if (entry?.lease.isCurrent() && entry.value.fiber.state === FiberState.ACTIVE) return entry.value.callbacks;
 }

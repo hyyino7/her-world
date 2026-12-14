@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Session, SessionId} from '@deepseek-ai/dsh-session';
+import {createSession} from '../../dist/tests/support/session.js';
+import {SessionId} from '@deepseek-ai/dsh-session';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
 import {measureSwitches} from '../../dist/src/core/native/measure.js';
 import {WorldRecall} from '../../dist/src/core/native/recall.js';
@@ -10,7 +11,7 @@ import {comparePosts} from '../../scripts/measure/lib/byte-compare.mjs';
 test('未启用测量时，请求保留有效开场并退休旧动态状态', async () => {
   for (const env of [{}, {CHATPET_MEASURE_OFF: ''}]) {
     const flags = measureSwitches(env), recall = new WorldRecall();
-    const session = Session.create(SessionId('SYNTHETIC_home'));
+    const session = createSession('SYNTHETIC_home');
     const append = message => session.append('user/message', message, {surfaceOp: 'append'});
     for (const [i, text] of ['SYNTHETIC_first', 'SYNTHETIC_second'].entries()) {
       append(recall.prepare(session, 'SYNTHETIC_bank', text, {sources:[],memories:[]}));

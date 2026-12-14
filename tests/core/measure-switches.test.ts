@@ -7,7 +7,8 @@ import test, {type TestContext} from 'node:test';
 import type {Agent} from '@deepseek-ai/dsh-agent';
 import type {Context} from '@deepseek-ai/cordis';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
-import {Session, SessionId} from '@deepseek-ai/dsh-session';
+import {createSession} from '../support/session.js';
+import {SessionId} from '@deepseek-ai/dsh-session';
 import type {PetCoreHost} from '../../src/core/index.js';
 import {CoreRecords} from '../../src/core/records.js';
 import type {CoreRuntime} from '../../src/core/runtime.js';
@@ -49,7 +50,7 @@ test('only an explicit nonempty selection in the marked run can disable rewrites
 });
 
 test('opening retains eligible same-bank nodes and withdraws other bindings and unavailable evidence', async () => {
-  const session = Session.create(SessionId('recall'));
+  const session = createSession('recall');
   const recall = new WorldRecall();
   session.append('turn/start', {turn:1});
   session.append('step/start', {turn:1,step:1});
@@ -68,7 +69,7 @@ async function runHistory(t: TestContext, off: string, upstreamSeries = false) {
   const {env, write} = marked(t);
   write('fixture');
   const id = SessionId('home');
-  const session = Session.create(id, [], {id, version:4, isSeeded:false, createdAt:0, agentPreset:companionPresets.life.id});
+  const session = createSession(id, [], {isSeeded:false, createdAt:0, agentPreset:companionPresets.life.id});
   const native = Object.assign(new CoreNative({} as CoreRuntime), {
     measureOff: measureSwitches({...env, CHATPET_MEASURE_OFF: off}, () => {}),
     tools: () => [], observeInputs: () => [], begin: async () => {}, finish() {}, finishTurn: async () => {},
@@ -84,7 +85,7 @@ async function runHistory(t: TestContext, off: string, upstreamSeries = false) {
     }} as unknown as CoreWorkspace;
   const records = new CoreRecords(workspace, native);
   const host = {native, workspace, records} as unknown as PetCoreHost;
-  const tools = {definitions: () => [{name: 'bash'}], register() {}, guard: () => () => {},
+  const tools = {getAll: () => [{name: 'bash'}], register() {}, include: () => () => {}, guard: () => () => {},
     restrict() { masked = true; return () => { masked = false; }; }};
   const ctx = {on(name: string, fn: Function) {
     events.set(name, [...events.get(name) ?? [], fn]); return () => {};

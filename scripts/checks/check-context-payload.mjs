@@ -3,7 +3,8 @@
 // this measures text size, not service-side tokens, caching or future behavior.
 import {readFileSync} from 'node:fs';
 import {zstdDecompressSync} from 'node:zlib';
-import {foldSurface,deriveEventMessage} from '@deepseek-ai/dsh-session/surface';
+import {foldSurface} from '@deepseek-ai/dsh-session-store';
+import {deriveEventMessage} from '@deepseek-ai/dsh-session';
 import {roomOverview,gardenOverview} from '../../dist/src/room/tool-context.js';
 import {economyOverview} from '../../dist/src/living/economy/tool-context.js';
 import {planOverview} from '../../dist/src/living/plan/tool-context.js';

@@ -30,7 +30,7 @@ function fixture(t) {
   }, native: {voiceTable, usageEvidence: new UsageEvidence()}};
   const services = {workspaceRegistry, attachments: {admitPromptContent: async input => input}};
   const listeners = new Map();
-  const ctx = {root: rootContext, [Context.isolate]: rootContext[Context.isolate], workspaceRegistry, petCore: host,
+  const ctx = {[Context.root]: rootContext, [Context.isolate]: rootContext[Context.isolate], workspaceRegistry, petCore: host,
     on(name, listener) {listeners.set(name, listener);return () => listeners.delete(name);},
     get: name => services[name], petWorld: {sessionStatus: () => ({state:'ready'})}};
   const room = new Room(ctx);

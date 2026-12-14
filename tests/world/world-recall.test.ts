@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {Session, SessionId} from '@deepseek-ai/dsh-session';
+import {createSession} from '../support/session.js';
+import {SessionId} from '@deepseek-ai/dsh-session';
 import {WorldRecall, dayMs} from '../../src/core/native/recall.js';
 
 test('开场只在新段、压缩后或上次模型请求超过一天时追加，重启后沿用原块', () => {
-  const recall = new WorldRecall(), session = Session.create(SessionId('opening'));
+  const recall = new WorldRecall(), session = createSession('opening');
   const now = 1_800_000_000_000;
   const refresh = (last?: number) => recall.refresh(session, 'bank', last, dayMs, now);
   const append = () => session.append('user/message', recall.prepare(session, 'bank', '【开场】', {sources:[], memories:[]}), {surfaceOp:'append'});
@@ -21,7 +22,7 @@ test('开场只在新段、压缩后或上次模型请求超过一天时追加�
 });
 
 test('备用开场依赖随消息落盘，重启后也只撤下失效的块', async () => {
-  const session = Session.create(SessionId('opening')), recall = new WorldRecall();
+  const session = createSession('opening'), recall = new WorldRecall();
   const append = (id: string) => session.append('user/message', recall.prepare(session, 'bank', id,
     {sources:[{id, revision:'1'}], memories:[]}), {surfaceOp:'append'});
   const stale = append('撤回原话'), eligible = append('保留原话');

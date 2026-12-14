@@ -91,7 +91,7 @@ test('假适配器逐笔核对共享 home、桌面、房间、生活、独立调
     for await (const _ of stream({...route,sessionId:id,purpose})) { /* consume every chunk */ }
   }
   async function end(active: any, kind = 'completed') {
-    active.toolSet?.dispose();
+    
     const {agent,turn} = active, session = agent.session;
     await f.emit('session/event',session,session.append('assistant/message',{turn,message:{role:'assistant',content:[{type:'text',text:'Synthetic answer'}]},stream:[]}));
     await f.emit('session/event',session,session.append('turn/end',{turn,reason:{kind}}));

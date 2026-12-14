@@ -62,7 +62,7 @@ export class CompanionPorts {
   /** Match the consumer's Cordis visibility for this provider's service. */
   scopeFor(provider: Context, service: string) {
     const scope = this.scope;
-    if (scope && scope.ctx.root === provider.root &&
+    if (scope && scope.ctx[Context.root] === provider[Context.root] &&
         scope.ctx[Context.isolate][service] === provider[Context.isolate][service]) return scope;
   }
 
@@ -81,7 +81,7 @@ export class CompanionPorts {
 
   roomWindowFor(ctx: Context): OpenRoomWindow | undefined {
     const entry = this.roomWindows.get(serviceIsolation(ctx, roomService))?.get(roomService);
-    if (entry?.lease.isCurrent() && entry.value.scope.root === ctx.root &&
+    if (entry?.lease.isCurrent() && entry.value.scope[Context.root] === ctx[Context.root] &&
         entry.value.scope.fiber.state === FiberState.ACTIVE) return entry.value.open;
   }
 

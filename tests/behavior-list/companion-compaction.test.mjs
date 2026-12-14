@@ -11,6 +11,7 @@ import {call, say} from '../../scripts/checks/lib/native-conversation-scenarios.
 import {app} from '../../scripts/measure/lib/profile.mjs';
 import {scriptedSSE} from '../../scripts/measure/capture-server.mjs';
 import {until} from '../../scripts/measure/lib/confinement.mjs';
+import {createSession,installSessionServices} from '../../dist/tests/support/session.js';
 
 const file = fileURLToPath(import.meta.url);
 const repo = dirname(dirname(dirname(file)));
@@ -61,7 +62,7 @@ async function exercise({memoryEnabled = false} = {}) {
   const dir = realpathSync(process.cwd());
   const anchor = join(app,'Resources/app.asar/dsh/package.json');
   const hostRequire = createRequire(anchor);
-  assert.equal(hostRequire('./package.json').version,'0.2.2-rc.5');
+  assert.equal(hostRequire('./package.json').version,'0.3.0-rc.1');
   const load = name => import(hostRequire.resolve('@deepseek-ai/'+name));
   const paths = await load('dsh-home-paths');
   assert.equal(process.env.HOME,dir);
@@ -664,6 +665,7 @@ async function testSummary(t) {
   const memory = {connection:{validateEach:async items=>Object.fromEntries(items.map(({key})=>[key,'eligible']))}};
   store.put('native-user-source',digest([sessionId,user.id]),'fixture-owner-source');
   t.after(async()=>{await ctx.fiber.dispose();store.close();rmSync(dir,{recursive:true,force:true});});
+  await installSessionServices(ctx);
   await ctx.plugin(scope=>{
     scope.provide('sessions',{});
     scope.provide('tokenMeter',{});
@@ -729,12 +731,12 @@ async function testSummary(t) {
 }
 
 async function testCheckpointSources(t) {
-  const {Session} = await import('@deepseek-ai/dsh-session');
+  const {Session} = await import('@deepseek-ai/dsh-session-store');
   const {createUserMessage} = await import('@deepseek-ai/dsh-llm');
   const {recordCompactionSources,withdrawCompactionCheckpoints} = await import('../../dist/src/core/companion-sources.js');
   const {CoreStore,digest} = await import('../../dist/src/core/storage.js');
   const dir = realpathSync(mkdtempSync(join(tmpdir(),'her-world-c12-sources-')));
-  const store = new CoreStore(dir), session = Session.create('c12-source-proof');
+  const store = new CoreStore(dir), session = createSession('c12-source-proof');
   t.after(()=>{store.close();rmSync(dir,{recursive:true,force:true});});
   let binding = {path:dir,workspaceId:'fixture',storageId:'fixture-bank',generation:1};
   const revoked = new Set();

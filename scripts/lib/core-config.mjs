@@ -122,10 +122,10 @@ function entries(rows) {
 
 const isCore = row => row.id === coreEntry.id || row.name === coreEntry.name;
 
-export function readPatchList(text, yaml, schema) {
+export function readPatchList(text, parse) {
   if (text === undefined) return [];
   return checkedSetup('patch-invalid', () => {
-    const patches = yaml.load(text, {schema});
+    const patches = parse(text);
     requireSetup(Array.isArray(patches) && patches.every(row => mapping(row) &&
       (row.insert === undefined || Array.isArray(row.insert) && row.insert.every(mapping))), 'patch-invalid');
     return patches;
@@ -150,7 +150,7 @@ export function resolveCoreEntry(bundlePatches, profilePatches, homePatches, app
   const declared = coreDeclaration([...bundlePatches, ...profilePatches, ...homePatches]);
   requireSetup(declared?.id === coreEntry.id && declared.name === coreEntry.name && !declared.group, 'core-entry-missing');
   const compose = patches => {
-    const rows = applyEntryPatches([], patches, (_message, id) => requireSetup(id !== coreEntry.id, 'core-entry-conflict'));
+    const {data: rows} = applyEntryPatches([], patches, (_message, id) => requireSetup(id !== coreEntry.id, 'core-entry-conflict'));
     const found = entries(rows).filter(isCore);
     requireSetup(found.length === 1 && found[0].id === coreEntry.id && found[0].name === coreEntry.name && !found[0].group, 'core-entry-conflict');
     return found[0];
@@ -160,10 +160,10 @@ export function resolveCoreEntry(bundlePatches, profilePatches, homePatches, app
   return profile;
 }
 
-export function patchWithCoreOverride(text, patches, override, config, yaml, schema, yamlDocument) {
+export function patchWithCoreOverride(text, patches, override, config, entryYaml, yamlDocument) {
   if (override && isDeepStrictEqual(coreConfiguration(override.config), config)) return text;
   const replacement = {...override, ...coreEntry, config};
-  const fragment = yaml.dump([replacement], {schema, noRefs: true, lineWidth: -1});
+  const fragment = entryYaml.stringify([replacement], {lineWidth: -1});
   if (text === undefined) return fragment;
 
   // Read the resulting document with the loader's dialect to verify untouched entries and tags.
@@ -185,6 +185,6 @@ export function patchWithCoreOverride(text, patches, override, config, yaml, sch
     expected.push(replacement);
   }
   const next = doc.toString({lineWidth: 0});
-  requireSetup(isDeepStrictEqual(readPatchList(next, yaml, schema), expected), 'patch-edit-conflict');
+  requireSetup(isDeepStrictEqual(readPatchList(next, entryYaml.parse), expected), 'patch-edit-conflict');
   return next;
 }

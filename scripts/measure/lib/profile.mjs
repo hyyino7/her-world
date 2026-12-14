@@ -11,7 +11,7 @@ export const app = '/Applications/DeepSeek Harness.app/Contents';
 const anchor = join(app,'Resources/app.asar/dsh/package.json');
 export async function openProfile({dir, root, baseURL, off, reference, state, repo, override, resumeChecks}) {
   const require = createRequire(anchor), load = name => import(require.resolve('@deepseek-ai/' + name));
-  assert.equal(require('./package.json').version,'0.2.2-rc.5');
+  assert.equal(require('./package.json').version,'0.3.0-rc.1');
   const {resolveDshHome,resolveAgentsHome} = await load('dsh-home-paths');
   assert.equal(realpathSync(process.cwd()),root);
   assert.equal(process.env.HOME,join(dir,'home'));

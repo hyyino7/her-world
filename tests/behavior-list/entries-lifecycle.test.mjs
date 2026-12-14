@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {Context} from '@deepseek-ai/cordis';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync} from 'node:fs';
@@ -9,13 +10,15 @@ import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {agentCarrier, agentEvents} from '@deepseek-ai/dsh-agent';
 import {createAssistantMessage, createToolResultMessage, createUserMessage} from '@deepseek-ai/dsh-llm';
-import Sessions from '@deepseek-ai/dsh-session';
+import Sessions from '@deepseek-ai/dsh-session-store';
 import {renderContextSections, renderPrompt} from '@deepseek-ai/dsh-system-prompt';
 import {emptyHomeState} from '#feiyu-home';
 import {createGarden} from '#feiyu-garden';
 import {createLifeStore} from '../../dist/src/world/life/lifeStore.js';
 import {behaviorPlugin, corePlugin, desktopPlugin, economyPlugin, lifePlugin, resolveCompanionHome} from '../../dist/tests/behavior-list/entries.js';
 import {policyHost} from './policy-host.mjs';
+import {installSessionServices,createStoredSession} from '../../dist/tests/support/session.js';
+import {ToolStep} from '@deepseek-ai/dsh-tools/pipeline';
 
 const livingEntries = {economy:economyPlugin, body:behaviorPlugin, life:lifePlugin};
 const entries = {...livingEntries, desktop:desktopPlugin};
@@ -91,7 +94,7 @@ export async function cordisFixture(t, {crop = false, now = new Date(2026,10,15,
   }, sequence = 0;
   let agents;
   const make = async (sessionId, cwd, agentPreset) => {
-    const session = native.sessions.create(sessionId,{meta:{cwd,agentPreset},seed:existsSync(logFile(sessionId))?saved(sessionId).events:[]});
+    const session = createStoredSession(native,sessionId,{meta:{cwd,agentPreset},seed:existsSync(logFile(sessionId))?saved(sessionId).events:[]});
     let running, controller, failure, turn = session.snapshotEvents().filter(event=>event.type==='turn/start').at(-1)?.data.turn ?? 0;
     const inbox = {nextTurn:[], nextStep:[], remove(messageId) {
       for (const queue of [this.nextTurn,this.nextStep]) {
@@ -117,9 +120,9 @@ export async function cordisFixture(t, {crop = false, now = new Date(2026,10,15,
         const messages = [...inbox.nextStep.splice(0),...inbox.nextTurn.splice(0)];
         controller = new AbortController();
         const {signal} = controller, step = 1;
-        const toolSet = await ctx.tools.resolve({agent,signal});
+        const toolSet = ToolStep.capture(ctx.tools,agent);
         try {
-          const schemas = ctx.tools.schemas(agent,toolSet).map(schema=>schema.name);
+          const schemas = toolSet.declarations.map(tool=>tool.name);
           const prompt = await ctx.systemPrompt.assemble({agent,scope:agent,signal,toolSet});
           session.append('turn/start',{turn:++turn});
           const dispatch = (name,payload,next) => ctx.waterfall(carrier,name,{agent,turn,step,signal,...payload},next);
@@ -138,8 +141,8 @@ export async function cordisFixture(t, {crop = false, now = new Date(2026,10,15,
               const gate = await ctx.waterfall(carrier,'tools/pre-execute',exec,async()=>({kind:'allow'}));
               assert.equal(gate.kind,'allow',`执行 ${name} 前必须取得工具准入`);
               const denial = ctx.tools.checkGuards(exec);
-              if (denial) throw Error(denial);
-              const definition = ctx.tools.executable(name,agent,toolSet);
+              if (denial) throw Error(denial.reason);
+              const definition = toolSet.declarations.find(tool=>tool.name===name);
               assert.ok(definition,'Declared tool is executable: '+name);
               executionSignal.throwIfAborted();
               const result = await definition.execute(args,exec);
@@ -156,7 +159,7 @@ export async function cordisFixture(t, {crop = false, now = new Date(2026,10,15,
           session.append('step/end',{turn,step,reason});
           session.append('turn/end',{turn,reason});
           await ctx.sessions.flush(session);
-        } finally { agent.status='idle'; toolSet.dispose(); }
+        } finally { agent.status='idle'; }
       }
     }
     agents.set(sessionId,agent);
@@ -166,7 +169,7 @@ export async function cordisFixture(t, {crop = false, now = new Date(2026,10,15,
   async function start(entriesToLoad = order) {
     openRegistry();
     const host = await policyHost(repo,effects);
-    ctx = host.ctx.root;
+    ctx = host.ctx[Context.root];
     agents = new Map();
     components = new Map();
     const controller = {
@@ -196,8 +199,9 @@ export async function cordisFixture(t, {crop = false, now = new Date(2026,10,15,
         writeFileSync(logFile(header.id),JSON.stringify({header,events:[...before,...events]}));
       },
       async flush() {}, async close() {io.close?.(header.id);}});
+    await installSessionServices(ctx);
     await ctx.plugin(Sessions);
-    native = {...host,sessions:ctx.sessions};
+    native = {...host,sessions:ctx.sessions,sessionData:ctx.get('sessionData')};
     await ctx.plugin({apply(scope) {
       scope.provide('agents',{get:key=>agents.get(key),list:()=>[...agents.values()]});
       scope.provide('agentLoop',{});

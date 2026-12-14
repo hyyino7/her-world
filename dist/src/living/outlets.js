@@ -1,11 +1,12 @@
+import { Context } from '@deepseek-ai/cordis';
 import { RegistrationTable } from '../core/tables/registry.js';
 import { LivingWorld, serviceLabel } from './index.js';
 const services = { desktop: 'petDesktop' };
 const outlets = new WeakMap();
 export function registerLifeOutlet(ctx, host, slot, callbacks) {
-    let hosts = outlets.get(ctx.root);
+    let hosts = outlets.get(ctx[Context.root]);
     if (!hosts)
-        outlets.set(ctx.root, hosts = new WeakMap());
+        outlets.set(ctx[Context.root], hosts = new WeakMap());
     let slots = hosts.get(host);
     if (!slots)
         hosts.set(host, slots = { desktop: new Map() });
@@ -26,7 +27,7 @@ export function registerLifeOutlet(ctx, host, slot, callbacks) {
         } };
 }
 export function lookupLifeOutlet(ctx, host, slot) {
-    const tables = outlets.get(ctx.root)?.get(host)?.[slot];
+    const tables = outlets.get(ctx[Context.root])?.get(host)?.[slot];
     const entry = tables?.get(serviceLabel(ctx, services[slot]))?.get(slot);
     if (entry?.lease.isCurrent() && entry.value.fiber.state === 2 /* FiberState.ACTIVE */)
         return entry.value.callbacks;

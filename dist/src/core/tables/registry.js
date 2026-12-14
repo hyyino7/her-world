@@ -1,6 +1,6 @@
 import { Context } from '@deepseek-ai/cordis';
 export function serviceIsolation(contextScope, service) {
-    contextScope.root[Context.isolate][service] ??= Symbol(service);
+    contextScope[Context.root][Context.isolate][service] ??= Symbol(service);
     return contextScope[Context.isolate][service];
 }
 export class RegistrationTable {

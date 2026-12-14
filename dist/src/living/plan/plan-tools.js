@@ -7,6 +7,7 @@ import { OWNER_LIFE_TOOL_SOURCES } from '../../core/native/conversation.js';
 import { isHistoryObject } from '../../core/native/history-maintenance.js';
 import { BODY_METRIC_NAMES, PLAN_BODY_ACTIONS, PLAN_ECONOMY_OPERATION_NAMES, PLAN_GARDEN_OPERATIONS, PLAN_GARDEN_OPERATION_NAMES } from '../../contracts/behavior.js';
 import { registerLifeToolPolicy } from './tool-policy.js';
+import { registerConditionalTool } from '../../core/conditional-tool.js';
 const output = { schema: { type: 'string' }, render: (_, value) => [{ type: 'text', text: value }] };
 export const stalePlanMessage = '主人在你上次读计划之后又做了安排，你手上的判断已经过时。请先用 life_plan_read 读当前计划和状态，再决定要不要调整。';
 export const lifePlanReadToolDeclaration = {
@@ -174,7 +175,7 @@ export function registerPlanTools(ctx, host, life) {
     return catalog.map(tool => registerPlanTool(ctx, host.native.toolTable, tool, ({ agent }) => !!scope(agent)));
 }
 export function registerPlanTool(ctx, table, tool, when) {
-    const dispose = ctx.tools.register(tool, { when });
+    const dispose = registerConditionalTool(ctx, tool, when);
     const { name, sources = ['owner'], historyOverview } = tool;
     ctx.effect(() => table.register({ name, sources, historyOverview }).revoke);
     return dispose;

@@ -1,4 +1,4 @@
-import { type Context, FiberState } from '@deepseek-ai/cordis';
+import { Context, FiberState } from '@deepseek-ai/cordis';
 import type { ContractError } from '../../contracts/common.js';
 import type { RegistrationLease } from '../../contracts/tables.js';
 import type { WorkspaceTarget } from '../preferences.js';
@@ -76,7 +76,7 @@ export class ConsoleTable {
     const entry = this.slots.get(label(owner, scope))?.get(owner);
     if (!entry?.lease.isCurrent()) return;
     const provider = entry.value.scope;
-    if (provider && (provider.root !== scope?.root || provider.fiber.state !== FiberState.ACTIVE)) return;
+    if (provider && (provider[Context.root] !== scope?.[Context.root] || provider.fiber.state !== FiberState.ACTIVE)) return;
     return entry;
   }
 }

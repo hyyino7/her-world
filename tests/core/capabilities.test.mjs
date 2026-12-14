@@ -15,6 +15,7 @@ import {
 import * as consolePlugin from '../../dist/src/console/plugin.js';
 import {createCore} from '../../dist/src/core/index.js';
 import {until, value} from '../behavior-list/fixture.mjs';
+import {installSessionServices,installToolRoot} from '../../dist/tests/support/session.js';
 
 const nativeUnavailable = ['unavailable', 'Native component is not available'];
 const operations = {
@@ -133,8 +134,10 @@ async function pluginFixture(t) {
       }}});
     },
   });
+  await installSessionServices(root);
   await install(SystemPrompt, {includeHarnessIdentity: false});
   await install(Tools);
+  await installToolRoot(root);
   await install(corePlugin, {...temp.config, memory: {
     python: resolve('.venv/bin/python'), dataDir: join(temp.repo, '.chatpet/data/memory'),
   }});

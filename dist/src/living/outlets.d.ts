@@ -1,4 +1,4 @@
-import { type Context } from '@deepseek-ai/cordis';
+import { Context } from '@deepseek-ai/cordis';
 import type { PetCoreHost } from '../core/index.js';
 interface LifeOutlets {
     desktop: {

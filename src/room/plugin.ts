@@ -26,6 +26,7 @@ function roomPlaybackReply<T extends {home?: unknown}>(result:T):T {
 }
 import {isRoomEndpoint, ROOM_ENDPOINTS, roomVoiceRoute} from '../presentation/room-transport.js';
 import {fail, object, requiredText, type ConsoleOperation} from '../core/tables/console.js';
+import {registerConditionalTool} from '../core/conditional-tool.js';
 
 const output = {schema:{type:'string' as const}, render: (_:unknown, text:string) => [{type:'text' as const, text}]};
 
@@ -228,7 +229,7 @@ export function apply(ctx:Context) {
   ctx.effect(() => host.native.consoleOperations.register('room', roomConsoleOperations(room), ctx).revoke);
   const tools = ctx.tools as unknown as {register(tool:ToolDefinition,options:{when(ctx:{agent?:Agent}):boolean}):()=>void};
   for (const tool of room.tools()) {
-    tools.register(tool,{when:({agent})=>!!room.toolScope(agent)});
+    registerConditionalTool(ctx,tool,({agent})=>!!room.toolScope(agent));
     const declaration=roomHistoryTools.find(({name})=>name===tool.name) ?? {name:tool.name,sources:['owner']};
     ctx.effect(() => host.native.toolTable.register(declaration).revoke);
   }

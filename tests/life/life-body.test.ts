@@ -94,7 +94,7 @@ test('the desktop and room use one saved body through pending sleep, arrival, ca
       if (name === 'workspaceRegistry') return registry;
       if (name === 'petEmotion') return {roomSnapshot: () => mood && {...mood, label: 'current mood', updatedAt: now}};
     },
-    tools: {register() {}}, on(name:string,fn:(...args:any[])=>void){const set=listeners.get(name)??new Set();listeners.set(name,set);set.add(fn);return()=>set.delete(fn);}, effect: () => () => {}, emit(name:string,...args:any[]){for(const fn of listeners.get(name)??[])fn(...args);},logger:()=>({warn(){}}),
+    tools: {include:()=>()=>{},register() {}}, on(name:string,fn:(...args:any[])=>void){const set=listeners.get(name)??new Set();listeners.set(name,set);set.add(fn);return()=>set.delete(fn);}, effect: () => () => {}, emit(name:string,...args:any[]){for(const fn of listeners.get(name)??[])fn(...args);},logger:()=>({warn(){}}),
   } as unknown as Context;
   features = new DesktopFeatures(context, host, (type, value) => frames.push({type, value}), () => true, () => false);
   life = new CompanionLife(context, host, 'standard', {body:()=>behavior});
@@ -177,7 +177,7 @@ test('paused or absent Life permits explicit body and garden work without passiv
   let behavior:CompanionBehavior;
   const ctx = {get:(name:string)=>name==='petBehavior'?behavior:name==='workspaceRegistry'?{get:()=>({...target,sessionIds:[]})}:undefined,
     emit:(name:string,change:WorldChanged)=>{if (name === 'world.changed') changes.push(change);},
-    tools:{register(){}},on:()=>()=>{},effect:()=>()=>{}} as unknown as Context;
+    tools:{include:()=>()=>{},register(){}},on:()=>()=>{},effect:()=>()=>{}} as unknown as Context;
   behavior = new CompanionBehavior(ctx, host, livingNotifications(t, ctx, host, 'body'));
   behavior.activate(); t.after(()=>behavior.close());
   const initial = await behavior.snapshot(target.id);

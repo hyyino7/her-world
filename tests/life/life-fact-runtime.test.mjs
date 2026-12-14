@@ -20,7 +20,7 @@ async function fixture(t,initial=[fact('a')]) {
   const session={id:'home',header:{agentPreset:'standard',cwd:directory},get seq(){return events.length;},
     eventAt:seq=>events[seq],snapshotEvents:()=>events};
   const agent={id:'home',session,status:'idle',inbox:{nextStep:[],nextTurn:[],remove(id){this.nextStep=this.nextStep.filter(m=>m.id!==id);this.nextTurn=this.nextTurn.filter(m=>m.id!==id);}},
-    ctx:{tools:{register:()=>()=>{},guard:()=>()=>{}}},steer(message){sent.push(message);this.inbox.nextStep.push(message);}};
+    ctx:{tools:{include:()=>()=>{},register:()=>()=>{},guard:()=>()=>{}}},steer(message){sent.push(message);this.inbox.nextStep.push(message);}};
   const ctx={logger:{error:error=>errors.push(String(error))},on(name,handler){const set=handlers.get(name)??new Set();handlers.set(name,set);set.add(handler);return()=>set.delete(handler);},
     get:name=>name==='agents'?{get:id=>id==='replacement'?replacement:agent}:undefined,agents:{list:()=>replacement?[agent,replacement]:[agent],get:id=>id==='replacement'?replacement:agent},
     sessions:{async flush(){if(flushFails)throw Error('scripted flush failure');return true;}}};

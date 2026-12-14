@@ -12,6 +12,8 @@ import {corePlugin,consolePlugin,behaviorPlugin,economyPlugin,lifePlugin,voicePl
 import {policyHost} from './policy-host.mjs';
 import {say} from '../../scripts/checks/lib/native-conversation-scenarios.mjs';
 import {companionPresets,recordedPreset} from '../../dist/src/core/companion-presets.js';
+import {ToolStep} from '@deepseek-ai/dsh-tools/pipeline';
+import {projectToolSchema} from '@deepseek-ai/dsh-tools';
 const {face,life:lifePreset}=companionPresets;
 const legacyGuestPreset='chatpet-channel-guest';
 export const value = result => {assert.equal(result.ok,true,JSON.stringify(result));return result.value;};
@@ -58,7 +60,8 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
     const localTools=new Map(),restrictions=new Set();
     const toolService={
       register(tool){localTools.set(tool.name,tool);return()=>localTools.delete(tool.name);},
-      definitions(){return [...tools.values()].map(row=>row.tool).concat([...localTools.values()]);},
+      include(registry){const names=registry.getAll().map(tool=>(localTools.set(tool.name,tool),tool.name));return()=>names.forEach(name=>localTools.delete(name));},
+      getAll(){return [...tools.values()].map(row=>row.tool).concat([...localTools.values()]);},
       restrict(mask){restrictions.add(mask);return()=>restrictions.delete(mask);},
       guard(fn){guards.add(fn);return()=>guards.delete(fn);},
     };
@@ -102,10 +105,12 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
         if(!flushAllowed)return false;
         writeFileSync(logFile(session.id),JSON.stringify(session.snapshotEvents()));flushes.push(session.id);return true;}},
       tools:{register(tool,options){tools.set(tool.name,{tool,options});return()=>tools.delete(tool.name);},
-        definitions:()=>[...tools.values()].map(row=>row.tool),guard(fn){guards.add(fn);return()=>guards.delete(fn);}},
+        include(registry){const names=registry.getAll().map(tool=>{tools.set(tool.name,{tool,options:{when:({agent})=>registry.get(tool.name,agent)!==undefined}});return tool.name;});
+          return()=>names.forEach(name=>tools.delete(name));},
+        getAll:()=>[...tools.values()].map(row=>row.tool),guard(fn){guards.add(fn);return()=>guards.delete(fn);}},
       systemPrompt:{section(row){sections.add(row);return()=>sections.delete(row);},context(row){contexts.add(row);return()=>contexts.delete(row);}},
     };
-    ctx.root=ctx;
+    ctx[Context.root]=ctx;
     ctx.systemPrompt.assemble=context=>middleware('system-prompt/assemble',[{},context],async()=>[...sections,...contexts].map(row=>row.text(context)).filter(Boolean).join('\n'));
     if(dsh){
       ctx.tools=dsh.ctx.tools;ctx.systemPrompt=dsh.ctx.systemPrompt;
@@ -247,8 +252,7 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
   async function step(active,messages=[]){
     const {agent,turn}=active;
     for(const message of messages)agent.inbox.remove(message.id);
-    active.toolSet?.dispose();
-    if(dsh)active.toolSet=await ctx.tools.resolve({agent,signal:signal()});
+    if(dsh)active.toolSet=ToolStep.capture(ctx.tools,agent);
     const promptContext={agent,scope:agent,toolSet:active.toolSet};
     active.prompt=await middleware('system-prompt/assemble',[{},promptContext],async()=>dsh?agent.ctx.systemPrompt.assemble(promptContext):undefined);
     const decision=await middleware('agent/pre-step',[{agent,turn,step:++active.step,messages,signal:signal()}],async()=>({kind:'enter',messages:[]}));
@@ -261,7 +265,6 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
   }
   async function end(active,kind='completed',text='Synthetic model response'){
     const {agent,turn}=active;
-    active.toolSet?.dispose();
     const stream=[];
     async function* model(){
       const split=text.indexOf('<pet-expression>')+5;
@@ -288,7 +291,7 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
   async function prepareTool(active,name,args){
     const exec=execution(active.agent,name,args);
     await prepare(exec);
-    return {check:()=>ctx.tools.checkGuards(exec),finish:()=>emit('tools/result',exec)};
+    return {check:()=>ctx.tools.checkGuards(exec)?.reason,finish:()=>emit('tools/result',exec)};
   }
   async function tool(active,name,args){
     const {agent,turn}=active,info=agentInfo.get(agent.id);
@@ -299,8 +302,8 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
       await prepare(exec);
       if(dsh){
         const denial=ctx.tools.checkGuards(exec);
-        if(denial)throw Error(denial);
-        const definition=ctx.tools.executable(name,agent,active.toolSet);
+        if(denial)throw Error(denial.reason);
+        const definition=active.toolSet.declarations.find(tool=>tool.name===name);
         if(!definition)throw Error('工具在当前入口不可用：'+name);
         output=await definition.execute(args,exec);
       } else {
@@ -333,8 +336,8 @@ export async function fixture(t,{now='2026-11-15T12:00:00Z',economy=true,life=tr
     settings,
     home:()=>resolveCompanionHome(ctx,service('petCore')),
     create:async sessionId=>(await service('sessionController').create({workspaceId:'world',sessionId,agentPreset:face.id})).sessionId,
-    schemas:({agent,toolSet})=>ctx.tools.schemas(agent,toolSet).map(schema=>schema.name),
-    toolSchema:({agent,toolSet},name)=>ctx.tools.schemas(agent,toolSet).find(schema=>schema.name===name),
+    schemas:({agent,toolSet})=>(toolSet?.declarations??ctx.tools.getAll(agent)).map(tool=>tool.name),
+    toolSchema:({agent,toolSet},name)=>(toolSet?.declarations??ctx.tools.getAll(agent)).filter(tool=>tool.name===name).map(tool=>projectToolSchema(tool,true))[0],
     registerTool:(...args)=>dsh.register(...args),
     service,route:path=>routes.get(path),get host(){return service('petCore');},get body(){return service('petBehavior');},get economy(){return service('petEconomy');},get life(){return service('petLife');},
     agent:id=>agentInfo.get(id).agent,agents:()=>[...agents.values()],logFile,

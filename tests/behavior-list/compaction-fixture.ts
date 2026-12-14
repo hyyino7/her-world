@@ -6,7 +6,8 @@ import {join} from 'node:path';
 import {Context} from '@deepseek-ai/cordis';
 import type {Agent} from '@deepseek-ai/dsh-agent';
 import {createAssistantMessage, createSystemMessage, createUserMessage} from '@deepseek-ai/dsh-llm';
-import {Session, SessionId} from '@deepseek-ai/dsh-session';
+import {Session} from '@deepseek-ai/dsh-session-store';
+import {SessionId} from '@deepseek-ai/dsh-session';
 import {CompanionCompactionEngine} from '../../src/core/companion-compaction.js';
 import {companionPresets} from '../../src/core/companion-presets.js';
 import type {createCore} from '../../src/core/index.js';
@@ -14,11 +15,17 @@ import {CoreStore, digest} from '../../src/core/storage.js';
 import {CompanionPorts} from '../../src/core/tables/companion-ports.js';
 import {installMemoryBatch} from '../../src/memory/batch.js';
 import {MemoryConnection, type ValidationItem} from '../../src/memory/client.js';
+import {createSession,installSessionServices} from '../support/session.js';
+import Sessions from '@deepseek-ai/dsh-session-store';
 
 export async function compactionFixture(t: TestContext, life = false, shadowedTokens = 100) {
   const root = mkdtempSync(join(tmpdir(), 'compaction-idle-face-'));
   t.mock.timers.enable({apis: ['Date', 'setInterval'], now: 1_800_000_000_000});
-  const session = Session.create(SessionId('idle-face')), store = new CoreStore(root), ctx = new Context();
+  const store = new CoreStore(root), ctx = new Context();
+  await installSessionServices(ctx);
+  // The Store registers Session states (request header, tool history); isolate it from the stub `sessions` below.
+  await ctx.isolate('sessions').plugin(Sessions);
+  const session = createSession('idle-face', [], undefined, ctx.get('sessionData'));
   const selection = {provider: 'fixture', model: 'chat'};
   const binding = {workspaceId: 'repo', path: root, storageId: 'bank', bootId: 'fixture', generation: 1};
   const target = {id: binding.workspaceId, path: root};

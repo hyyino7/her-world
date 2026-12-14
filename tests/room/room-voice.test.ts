@@ -36,7 +36,7 @@ test('Room voice delegates hear/speak to the shared service and never admits its
   }};
   const scope=new Context(),voiceTable=new VoiceTable();
   t.after(voiceTable.register(scope,service).revoke);
-  const context={on:()=>()=>{},get:()=>undefined,root:scope,[Context.isolate]:scope[Context.isolate],
+  const context={on:()=>()=>{},get:()=>undefined,[Context.root]:scope,[Context.isolate]:scope[Context.isolate],
     petCore:{workspace:{status:()=>({state:'ready',target:{id:workspace,path:root}}),storageId:()=>workspace,
       homeScope:()=>({workspaceId:workspace,path:root,storageId:workspace,bootId:'fixture',generation:0})},native:{voiceTable}},
   } as unknown as Context;

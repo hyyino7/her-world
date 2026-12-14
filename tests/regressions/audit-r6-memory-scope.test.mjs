@@ -166,7 +166,7 @@ async function agentFixture(t,f) {
   const listeners=new Map(),agents=new Map(),warnings=[];
   const registry={get:id=>id===f.scope().workspaceId?{id,path:f.scope().path,sessionIds:['owner']}:undefined,archivedSessionIds:[]};
   const ctx={get:name=>name==='workspaceRegistry'?registry:undefined,agents:{get:id=>agents.get(id)},sessions:{get:()=>undefined,flush:async()=>true},
-    tools:{register:()=>()=>{},guard:()=>()=>{},definitions:()=>[]},systemPrompt:{section:()=>()=>{}},effect(){},emit(){},
+    tools:{include:()=>()=>{},register:()=>()=>{},guard:()=>()=>{},getAll:()=>[]},systemPrompt:{section:()=>()=>{}},effect(){},emit(){},
     on(name,handler){const rows=listeners.get(name)??[];rows.push(handler);listeners.set(name,rows);return()=>{};},
     logger:()=>({warn:(...args)=>warnings.push(args)})};
   const events=[],replacements=[];

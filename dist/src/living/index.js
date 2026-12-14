@@ -11,7 +11,7 @@ const services = { body: bodyService, plan: lifeService, economy: economyService
 const domains = new WeakMap();
 export { sameHomeBinding };
 export function serviceLabel(contextScope, name) {
-    const defaults = contextScope.root[Context.isolate];
+    const defaults = contextScope[Context.root][Context.isolate];
     defaults[name] ??= Symbol(name);
     return contextScope[Context.isolate][name];
 }
@@ -41,11 +41,11 @@ export class LivingWorld {
             world.labels.plan === labels.plan && world.labels.economy === labels.economy);
     }
     static lookupPlan(ctx, host) {
-        const domain = domains.get(ctx.root)?.get(host);
+        const domain = domains.get(ctx[Context.root])?.get(host);
         return domain && currentArea(domain.slots.plan.get(serviceLabel(ctx, lifeService)), 'plan')?.value;
     }
     static retain(ctx, host, area) {
-        const root = ctx.root;
+        const root = ctx[Context.root];
         let hosts = domains.get(root);
         if (!hosts)
             domains.set(root, hosts = new WeakMap());
@@ -351,7 +351,7 @@ export function mountLivingArea(ctx, host, area, create, start, close = value =>
         value = create(view);
         registration = world.register(area, value, ctx.fiber);
         ctx.on('pet/core.changed', () => world.bindingChanged(ctx, host, active));
-        stopStatus = ctx.root.on('internal/status', (fiber, previous) => {
+        stopStatus = ctx[Context.root].on('internal/status', (fiber, previous) => {
             if (fiber !== ctx.fiber)
                 return;
             if (fiber.state === 2 /* FiberState.ACTIVE */)

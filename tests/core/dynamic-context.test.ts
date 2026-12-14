@@ -1,4 +1,5 @@
-import {foldSurface,deriveEventMessage} from '@deepseek-ai/dsh-session/surface';
+import {foldSurface} from '@deepseek-ai/dsh-session-store';
+import {deriveEventMessage} from '@deepseek-ai/dsh-session';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
@@ -8,9 +9,10 @@ import {Context} from '@deepseek-ai/cordis';
 import SystemPrompt,{renderPrompt,renderContextSections} from '@deepseek-ai/dsh-system-prompt';
 import type {Agent} from '@deepseek-ai/dsh-agent';
 import {registerWorldContext,registerWorldPrompt,retireDynamicContext} from '../../src/core/native/prompt.js';
+import {installSessionServices} from '../support/session.js';
 
 test('native required dynamic context refreshes while the stable system and other agents remain isolated',async t=>{
-  const ctx=new Context();const plugin=await ctx.plugin(SystemPrompt);t.after(()=>plugin.dispose());
+  const ctx=new Context();await installSessionServices(ctx);const plugin=await ctx.plugin(SystemPrompt);t.after(()=>plugin.dispose());
   const require=createRequire(import.meta.url),promptRequire=createRequire(require.resolve('@deepseek-ai/dsh-system-prompt'));
   const {createScope}=await import(pathToFileURL(promptRequire.resolve('@deepseek-ai/dsh-scope')).href);
   const component=await ctx.plugin({inject:['systemPrompt'],async apply(owner:Context){

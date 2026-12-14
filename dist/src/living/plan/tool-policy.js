@@ -20,8 +20,8 @@ export function lifeToolAllowed(table, name, review = false) {
  * restrict(). Inspect the host service's views, keeping its scope identity. */
 export function lifeInheritedToolNames(tools, agent, review = false) {
     return [...new Set([
-            ...tools.definitions().map(tool => tool.name),
-            ...(review ? tools.definitions(agent).filter(tool => reviewFileTools.has(tool.name)).map(tool => tool.name) : []),
+            ...tools.getAll().map(tool => tool.name),
+            ...(review ? tools.getAll(agent).filter(tool => reviewFileTools.has(tool.name)).map(tool => tool.name) : []),
         ])];
 }
 /** Native scoped restrictions have exact disposers; ordinary turns are restored. */

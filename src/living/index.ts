@@ -41,7 +41,7 @@ declare module '@deepseek-ai/cordis' {
 export {sameHomeBinding};
 
 export function serviceLabel(contextScope: Context, name: string) {
-  const defaults = contextScope.root[Context.isolate];
+  const defaults = contextScope[Context.root][Context.isolate];
   defaults[name] ??= Symbol(name);
   return contextScope[Context.isolate][name];
 }
@@ -75,12 +75,12 @@ export class LivingWorld {
   }
 
   static lookupPlan(ctx: Context, host: PetCoreHost) {
-    const domain = domains.get(ctx.root)?.get(host);
+    const domain = domains.get(ctx[Context.root])?.get(host);
     return domain && currentArea(domain.slots.plan.get(serviceLabel(ctx, lifeService)), 'plan')?.value;
   }
 
   static retain(ctx: Context, host: PetCoreHost, area: Area) {
-    const root = ctx.root;
+    const root = ctx[Context.root];
     let hosts = domains.get(root);
     if (!hosts) domains.set(root, hosts = new WeakMap());
     let domain = hosts.get(host);
@@ -367,7 +367,7 @@ export function mountLivingArea<K extends Area>(ctx: Context, host: PetCoreHost,
     value = create(view);
     registration = world.register(area, value, ctx.fiber);
     ctx.on('pet/core.changed', () => world.bindingChanged(ctx, host, active));
-    stopStatus = ctx.root.on('internal/status', (fiber, previous) => {
+    stopStatus = ctx[Context.root].on('internal/status', (fiber, previous) => {
       if (fiber !== ctx.fiber) return;
       if (fiber.state === FiberState.ACTIVE) world.changed(ctx, host, active);
       else if (previous === FiberState.ACTIVE)

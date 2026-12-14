@@ -14,6 +14,7 @@ import { EconomyStore } from '../../dist/src/living/economy/store.js';
 import { DatabaseSync } from 'node:sqlite';
 import { fileHashes, inspectRepoBinding, prepareRepoStorage, relocateRepoStorage } from '../../scripts/lib/repo-storage.mjs';
 import { profileFixture } from '../behavior-list/setup-config.test.mjs';
+import {installSessionServices,installToolRoot} from '../../dist/tests/support/session.js';
 
 const value = result => { assert.ok(result.ok, JSON.stringify(result.error)); return result.value; };
 
@@ -123,8 +124,10 @@ async function mountWallet(f) {
     ctx.provide('petCore', f.host);
     ctx.provide('petWorld', {});
     ctx.provide('agents', {});
+    await installSessionServices(ctx);
     await ctx.plugin(SystemPrompt, {includeHarnessIdentity:false});
     await ctx.plugin(Tools);
+    await installToolRoot(ctx);
     await ctx.plugin(economyPlugin);
     return () => ctx.fiber.dispose();
   } catch (error) {

@@ -8,12 +8,15 @@ import Tools from '@deepseek-ai/dsh-tools';
 import {lifeToolAllowed,lifeInheritedToolNames,registerLifeToolPolicy,restrictLifeTools} from '../../src/living/plan/tool-policy.js';
 import {COMPANION_TOOL_SOURCES} from '../../src/contracts/tables.js';
 import {CompanionToolTable} from '../../src/core/tables/tools.js';
+import {installSessionServices,installToolRoot} from '../support/session.js';
 
 test('native step schemas exclude programming capabilities and exact disposal restores owner tools',async t=>{
   const toolRequire=createRequire(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-tools'));
   const {createScope}=await import(pathToFileURL(toolRequire.resolve('@deepseek-ai/dsh-scope')).href);
   const ctx=new Context();
+  await installSessionServices(ctx);
   const prompt=await ctx.plugin(SystemPrompt),tools=await ctx.plugin(Tools);
+  await installToolRoot(ctx);
   t.after(async()=>{await tools.dispose();await prompt.dispose();});
   const component=await ctx.plugin({inject:['tools'],async apply(owner:Context){
   const names=['life_plan_read','life_plan_update','room_state','pet_economy_state','pet_memory_recall','pet_emotion_update',
@@ -28,22 +31,21 @@ test('native step schemas exclude programming capabilities and exact disposal re
   const presetScope=createScope(owner,preset);t.after(()=>presetScope.dispose());
   for(const name of ['read','write','edit'])presetScope.ctx.tools.register({name,description:name,parameters:{type:'object'},
     output:{schema:{type:'string'},render:()=>[]},execute:async()=>''});
-  assert.ok(!owner.tools.definitions().some(tool=>tool.name==='write'),'File tools are inherited from a preset, not global');
+  assert.ok(!owner.tools.getAll().some(tool=>tool.name==='write'),'File tools are inherited from a preset, not global');
   const agent={id:'disposable-agent'};
   const scope=createScope(owner,agent,{parent:preset});t.after(()=>scope.dispose());
   // Native Life attaches these directly to the existing agent's scope.
   scope.ctx.tools.register({name:'plan_next',description:'native Life alarm',parameters:{type:'object'},
     output:{schema:{type:'string'},render:()=>[]},execute:async()=>''});
   const release=restrictLifeTools(table,scope.ctx.tools,lifeInheritedToolNames(owner.tools,agent));
-  const step=await owner.tools.resolve({agent,signal:new AbortController().signal} as any);
-  const schemaNames=owner.tools.schemas(agent,step).map(tool=>tool.name);
+  const schemaNames=owner.tools.getAll(agent).map(tool=>tool.name);
   assert.deepEqual(schemaNames,['life_plan_read','life_plan_update','room_state','pet_economy_state','pet_memory_recall','pet_emotion_update','plan_next']);
-  assert.equal(owner.tools.executable('bash',agent,step),undefined);
-  step.dispose();release();
-  assert.ok(owner.tools.schemas(agent).some(tool=>tool.name==='bash'));
-  assert.ok(owner.tools.schemas(agent).some(tool=>tool.name==='write'));
+  assert.equal(owner.tools.get('bash',agent),undefined);
+  release();
+  assert.ok(owner.tools.getAll(agent).some(tool=>tool.name==='bash'));
+  assert.ok(owner.tools.getAll(agent).some(tool=>tool.name==='write'));
   const reviewRelease=restrictLifeTools(table,scope.ctx.tools,lifeInheritedToolNames(owner.tools,agent,true),true);
-  const reviewNames=owner.tools.schemas(agent).map(tool=>tool.name);
+  const reviewNames=owner.tools.getAll(agent).map(tool=>tool.name);
   assert.ok(['read','pet_diary_write','pet_self_write'].every(name=>reviewNames.includes(name)));
   assert.ok(!reviewNames.includes('write'));
   assert.ok(reviewNames.includes('plan_next'),'Agent-local Life tools remain native scoped registrations');

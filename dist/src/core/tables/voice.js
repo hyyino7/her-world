@@ -1,3 +1,4 @@
+import { Context } from '@deepseek-ai/cordis';
 import { addAbortListener } from 'node:events';
 import { RegistrationTable, serviceIsolation } from './registry.js';
 const service = 'petVoice';
@@ -27,7 +28,7 @@ export class VoiceTable {
         if (!entry?.lease.isCurrent())
             return;
         const { provider, scope, signal: lifetime } = entry.value;
-        if (scope.root !== ctx.root || scope.fiber.state !== 2 /* FiberState.ACTIVE */)
+        if (scope[Context.root] !== ctx[Context.root] || scope.fiber.state !== 2 /* FiberState.ACTIVE */)
             return;
         const signal = callerSignal ? AbortSignal.any([lifetime, callerSignal]) : lifetime;
         const assertCurrent = () => {

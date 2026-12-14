@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { Context } from '@deepseek-ai/cordis';
 import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt';
 import { ToolsService } from '@deepseek-ai/dsh-tools';
-import { Session } from '@deepseek-ai/dsh-session';
+import {createSession,installSessionServices,installToolRoot} from '../../dist/tests/support/session.js';
 import { emotionFor, installEmotion } from '../../dist/src/emotion/plugin.js';
 import { createCore } from '../../dist/src/core/index.js';
 import { fixture as nativeHost } from '../behavior-list/fixture.mjs';
@@ -118,7 +118,7 @@ test('a later native request can read the full prior reply', {timeout:25000}, as
   const owner = message('analysis-1','Compare Cedar and Willow documents.');
   f.native.observeInputs('analysis',1,[owner]);
   await f.native.finishTurn('analysis',1,completed(conclusion));
-  const session = Session.create('analysis');
+  const session = createSession('analysis');
   session.append('turn/start',{turn:1});
   session.append('user/message',owner,{surfaceOp:'append'});
   session.append('assistant/message',{turn:1,step:1,message:{id:'analysis-reply',role:'assistant',source:{kind:'model'},
@@ -179,15 +179,17 @@ test('native turn/end completes after a lost Memory acknowledgement and restart 
 });
 
 test('native playback evidence reaches the prompt and preference correction retires associated feedback', {timeout:25000}, async t => {
-  const f = await fixture(t), ctx = new Context(), session = Session.create('playback');
+  const f = await fixture(t), ctx = new Context(), session = createSession('playback');
+  await installSessionServices(ctx);
   await ctx.plugin(SystemPrompt);
   await ctx.plugin(ToolsService);
-  ctx.tools.setExecutor({describe:() => ({schemas:[]}),execute() { throw Error('Fixture dispatches through the real Core tools'); }});
+  await installToolRoot(ctx);
   const agent = {id:session.id,session,ctx};
   ctx.provide('agents',{get:id => id === session.id ? agent : undefined});
   installEmotion(ctx,f.host);
   t.after(() => ctx.fiber.dispose());
-  const emit = (type,data) => ctx.parallel('session/event',session,{type,data});
+  let seq = 0;
+  const emit = (type,data) => ctx.parallel('session/event',session,{type,data,seq:seq++,time:Date.now()});
   const emotion = emotionFor(f.host), workspace = f.target.id, playback = 'fixture-playback';
   const settings = f.host.workspace.companionConfiguration();
   value(await f.host.services.workspace.saveCompanion(f.request(),{workspaceId:workspace,expectedSettings:settings,

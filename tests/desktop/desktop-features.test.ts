@@ -45,7 +45,7 @@ test('upstream Desktop todos survive restart; malformed data is preserved; nativ
     },
   };
   const lifetime = await planLease(host,()=>lifeRunning);
-  const ctx={root:lifetime,[Context.isolate]:lifetime[Context.isolate],get(name:string){
+  const ctx={[Context.root]:lifetime,[Context.isolate]:lifetime[Context.isolate],get(name:string){
     if(name==='petBehavior')return behavior;
     if(name==='agentDefaultModel')return {currentSelection:()=>({provider:'fixture',model:'local'})};
     if(name==='llm')return {async *stream(options:any){calls++;assert.match(options.system,/Preserved personality/);yield {type:'block-start',index:0,blockType:'text'};yield {type:'text-delta',index:0,text:'今天也慢慢来。'};yield {type:'block-end',index:0,block:{type:'text',text:'今天也慢慢来。'}};yield {type:'finish',reason:{kind:'stop'}};}};
@@ -107,7 +107,7 @@ async function maintenanceFixture(t:TestContext) {
   const host={workspace:{status:()=>({state:'ready',target:{id:'fixture',path:root}}),companionSettings:()=>settings,
     homeScope,runtime:{policy:()=>({quiet}),identity:()=>({displayName:'Fixture'})}},native:{context:()=>({identity:'Fixture identity'})}} as unknown as PetCoreHost;
   const lifetime = await planLease(host,()=>lifeRunning);
-  const ctx={root:lifetime,[Context.isolate]:lifetime[Context.isolate],get(name:string){
+  const ctx={[Context.root]:lifetime,[Context.isolate]:lifetime[Context.isolate],get(name:string){
     if(name==='petBehavior')return {restState:()=>({sleeping,pending:false})};
     if(name==='agentDefaultModel')return {currentSelection:()=>({provider:'fixture',model:'local'})};
     if(name==='llm')return {async *stream(){calls++;yield {type:'block-start',index:0,blockType:'text'};yield {type:'text-delta',index:0,text:'A fixture thought.'};yield {type:'block-end',index:0,block:{type:'text',text:'A fixture thought.'}};yield {type:'finish',reason:{kind:'stop'}};}};

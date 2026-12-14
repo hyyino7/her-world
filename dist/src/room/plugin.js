@@ -20,6 +20,7 @@ function roomPlaybackReply(result) {
 }
 import { isRoomEndpoint, ROOM_ENDPOINTS, roomVoiceRoute } from '../presentation/room-transport.js';
 import { fail, object, requiredText } from '../core/tables/console.js';
+import { registerConditionalTool } from '../core/conditional-tool.js';
 const output = { schema: { type: 'string' }, render: (_, text) => [{ type: 'text', text }] };
 export const roomStateDeclaration = {
     name: 'room_state', sources: OWNER_LIFE_TOOL_SOURCES,
@@ -253,7 +254,7 @@ export function apply(ctx) {
     ctx.effect(() => host.native.consoleOperations.register('room', roomConsoleOperations(room), ctx).revoke);
     const tools = ctx.tools;
     for (const tool of room.tools()) {
-        tools.register(tool, { when: ({ agent }) => !!room.toolScope(agent) });
+        registerConditionalTool(ctx, tool, ({ agent }) => !!room.toolScope(agent));
         const declaration = roomHistoryTools.find(({ name }) => name === tool.name) ?? { name: tool.name, sources: ['owner'] };
         ctx.effect(() => host.native.toolTable.register(declaration).revoke);
     }

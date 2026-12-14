@@ -129,3 +129,12 @@ test('R5 不含 data/ 的通配声明只匹配自身路径，不能使其他文�
       [storageId,owner,containerOwner,violation,'写'],target);
   }
 });
+test('R2 放行 Cordis 的 symbol 键，其他算不出的 ctx 计算访问照旧报错',t=>{
+  const rows=workspace(t,{'src/core/symbols.ts':`declare const ctx:any, Context:any, name:string;
+ctx[Context.root];
+ctx[Context.isolate];
+ctx[Context.other];
+ctx[name];
+`}).scan().rules.filter(r=>r.rule==='R2'&&r.file==='src/core/symbols.ts');
+  assert.deepEqual(rows.map(r=>r.line),[4,5]);
+});

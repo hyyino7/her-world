@@ -11,6 +11,7 @@ import { EmotionFile, readEmotionState } from './state.js';
 import type { EmotionCatalog, EmotionSnapshot, EmotionState, EmotionUpdate } from '../contracts/emotion.js';
 import { CONTRACT_VERSION } from '../contracts/version.js';
 import { defineTool } from '@deepseek-ai/dsh-tools';
+import { registerConditionalTool } from '../core/conditional-tool.js';
 
 interface Turn {
   turn: number; workspaceId: string; path: string; intent?: ReplyIntent;
@@ -229,7 +230,7 @@ export function installEmotion(ctx: Context, host: PetCoreHost): void {
         ...(args.feelings?{feelings:args.feelings}:{})},assertCurrent,host.native.attention?.token(agent.id,turn.turn));
       return JSON.stringify(saved);
     }});
-  ctx.tools.register(updateTool,{when:({agent})=>Boolean(agent && bound(agent.session) && !bound(agent.session)?.guest)});
+  registerConditionalTool(ctx,updateTool,({agent})=>Boolean(agent && bound(agent.session) && !bound(agent.session)?.guest));
   ctx.effect(() => host.native.toolTable.register({name:updateTool.name,sources:OWNER_LIFE_TOOL_SOURCES}).revoke);
   const promptState = new Map<string, string>();
   registerWorldPrompt(ctx,'chatpet.expression-guide',32,agent=>bound(agent.session)?expressionGuide():'');

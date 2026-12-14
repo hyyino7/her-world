@@ -1,13 +1,13 @@
 import { createRequire } from 'node:module';
+import { registerConditionalTool } from './conditional-tool.js';
 const { photoTools } = createRequire(import.meta.url)('../world/life/photoTools.js');
 export const upstreamAlbumToolNames = photoTools({}).map(tool => tool.name);
 /** Use the upstream tools against the admitted message and the same bound album in ordinary chats. */
 export function registerAlbumTools(ctx, host, currentAlbum) {
     const catalog = photoTools({});
-    const scopedTools = ctx.tools;
     for (const [index, definition] of catalog.entries()) {
         const name = 'pet_' + definition.name;
-        scopedTools.register({ ...definition, name, description: definition.description?.replaceAll('list_photos', 'pet_list_photos'),
+        registerConditionalTool(ctx, { ...definition, name, description: definition.description?.replaceAll('list_photos', 'pet_list_photos'),
             execute: async (args, exec) => {
                 const agent = exec.agent, album = agent && currentAlbum(agent);
                 if (!agent || !album || !host.native.manages(agent.id))
@@ -17,7 +17,7 @@ export function registerAlbumTools(ctx, host, currentAlbum) {
                     inside: () => currentAlbum(agent) === album && host.native.manages(agent.id) });
                 return scoped[index].execute(args, exec);
             },
-        }, { when: ({ agent }) => Boolean(agent && currentAlbum(agent)) });
+        }, ({ agent }) => Boolean(agent && currentAlbum(agent)));
         ctx.effect(() => host.native.toolTable.register({ name, sources: ['owner'] }).revoke);
     }
 }

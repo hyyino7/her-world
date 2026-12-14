@@ -12,7 +12,7 @@ export declare function lifeToolAllowed(table: CompanionToolTable, name: string,
  * registers its own domain tools locally: never pass those local names to
  * restrict(). Inspect the host service's views, keeping its scope identity. */
 export declare function lifeInheritedToolNames<S>(tools: {
-    definitions(scope?: S): readonly {
+    getAll(scope?: S): readonly {
         name: string;
     }[];
 }, agent: S, review?: boolean): string[];

@@ -26,11 +26,11 @@ export function lifeToolAllowed(table:CompanionToolTable,name:string,review=fals
  * registers its own domain tools locally: never pass those local names to
  * restrict(). Inspect the host service's views, keeping its scope identity. */
 export function lifeInheritedToolNames<S>(
-  tools:{definitions(scope?:S):readonly {name:string}[]}, agent:S, review=false,
+  tools:{getAll(scope?:S):readonly {name:string}[]}, agent:S, review=false,
 ):string[] {
   return [...new Set([
-    ...tools.definitions().map(tool=>tool.name),
-    ...(review?tools.definitions(agent).filter(tool=>reviewFileTools.has(tool.name)).map(tool=>tool.name):[]),
+    ...tools.getAll().map(tool=>tool.name),
+    ...(review?tools.getAll(agent).filter(tool=>reviewFileTools.has(tool.name)).map(tool=>tool.name):[]),
   ])];
 }
 

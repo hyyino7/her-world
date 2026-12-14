@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Context} from '@deepseek-ai/cordis';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
-import {Session,SessionId} from '@deepseek-ai/dsh-session';
+import {createSession,installSessionServices,installToolRoot} from '../../dist/tests/support/session.js';
+import {SessionId} from '@deepseek-ai/dsh-session';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import Tools, {defineTool} from '@deepseek-ai/dsh-tools';
 import {emptyHomeState,homeView} from '#feiyu-home';
@@ -14,6 +15,7 @@ import {registerPlanTool} from '../../dist/src/living/plan/plan-tools.js';
 import {createLifeSourceAdapter} from '../../dist/src/living/plan/tool-policy.js';
 import {fixture,signal} from '../behavior-list/fixture.mjs';
 import {policyHost} from '../behavior-list/policy-host.mjs';
+import {ToolStep} from '@deepseek-ai/dsh-tools/pipeline';
 
 // The two sources share the Memory tools; only review gets guarded files.
 const ordinary = [
@@ -90,10 +92,10 @@ test('a plan tool without sources executes for the owner and is excluded from Li
   for (const branch of ['owner','life','review']) {
     const release = branches[branch]?.toolPolicy.install(agent);
     const exec = {agent,signal:signal()};
-    const step = await ctx.tools.resolve(exec);
+    const step = ToolStep.capture(ctx.tools,agent);
     try {
-      const names = ctx.tools.schemas(agent,step).map(tool=>tool.name);
-      const executable = ctx.tools.executable(ownerOnly.name,agent,step);
+      const names = step.declarations.map(tool=>tool.name);
+      const executable = step.declarations.find(tool=>tool.name===ownerOnly.name);
       assert.ok(names.includes(shared.name), branch);
       assert.equal(names.includes(ownerOnly.name), branch === 'owner', branch);
       if (branch === 'owner') {
@@ -102,7 +104,7 @@ test('a plan tool without sources executes for the owner and is excluded from Li
         assert.equal(executable,undefined,branch);
         assert.equal(branches[branch].toolPolicy.allows({name:ownerOnly.name}),false,branch);
       }
-    } finally { step.dispose(); release?.(); }
+    } finally { release?.(); }
   }
 });
 
@@ -121,15 +123,15 @@ test('renaming a memory tool preserves schema and execution admission in Life an
   });
   for (const [branch, message] of [['owner',null],['life',lifeInput()],['review',reviewInput]]) {
     if (message) await f.emit('agent/inbox/inserted',{agent,message});
-    const step = await agent.ctx.tools.resolve({agent,signal:signal()});
+    const step = ToolStep.capture(agent.ctx.tools,agent);
     try {
       const names = f.schemas({agent,toolSet:step});
       assert.ok(names.includes(renamed), branch);
-      assert.ok(agent.ctx.tools.executable(renamed,agent,step), branch);
+      assert.ok(step.declarations.find(tool=>tool.name===renamed), branch);
       assert.equal(names.includes('pet_memory_correct'),branch === 'owner',branch);
       assert.equal(names.includes('write'),branch === 'owner',branch);
       assert.equal(names.includes('pet_diary_write'),branch !== 'life',branch);
-    } finally { step.dispose(); }
+    } finally {}
   }
 });
 
@@ -143,14 +145,16 @@ for (const roomState of ['loaded','unloaded','reloaded']) {
     root.provide('petCore', f.host);
     root.provide('petWorld', f.service('petWorld'));
     root.provide('petBehavior', f.body);
+    await installSessionServices(root);
     const prompt = await root.plugin(SystemPrompt), tools = await root.plugin(Tools);
+    await installToolRoot(root);
     const loadRoom = () => root.plugin({inject:['tools'], apply:applyRoom});
     let room = await loadRoom();
     t.after(async () => {await room.dispose();await tools.dispose();await prompt.dispose();});
 
     const agent = await f.home();
-    const session = agent.session = Session.create(SessionId(agent.id), [], {
-      ...agent.session.header, version:4, createdAt:Date.now(), isSeeded:false,
+    const session = agent.session = createSession(agent.id, [], {
+      ...agent.session.header, createdAt:Date.now(), isSeeded:false,
     });
     const staged = Promise.withResolvers();
     agent.runMaintenance = async job => {

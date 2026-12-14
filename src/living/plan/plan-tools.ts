@@ -14,6 +14,7 @@ import { BODY_METRIC_NAMES, PLAN_BODY_ACTIONS, PLAN_ECONOMY_OPERATION_NAMES, PLA
   type PlanGardenOperation, type PlanKind } from '../../contracts/behavior.js';
 import type { CompanionToolTable } from '../../core/tables/tools.js';
 import { registerLifeToolPolicy } from './tool-policy.js';
+import { registerConditionalTool } from '../../core/conditional-tool.js';
 
 type PlanTool = ToolDefinition & Partial<Omit<CompanionToolDeclaration,'name'>>;
 
@@ -178,7 +179,7 @@ export function registerPlanTools(ctx:Context,host:PetCoreHost,life:CompanionLif
 export function registerPlanTool(
   ctx:Context,table:CompanionToolTable,tool:PlanTool,when:(context:{agent?:Agent})=>boolean,
 ):()=>void {
-  const dispose=ctx.tools.register(tool,{when});
+  const dispose=registerConditionalTool(ctx,tool,when);
   const {name,sources=['owner'],historyOverview}=tool;
   ctx.effect(() => table.register({name,sources,historyOverview}).revoke);
   return dispose;

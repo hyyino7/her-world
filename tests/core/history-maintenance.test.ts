@@ -5,7 +5,8 @@ import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {Session,SessionId} from '@deepseek-ai/dsh-session';
+import {createSession} from '../support/session.js';
+import {SessionId} from '@deepseek-ai/dsh-session';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
 import type {Context} from '@deepseek-ai/cordis';
 import type {Agent} from '@deepseek-ai/dsh-agent';
@@ -31,7 +32,7 @@ table.register(createLifeSourceAdapter({} as Context,{} as PetCoreHost,()=>false
 const classify:Parameters<typeof prepareLifeHistory>[2]=message=>table.classify(message);
 
 function fixture() {
-  const session=Session.create(SessionId('history-fixture'));
+  const session=createSession('history-fixture');
   const full=homeView(emptyHomeState(1000),1000);
   let turn=0,maintenanceCalls=0;
   const appendTurn=(options:{owner?:boolean;takeover?:boolean;review?:boolean;failed?:boolean;full?:boolean;error?:boolean;receipt?:boolean;tool?:string;
@@ -78,7 +79,7 @@ test('native maintenance projects only older successful default Life states, pre
   assert.equal(projected.view,'overview');assert.deepEqual(projected.body,f.full.body);
   assert.equal(f.session.snapshotEvents().filter(event=>String(event.type)==='compaction/prune').length,1);
   assert.deepEqual(f.counts(),{maintenanceCalls:1});
-  const restored=Session.create(SessionId('restored'),f.session.snapshotEvents());
+  const restored=createSession('restored',f.session.snapshotEvents());
   assert.deepEqual(restored.surface.nodes,f.session.surface.nodes,'Native restart reproduces the exact projected surface');
   assert.equal(applyLifeHistory(f.agent,prepared,f.meter).replaced,0);
 });

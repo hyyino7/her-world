@@ -37,7 +37,7 @@ async function fixture(t,{reviewTime='23:00',scheduledAt=`2026-11-15T${reviewTim
   let now=Date.parse(scheduledAt),serial=0,turn=0,runtime,recordStore,completed=0;
   const handles=new Map(),handlers=new Map(),events=[],sent=[],guards=[];
   const session={id:'home',header:{agentPreset:'standard',cwd:root},get seq(){return events.length;},eventAt:seq=>events[seq],snapshotEvents:()=>events};
-  const agent={id:'home',session,status:'idle',inbox:{nextStep:[],nextTurn:[]},ctx:{tools:{register:()=>()=>{},guard(fn){guards.push(fn);return()=>{const index=guards.indexOf(fn);if(index>=0)guards.splice(index,1);};}}},
+  const agent={id:'home',session,status:'idle',inbox:{nextStep:[],nextTurn:[]},ctx:{tools:{include:()=>()=>{},register:()=>()=>{},guard(fn){guards.push(fn);return()=>{const index=guards.indexOf(fn);if(index>=0)guards.splice(index,1);};}}},
     steer(message){sent.push(message);this.inbox.nextStep.push(message);}};
   const ctx={logger:{error(){}},on(name,handler){const set=handlers.get(name)??new Set();handlers.set(name,set);set.add(handler);return()=>set.delete(handler);},
     get:()=>undefined,agents:{list:()=>[agent],get:()=>agent},sessions:{flush:async()=>true}};

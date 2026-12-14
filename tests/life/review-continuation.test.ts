@@ -9,13 +9,14 @@ import {apply} from '../../src/core/native/agent.js';
 import {CoreNative} from '../../src/core/native/conversation.js';
 import type {CoreRuntime} from '../../src/core/runtime.js';
 import {createUserMessage} from '@deepseek-ai/dsh-llm';
-import {Session, SessionId} from '@deepseek-ai/dsh-session';
+import {createSession} from '../support/session.js';
+import {SessionId} from '@deepseek-ai/dsh-session';
 
 function fixture() {
   const handlers=new Map<string,Function[]>(),guards:Function[]=[];
   let storageId='bank',allowed:string[]|undefined;
   const id=SessionId('home');
-  const session=Session.create(id,[],{id,version:4,isSeeded:false,createdAt:0,cwd:'/fixture',agentPreset:companionPresets.life.id});
+  const session=createSession(id,[],{isSeeded:false,createdAt:0,cwd:'/fixture',agentPreset:companionPresets.life.id});
   const agent:any={id,status:'idle',session,
     ctx:{tools:{restrict({allow}:any){allowed=allow;return()=>{allowed=undefined;};}}}};
   const native=Object.assign(new CoreNative({} as CoreRuntime),{
@@ -28,7 +29,7 @@ function fixture() {
     runtime:{config:{dataDir:'/fixture'},identity:()=>({displayName:'Fixture'})},currentPreset:()=>session.header.agentPreset,status:()=>status,storageId:()=>storageId,
     companionSettings:()=>DEFAULT_COMPANION_SETTINGS}} as unknown as PetCoreHost;
   const ctx={on(name:string,fn:Function){handlers.set(name,[...(handlers.get(name)??[]),fn]);return()=>{};},effect(factory:()=>void){factory();},get(){return undefined;},
-    tools:{definitions:()=>['read','write','pet_diary_write','pet_self_write','bash','life_plan_read'].map(name=>({name})),register:()=>()=>{},guard(fn:Function){guards.push(fn);return()=>{};}},
+    tools:{getAll:()=>['read','write','pet_diary_write','pet_self_write','bash','life_plan_read'].map(name=>({name})),register:()=>()=>{},include:()=>()=>{},guard(fn:Function){guards.push(fn);return()=>{};}},
     agents:new Map([[agent.id,agent]]),logger:()=>({debug(){},warn(){}})} as unknown as Context;
   registerLifeToolPolicy(ctx,native.toolTable);
   native.sourceTable.register(createLifeSourceAdapter(ctx,host,()=>true));

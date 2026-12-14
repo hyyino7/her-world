@@ -11,6 +11,7 @@ import Tools from '@deepseek-ai/dsh-tools';
 import { CONTRACT_VERSION, type CapabilityRegistration } from '../../src/contracts/index.js';
 import { CapabilityTable } from '../../src/core/tables/capabilities.js';
 import { RegistrationTable } from '../../src/core/tables/registry.js';
+import {installSessionServices,installToolRoot} from '../support/session.js';
 
 test('an ordered registration table sorts explicitly and rejects a conflicting order', () => {
   const table = new RegistrationTable<number>({ order: value => value });
@@ -78,7 +79,9 @@ test('one registration attaches once to each native preset and revokes its actua
   const toolRequire = createRequire(require.resolve('@deepseek-ai/dsh-tools'));
   const { createScope } = await import(pathToFileURL(toolRequire.resolve('@deepseek-ai/dsh-scope')).href);
   const root = new Context();
+  await installSessionServices(root);
   const prompt = await root.plugin(SystemPrompt), tools = await root.plugin(Tools);
+  await installToolRoot(root);
   try {
     const component = await root.plugin({ inject: ['tools'], async apply(owner: Context) {
       owner.tools.register({ name: 'fixture_read', description: 'Fixture read', parameters: { type: 'object' },
@@ -88,7 +91,7 @@ test('one registration attaches once to each native preset and revokes its actua
       const scopes = [standardScope, guestScope];
       const table = new RegistrationTable<string>();
       const registration = table.register('mask', 'fixture_read');
-      const visible = (scope?: object) => owner.tools.schemas(scope).some(tool => tool.name === 'fixture_read');
+      const visible = (scope?: object) => owner.tools.getAll(scope).some(tool => tool.name === 'fixture_read');
       const install = (scope: Context) => scope.tools.restrict({ deny: [table.entries()[0].value] });
       try {
         assert.ok(visible(guest));
