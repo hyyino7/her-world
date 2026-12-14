@@ -15,7 +15,7 @@ Her World 的 npm 包名为 `her-world`。源码、版本标签和通过检查�
 
   先不加 `--apply` 可以只预览。重新打开 DSH 后，在设置里绑定伙伴 Repo。参数见[伙伴数据搬家和恢复](portability.md)。
 - **更新已有 npm 安装**：打开 **Her World → 版本**，检查版本，选择所需正式版并点 **更新**。DSH 提示重启时再重启。
-- **试用测试版**：测试版（`-rc.N`，npm `next`）由主人直接在日常机器的 DSH 上升级试用（取舍见 [决定](decisions.md#test-on-own-machine)）。版本页更新失败并退回旧版本时，完全退出 DSH，运行 `"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add her-world@<版本> --ignore-scripts` 再打开。支持基线是已迁移的 0.5.0，历史迁移步骤见 [v0.5.0](https://github.com/hyyino7/her-world/tree/v0.5.0)。
+- **试用测试版**：测试版（`-rc.N`，npm `next`）由主人直接在日常机器的 DSH 上升级试用（取舍见源码检出里 `docs/decisions.md` 的「测试版直接在本机测」）。版本页更新失败并退回旧版本时，完全退出 DSH，运行 `"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add her-world@<版本> --ignore-scripts` 再打开。支持基线是已迁移的 0.5.0，历史迁移步骤见 [v0.5.0](https://github.com/hyyino7/her-world/tree/v0.5.0)。
 - **搬家和离线修复**：setup 及恢复步骤见[伙伴数据搬家和恢复](portability.md)。
 
 如果 DSH profile 配置了 pnpm 发布年龄限制，主人可在已有的 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 列表加入 `her-world`，同时保留已有项。
