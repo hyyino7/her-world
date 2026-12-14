@@ -14,7 +14,10 @@ import {launch,profileEnvironment} from '../../scripts/checks/lib/c4-run.mjs';
 const run=promisify(execFile);
 const app='/Applications/DeepSeek Harness.app/Contents';
 const previousTag='v0.13.0-rc.2';
-const installedRequired = !existsSync(join(app,'MacOS/DeepSeek Harness')) ? '需要本机 rc.5 宿主'
+// The previous release declares DSH 0.2.x only, so a newer host cannot load it.
+const hostVersion = existsSync(join(app,'MacOS/DeepSeek Harness'))
+  ? /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)</.exec(readFileSync(join(app,'Info.plist'),'utf8'))?.[1] : undefined;
+const installedRequired = !hostVersion?.startsWith('0.2.') ? '需要本机 rc.5 宿主'
   : spawnSync('/usr/bin/git',['show-ref','--verify','--quiet','refs/tags/'+previousTag],{cwd:repo}).status !== 0
     && '需要本地 '+previousTag+' 标签';
 const sentinel='CHECKPOINT_SYNTHETIC_58eecfd4e1064087';

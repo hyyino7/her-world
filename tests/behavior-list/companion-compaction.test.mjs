@@ -126,6 +126,7 @@ async function exercise({memoryEnabled = false} = {}) {
       globalThis.fetch = wire.fetch;
       await mountHost('dsh-attachment-local',{dshHome:join(dir,'dsh')});
       await mountHost('dsh-compaction-image-offload');
+      await mountHost('dsh-deepseek-auth');
       await mountHost('dsh-llm-deepseek-api-key',{baseURL:wire.baseURL,apiKeyEnv:'CHATPET_C12_MODEL_KEY',models:[
         {id:'deepseek-flash',inputModalities:['text','image'],toolUpdate:'addition-only'},
         {id:'c12-narrow',contextWindow:110_000},
