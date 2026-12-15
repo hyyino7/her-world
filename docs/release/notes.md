@@ -1,23 +1,24 @@
-# Her World 0.14.0-rc.1 发布说明
+# Her World 0.14.0-rc.2 发布说明
 
-适配 DSH 0.3.0 的测试版。0.13.0 写死了只支持 DSH 0.2.x，在 0.3.0 上会被拒绝加载。这一版要求 **DSH 0.3.0-rc.1 起，不再支持 0.2.x**。
+适配 DSH 0.3.0 的测试版，第二版。0.13.0 写死了只支持 DSH 0.2.x，在 0.3.0 上会被拒绝加载。这一版要求 **DSH 0.3.0-rc.1 起，不再支持 0.2.x**。
 
 ## 这一版有什么
 
 - 可以在 DSH 0.3.0 上加载。功能和 0.13.0 相同。
+- 修了 rc.1 里桌宠打不开的问题：设置页显示「启动未完成」、外观与动作编辑器不出现。原因是 DSH 0.3.0 去掉了桌宠用来取站点地址的接口，现在改用新的事件。
 - 跟着宿主改了工具按会话显示的接法、几处内部接口和安装脚本。
 
 ## 升级
 
-在 DSH 0.3.0 上，旧版插件加载不了，版本页打不开。完全退出 DSH，在终端运行下面的命令，再打开 DSH：
+在 DSH 0.3.0 上，旧版插件加载不了，版本页打不开；已装 rc.1 的同样用这条命令升级。完全退出 DSH，在终端运行下面的命令，再打开 DSH：
 
 ```sh
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add her-world@0.14.0-rc.1 --ignore-scripts
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add her-world@0.14.0-rc.2 --ignore-scripts
 ```
 
 ## 验证到哪一步
 
-单元测试和行为清单在开发机上通过；真实的 0.3.0 应用里只验证过伙伴压缩和闲置整理。Room、桌宠和生活没有在真实宿主上跑过，这正是这一版要试的。
+单元测试和行为清单在开发机上通过；真实的 0.3.0 应用里只验证过伙伴压缩和闲置整理。桌宠的窗口拉起在真实的 Electron 上验证过；Room 和生活没有在真实宿主上跑过，这正是这一版要试的。
 
 ## 回退
 
