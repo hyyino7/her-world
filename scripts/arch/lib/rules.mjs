@@ -72,7 +72,9 @@ export function scanRules(project,layers,imports) {
         }
         if(paths.some(p=>p.endsWith('.get')&&contextPath(p.slice(0,-4))))readService(node,node.arguments[0]);
         if((op==='on'||op==='emit') && paths.some(p=>contextPath(p.slice(0,-op.length-1)))) {
-          const {values:names,complete}=project.stringResult(node.arguments[0]);
+          // Cordis 的 emit 可以把分发对象放在事件名之前：emit(subject, name, ...args)。
+          const subjectForm=op==='emit' && node.arguments.length>1 && !project.stringResult(node.arguments[0]).complete && project.stringResult(node.arguments[1]).complete;
+          const {values:names,complete}=project.stringResult(node.arguments[subjectForm?1:0]);
           if(!complete)add('R3',node,'?',{reason:'无法静态判定事件'});
           for(const name of complete?names:[]) {
             if(op==='emit') {

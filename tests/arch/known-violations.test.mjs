@@ -45,6 +45,13 @@ test('完整模板、本地内联类型和合法计算解构不会误报',t=>{
     const file='./local.js'; import(\`${'${file}'}\`);`});
   assert.deepEqual(work.scan().rules,[]);
 });
+test('R3 认得 emit(分发对象, 事件名) 的写法：宿主事件放行，未登记的 pet/ 事件照样拒绝',t=>{
+  const work=workspace(t,{'src/core/subject-emit.ts':`export function use(ctx, server) {
+    ctx.emit(server, 'webserver/entry-url', 'http://127.0.0.1', []);
+    ctx.emit(server, 'pet/subject-not-declared');
+  }`});
+  assert.deepEqual(work.scan().rules.map(r=>[r.rule,r.target]),[['R3','pet/subject-not-declared']]);
+});
 test('R4 直接写入、对象别名、解构别名和解构赋值都被抓到',t=>{
   const rows=workspace(t,{},'known-violations').scan().rules.filter(r=>r.rule==='R4');
   assert.deepEqual(rows.map(r=>r.line),[2,4,6,7]);
