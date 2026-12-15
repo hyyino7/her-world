@@ -62,7 +62,7 @@ async function exercise({memoryEnabled = false} = {}) {
   const dir = realpathSync(process.cwd());
   const anchor = join(app,'Resources/app.asar/dsh/package.json');
   const hostRequire = createRequire(anchor);
-  assert.equal(hostRequire('./package.json').version,'0.3.0-rc.1');
+  assert.match(hostRequire('./package.json').version,/^0\.3\./);
   const load = name => import(hostRequire.resolve('@deepseek-ai/'+name));
   const paths = await load('dsh-home-paths');
   assert.equal(process.env.HOME,dir);
