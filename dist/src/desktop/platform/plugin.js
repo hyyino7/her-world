@@ -64,6 +64,13 @@ function safeConfig(directory) {
     if (!lstatSync(packs).isDirectory() || readdirSync(packs, { withFileTypes: true }).some(item => item.isSymbolicLink()))
         throw Error('桌宠素材包路径无效');
 }
+/** DSH 0.3 的 Connection 不再提供 authenticatedUrl；带登录凭据的入口地址改由 `webserver/entry-url` 事件收集。 */
+function entryUrl(ctx, webServer, baseUrl) {
+    const entries = [];
+    ctx
+        .emit(webServer, 'webserver/entry-url', baseUrl, entries);
+    return (entries.find(entry => entry.open && entry.url) ?? entries.find(entry => entry.url))?.url ?? baseUrl;
+}
 function matches(value, token) {
     const a = Buffer.from(value), b = Buffer.from(token);
     return a.length === b.length && timingSafeEqual(a, b);
@@ -168,9 +175,10 @@ export class PetPlatform {
         const scope = this.scope;
         try {
             const ctx = this.ctx;
-            const { logger, connection, webServer } = ctx;
+            const { logger, webServer } = ctx;
             const bridge = {
-                logger, connection, webServer,
+                logger, webServer,
+                connection: { authenticatedUrl: (baseUrl) => entryUrl(ctx, webServer, baseUrl) },
                 get: (name) => {
                     // 上游 setup 和路由只经 optionalService 读取这三项。
                     switch (name) {

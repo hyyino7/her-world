@@ -98,7 +98,7 @@ async function check() {
   const nativeCtx = new Context();
   await nativeCtx.plugin(scope => {
     scope.provide('logger', console);
-    scope.provide('connection', { broadcast() {}, authenticatedUrl: url => url });
+    scope.provide('connection', { broadcast() {} });
     scope.provide('petDesktop', { chat: { id: 'fixture-chat', snapshot: () => ({
       messages: [], sessionId: 'fixture-chat', workspaceId: workspace.id, generating: false,
     }) } });

@@ -163,7 +163,7 @@ async function online() {
     for (const key of hostFlags) delete process.env[key];
     Object.assign(process.env, env, {DSH_CHATBOT_ELECTRON_PATH:runner('compact'), DSH_PET_ELECTRON_PATH:runner('managed')});
     platform = new PetPlatform({get:() => undefined, on:() => () => {}, logger:console,
-      connection:{broadcast(){}, authenticatedUrl:url => url}, webServer, petCore:host, petDesktop:desktop});
+      connection:{broadcast(){}}, emit:(subject, name, baseUrl, entries) => {if (name==='webserver/entry-url') entries.push({label:'dsh web', url:baseUrl, open:true});}, webServer, petCore:host, petDesktop:desktop});
     const config = new URL('/chatpet-presentation/config',webServer.getOrigin());
     const dispatch = (method, input) => platform.handle(config, method, input, new AbortController().signal);
     const {bodyTemplate} = (await dispatch('GET')).obj.main;

@@ -192,6 +192,31 @@ for(const returnToOriginal of [false,true]) test(
    [['main',returnToOriginal?'none':'web'],['second','web']]);
 });
 
+test('已有桌面形象时打开平台会拉起窗口，站点地址取自 webserver/entry-url（DSH 0.3 的 Connection 没有 authenticatedUrl）',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'chatpet-entry-url-')),before=process.env.DSH_PET_ELECTRON_PATH;
+ const {platform,ctx}=fixture(root,()=> 'http://127.0.0.1:9');
+ const emitted=[];
+ ctx.webServer.port=9;
+ ctx.emit=(subject,name,baseUrl,entries)=>{emitted.push({subject,name,baseUrl});entries.push({label:'dsh web',url:baseUrl+'/?token=fixture',open:true});};
+ const runner=join(root,'electron');
+ writeFileSync(runner,'#!/bin/sh\nexec sleep 30\n',{mode:0o755});
+ process.env.DSH_PET_ELECTRON_PATH=runner;
+ try {
+  platform.ownerAccess('a');
+  await configureFixturePet(platform,'desktop');
+  platform.close();
+  platform.ownerAccess('a');
+  assert.ok(emitted.length>0,'窗口启动经 webserver/entry-url 取站点地址');
+  assert.deepEqual(emitted.map(e=>[e.name,e.baseUrl]).at(-1),['webserver/entry-url','http://127.0.0.1:9']);
+  assert.equal(emitted.at(-1).subject,ctx.webServer);
+  assert.equal(platform.bodyStatus().running,true);
+ } finally {
+  platform.close();
+  if(before===undefined)delete process.env.DSH_PET_ELECTRON_PATH;else process.env.DSH_PET_ELECTRON_PATH=before;
+  rmSync(root,{recursive:true,force:true});
+ }
+});
+
 test('connected standalone attaches to the managed host without requiring or spawning another Electron body',async()=>{
  const root=mkdtempSync(join(tmpdir(),'chatpet-connected-')),calls=[];
  const server=createServer((req,res)=>{calls.push({path:req.url,authorization:req.headers.authorization});req.resume();res.setHeader('Content-Type','application/json');res.end('{"ok":true}');});

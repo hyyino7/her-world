@@ -69,6 +69,14 @@ function safeConfig(directory: string) {
   if (!lstatSync(packs).isDirectory() || readdirSync(packs,{withFileTypes:true}).some(item=>item.isSymbolicLink())) throw Error('桌宠素材包路径无效');
 }
 
+/** DSH 0.3 的 Connection 不再提供 authenticatedUrl；带登录凭据的入口地址改由 `webserver/entry-url` 事件收集。 */
+function entryUrl(ctx: Context, webServer: unknown, baseUrl: string) {
+  const entries: {url?: string; open?: boolean}[] = [];
+  (ctx as unknown as {emit(subject: unknown, name: string, ...args: unknown[]): void})
+    .emit(webServer,'webserver/entry-url',baseUrl,entries);
+  return (entries.find(entry=>entry.open && entry.url) ?? entries.find(entry=>entry.url))?.url ?? baseUrl;
+}
+
 function matches(value: string, token: string) {
   const a = Buffer.from(value), b = Buffer.from(token);
   return a.length === b.length && timingSafeEqual(a,b);
@@ -149,9 +157,10 @@ export class PetPlatform {
     const scope = this.scope;
     try {
       const ctx = this.ctx;
-      const {logger,connection,webServer} = ctx as Context & {connection:unknown;webServer:unknown};
+      const {logger,webServer} = ctx as Context & {webServer:unknown};
       const bridge = {
-        logger, connection, webServer,
+        logger, webServer,
+        connection: {authenticatedUrl: (baseUrl:string) => entryUrl(ctx,webServer,baseUrl)},
         get: (name: 'standaloneAi' | 'attachments' | 'shutdownApp') => {
           // 上游 setup 和路由只经 optionalService 读取这三项。
           switch (name) {

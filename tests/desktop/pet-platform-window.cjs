@@ -45,7 +45,7 @@ async function main(){
    roomOpens.push(workspaceId);
    return {running:true,ready:true,workspaceId};
  });
- ctx={[Context.root]:scope[Context.root],fiber:scope.fiber,[Context.isolate]:scope[Context.isolate],get:()=>undefined,logger:console,connection:{broadcast(){},authenticatedUrl:url=>url},on:(name,fn)=>{
+ ctx={[Context.root]:scope[Context.root],fiber:scope.fiber,[Context.isolate]:scope[Context.isolate],get:()=>undefined,logger:console,connection:{broadcast(){}},emit:(subject,name,baseUrl,entries)=>{if(name==='webserver/entry-url')entries.push({label:'dsh web',url:baseUrl,open:true});},on:(name,fn)=>{
    if(name==='session/event')handlers.add(fn);return ()=>handlers.delete(fn);
  },petDesktop:{chat,recordPlayback(receipt){receipts.push(receipt);ledger.playback(receipt);}},webServer:{getOrigin:()=>address},
    petCore:{native:{companionPorts},workspace:{
